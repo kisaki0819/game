@@ -5,6 +5,7 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.annotation.DrawableRes
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -26,9 +27,8 @@ enum class EnemyKind {
 }
 
 /**
- * Loads and caches high-detail transparent pixel-art PNG sprites (256px heroines, 224px anime-girl pets,
- * 160px pixel weapons, and 192px–224px gothic dungeon enemies & bosses) with nearest-neighbor clarity
- * and zero per-frame allocations at 120Hz–240Hz.
+ * Loads and caches high-detail transparent pixel-art PNG sprites (all 12 custom-outfit heroine skins,
+ * 4 anime-girl pets, 8 weapon archetypes, and gothic dungeon enemies & bosses) with zero per-frame allocations.
  */
 object PixelSpriteAtlas {
     @Volatile
@@ -36,8 +36,13 @@ object PixelSpriteAtlas {
 
     private val drawableCache = HashMap<Int, ImageBitmap>()
     private val propCache = HashMap<String, ImageBitmap>()
-    private val skinFilterCache = HashMap<String, ColorFilter?>()
     private val enemyFilterCache = HashMap<EnemyKind, ColorFilter?>()
+
+    /** Pure crisp white impact flash for hit-feedback on enemies. */
+    val hitFlashWhiteFilter: ColorFilter = ColorFilter.tint(Color(0xF0FFFFFF), BlendMode.SrcAtop)
+
+    /** Crimson bleed flash when player takes hull/HP damage. */
+    val hitFlashCrimsonFilter: ColorFilter = ColorFilter.tint(Color(0xB8FF1A40), BlendMode.SrcAtop)
 
     private val fallbackPixel: ImageBitmap by lazy {
         Bitmap.createBitmap(intArrayOf(0x00000000), 1, 1, Bitmap.Config.ARGB_8888).asImageBitmap()
@@ -64,9 +69,18 @@ object PixelSpriteAtlas {
         }
     }
 
-    fun heroineSprite(heroId: String, @Suppress("UNUSED_PARAMETER") skinId: String = "", @Suppress("UNUSED_PARAMETER") frame: Int = 0): ImageBitmap {
-        val hero = HeroCatalog.heroById(heroId)
-        return loadDrawable(hero.portraitRes)
+    /** Loads the genuine custom-outfit sprite for the equipped skin (no lazy color-swap!). */
+    fun heroineSprite(heroId: String, skinId: String = "", @Suppress("UNUSED_PARAMETER") frame: Int = 0): ImageBitmap {
+        val skin = if (skinId.isNotBlank()) {
+            HeroCatalog.skins.firstOrNull { it.id == skinId }
+        } else null
+        val resId = skin?.spriteRes ?: HeroCatalog.heroById(heroId).portraitRes
+        return loadDrawable(resId)
+    }
+
+    fun skinSprite(skinId: String): ImageBitmap {
+        val skin = HeroCatalog.skinById(skinId)
+        return loadDrawable(skin.spriteRes)
     }
 
     fun petSprite(pet: PetSpec): ImageBitmap = loadDrawable(pet.spriteRes)
@@ -83,31 +97,8 @@ object PixelSpriteAtlas {
         return loadDrawable(resId)
     }
 
-    /**
-     * Subtle palette tint for alternate heroine skins so all 12 skins look visibly distinct
-     * while preserving 100% of the crisp high-detail pixel-art shading and outlines.
-     */
-    fun skinColorFilter(skinId: String): ColorFilter? {
-        return skinFilterCache.getOrPut(skinId) {
-            val skin = HeroCatalog.skinById(skinId)
-            if (skin.isDefault) return@getOrPut null
-            val c = skin.accentColor
-            // Blend 28% skin hue tint while keeping contrast crisp
-            val r = 0.78f + c.red * 0.34f
-            val g = 0.78f + c.green * 0.34f
-            val b = 0.78f + c.blue * 0.34f
-            ColorFilter.colorMatrix(
-                ColorMatrix(
-                    floatArrayOf(
-                        r, 0f, 0f, 0f, c.red * 22f,
-                        0f, g, 0f, 0f, c.green * 22f,
-                        0f, 0f, b, 0f, c.blue * 22f,
-                        0f, 0f, 0f, 1f, 0f
-                    )
-                )
-            )
-        }
-    }
+    /** Every skin now has its own bespoke costume artwork, so no color tint override is needed. */
+    fun skinColorFilter(@Suppress("UNUSED_PARAMETER") skinId: String): ColorFilter? = null
 
     fun enemyColorFilter(kind: EnemyKind): ColorFilter? {
         return enemyFilterCache.getOrPut(kind) {
@@ -207,7 +198,7 @@ object PixelSpriteAtlas {
                 ),
                 mapOf('o' to outline, 'S' to stone, 'L' to stoneLight, 'C' to cyan)
             )
-            else -> renderGrid( // gothic spire relic shrine
+            else -> renderGrid(
                 listOf(
                     "......oooooo......",
                     ".....oPPPPPPo.....",

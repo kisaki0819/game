@@ -68,25 +68,86 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `pixel sprite atlas loads high-detail sprites for all heroines pets weapons and enemies`() {
+    fun `pixel sprite atlas loads high-detail sprites for all heroines skins pets weapons and enemies`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         com.example.game.render.PixelSpriteAtlas.init(context)
 
         for (hero in com.example.game.catalog.HeroCatalog.heroes) {
             val bmp = com.example.game.render.PixelSpriteAtlas.heroineSprite(hero.id)
-            assertTrue("Hero ${hero.id} should be high-res (>64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
+            assertTrue("Hero ${hero.id} should be high-res (>=64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
+        }
+        val skinResIds = com.example.game.catalog.HeroCatalog.skins.map { it.spriteRes }.distinct()
+        assertEquals("All 12 skins should have unique bespoke outfit drawables", 12, skinResIds.size)
+        for (skin in com.example.game.catalog.HeroCatalog.skins) {
+            val bmp = com.example.game.render.PixelSpriteAtlas.skinSprite(skin.id)
+            assertTrue("Skin ${skin.id} should be high-res (>=64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
+            val viaHero = com.example.game.render.PixelSpriteAtlas.heroineSprite(skin.heroId, skin.id)
+            assertTrue("Hero+skin ${skin.id} should be high-res (>=64px)", viaHero.width >= 64 && viaHero.height >= 64)
         }
         for (pet in com.example.game.catalog.HeroCatalog.pets) {
             val bmp = com.example.game.render.PixelSpriteAtlas.petSprite(pet)
-            assertTrue("Pet ${pet.id} should be high-res (>64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
+            assertTrue("Pet ${pet.id} should be high-res (>=64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
         }
         for (wpn in com.example.game.catalog.WeaponCatalog.templates) {
             val bmp = com.example.game.render.PixelSpriteAtlas.weaponSprite(wpn)
-            assertTrue("Weapon ${wpn.id} should be high-res (>64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
+            assertTrue("Weapon ${wpn.id} should be high-res (>=64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
         }
         for (kind in com.example.game.render.EnemyKind.entries) {
             val bmp = com.example.game.render.PixelSpriteAtlas.enemySprite(kind)
-            assertTrue("Enemy $kind should be high-res (>64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
+            assertTrue("Enemy $kind should be high-res (>=64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
+        }
+    }
+
+    @Test
+    fun `roguelike engine triggers hit impact shake combo and blood overlay on combat`() {
+        var attackEvents = 0
+        var hitEvents = 0
+        var hurtEvents = 0
+        val listener = object : com.example.game.audio.CombatFeedbackListener {
+            override fun onAttack(isMelee: Boolean) { attackEvents++ }
+            override fun onHit(isCrit: Boolean) { hitEvents++ }
+            override fun onKill(isBoss: Boolean) {}
+            override fun onPlayerHurt(tookHpDamage: Boolean, shieldBroken: Boolean) { hurtEvents++ }
+        }
+        val engine = com.example.game.engine.RoguelikeEngine(
+            hero = com.example.game.catalog.HeroCatalog.heroById("iceya"),
+            skinId = "iceya_crimson",
+            petSpec = com.example.game.catalog.HeroCatalog.petById("pet_wisp"),
+            mode = com.example.game.engine.GameMode.ENDLESS,
+            meta = com.example.game.engine.MetaBonuses(),
+            seed = 42L,
+            feedback = listener
+        )
+        // Place an enemy right in front of the player and trigger a melee attack
+        val target = engine.enemies.firstOrNull()
+        assertNotNull("Expected initial wave enemies to spawn", target)
+        if (target != null) {
+            target.x = engine.playerX + 45f
+            target.y = engine.playerY
+            engine.aimInputX = 1f
+            engine.aimInputY = 0f
+            engine.isFiringInput = true
+            engine.step(0.016f)
+            assertTrue("Expected attack feedback to fire", attackEvents >= 1)
+            assertTrue("Expected hit feedback to fire", hitEvents >= 1)
+            assertTrue("Expected hit impact FX or camera shake on hit", engine.hitImpacts.isNotEmpty() || engine.screenShake > 0f)
+            assertTrue("Expected combo counter to increment on hit", engine.comboCount >= 1)
+            assertTrue("Expected floor blood decal to spawn on hit", engine.floorDecals.isNotEmpty())
+
+            // Advance past hit-stop and simulate enemy contact damage breaking through shield into HP
+            engine.hitStopTimer = 0f
+            engine.isFiringInput = false
+            engine.shield = 0
+            engine.invulnTimer = 0f
+            val attacker = engine.enemies.firstOrNull { it.hp > 0 }
+            assertNotNull("Expected at least one surviving enemy to test contact damage", attacker)
+            if (attacker != null) {
+                attacker.x = engine.playerX
+                attacker.y = engine.playerY
+                engine.step(0.016f)
+                assertTrue("Expected player hurt callback on contact damage", hurtEvents >= 1)
+                assertTrue("Expected crimson blood overlay when taking HP damage", engine.playerBloodOverlay > 0f)
+            }
         }
     }
 }

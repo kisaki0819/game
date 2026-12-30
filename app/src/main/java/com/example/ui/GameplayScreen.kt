@@ -24,12 +24,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -40,6 +43,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,6 +55,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
@@ -60,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.UserProfile
+import com.example.game.audio.CombatFeedbackManager
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.RoguelikeRelic
 import com.example.game.catalog.SpireRandomEvent
@@ -94,6 +100,16 @@ fun GameplayScreen(
     onExitToLobby: () -> Unit,
     onRestartRun: () -> Unit
 ) {
+    val context = LocalContext.current
+    remember(context) { PixelSpriteAtlas.init(context) }
+
+    val feedbackManager = remember(context) { CombatFeedbackManager(context) }
+    DisposableEffect(feedbackManager) {
+        onDispose { feedbackManager.release() }
+    }
+    var sfxEnabled by remember { mutableStateOf(true) }
+    var hapticsEnabled by remember { mutableStateOf(true) }
+
     val teammates by viewModel.mergedTeammates.collectAsStateWithLifecycle()
     val hero = remember(profile.selectedHeroId) { HeroCatalog.heroById(profile.selectedHeroId) }
     val pet = remember(profile.selectedPetId) { HeroCatalog.petById(profile.selectedPetId) }
@@ -105,7 +121,8 @@ fun GameplayScreen(
             petSpec = pet,
             mode = mode,
             meta = metaBonuses,
-            seed = seed
+            seed = seed,
+            feedback = feedbackManager
         )
     }
 
@@ -127,12 +144,10 @@ fun GameplayScreen(
         }
     }
 
-    // Feed co-op teammates into engine whenever remote positions update
     LaunchedEffect(teammates) {
         engine.setRemoteTeammates(teammates)
     }
 
-    // Submit cloud rewards & leaderboard record once when run finishes
     LaunchedEffect(hud.runSummary) {
         val summary = hud.runSummary
         if (summary != null && !summarySubmitted) {
@@ -193,7 +208,7 @@ fun GameplayScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(SpireVoid)) {
-        // Full-bleed 2D pixel arena canvas
+        // Full-bleed 2D pixel arena canvas (with screen shake, hit-stop, slashes, sparks & blood vignette)
         GameCanvasRenderer(engine = engine, frameTick = frameTick)
 
         // Safe-area HUD + Dual-Stick Overlay
@@ -201,43 +216,45 @@ fun GameplayScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            // Top-Left: Vital Bars + Active Weapon Strip
+            // Top-Left: Soul-Knight style RPG status box with custom-skin avatar + HP/Shield/MP bars
             TopVitalHud(
                 hud = hud,
+                skinId = profile.selectedSkinId,
                 modifier = Modifier.align(Alignment.TopStart)
             )
 
-            // Top-Center: Floor/Biome badge + Boss HP Bar + Dynamic Banner
+            // Top-Center: Minimal Floor Pill + Boss Bar + Banner + Combo Badge
             Column(
                 modifier = Modifier.align(Alignment.TopCenter),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Surface(
-                    color = SpireSurface.copy(alpha = 0.84f),
-                    border = BorderStroke(1.dp, SpireBorder),
-                    shape = RoundedCornerShape(10.dp)
+                    color = Color(0xD8120F22),
+                    border = BorderStroke(1.2.dp, Color(0xFF453A66)),
+                    shape = RoundedCornerShape(9.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${hud.mode.label} · F${hud.floor} (${hud.wave}/${hud.totalWaves})",
+                            text = "F${hud.floor} · ${hud.biomeName}",
                             style = MaterialTheme.typography.labelLarge,
-                            color = CyberCyan
+                            color = AmberGold,
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = hud.biomeName,
+                            text = "第${hud.wave}/${hud.totalWaves}波",
                             style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondary
+                            color = CyberCyan
                         )
                         if (hud.teammateCount > 0) {
                             Text(
-                                text = "联机队友 ${hud.teammateCount}",
+                                text = "队友 ${hud.teammateCount}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = EmeraldVital
                             )
@@ -247,17 +264,22 @@ fun GameplayScreen(
 
                 if (hud.bossName != null) {
                     Surface(
-                        color = SpireSurface.copy(alpha = 0.9f),
-                        border = BorderStroke(1.dp, CrimsonMoon),
+                        color = Color(0xE81C0A16),
+                        border = BorderStroke(1.5.dp, CrimsonMoon),
                         shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.widthIn(min = 240.dp, max = 340.dp)
+                        modifier = Modifier.widthIn(min = 240.dp, max = 350.dp)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(hud.bossName ?: "", style = MaterialTheme.typography.labelMedium, color = CrimsonMoon, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "☠ ${hud.bossName ?: ""}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CrimsonMoon,
+                                    fontWeight = FontWeight.Black
+                                )
                                 Text("${hud.bossHp}/${hud.bossMaxHp}", style = MaterialTheme.typography.labelSmall, color = TextPrimary)
                             }
                             Spacer(Modifier.height(4.dp))
@@ -265,7 +287,7 @@ fun GameplayScreen(
                                 progress = { (hud.bossHp.toFloat() / hud.bossMaxHp.coerceAtLeast(1)).coerceIn(0f, 1f) },
                                 color = CrimsonMoon,
                                 trackColor = Color(0xFF2D1221),
-                                modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
+                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
                             )
                         }
                     }
@@ -273,71 +295,127 @@ fun GameplayScreen(
 
                 if (hud.bannerMessage != null) {
                     Surface(
-                        color = SpireVoid.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.7f)),
+                        color = SpireVoid.copy(alpha = 0.88f),
+                        border = BorderStroke(1.2.dp, AmberGold.copy(alpha = 0.85f)),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
                             text = hud.bannerMessage ?: "",
                             style = MaterialTheme.typography.labelLarge,
                             color = AmberGold,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
                         )
                     }
                 }
             }
 
-            // Top-Right: Score, Gold, Shards, Native FPS badge, Pause
-            Row(
+            // Top-Right: Gold / Shards / FPS + Audio Toggle + Pause + Dynamic COMBO badge below
+            Column(
                 modifier = Modifier.align(Alignment.TopEnd),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Surface(
-                    color = SpireSurface.copy(alpha = 0.84f),
-                    border = BorderStroke(1.dp, SpireBorder),
-                    shape = RoundedCornerShape(10.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Surface(
+                        color = Color(0xD8120F22),
+                        border = BorderStroke(1.dp, SpireBorder),
+                        shape = RoundedCornerShape(9.dp)
                     ) {
-                        Text("${hud.fps} FPS", style = MaterialTheme.typography.labelMedium, color = EmeraldVital, fontWeight = FontWeight.Bold)
-                        Text("分 ${hud.score}", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-                        Text("金 ${hud.gold}", style = MaterialTheme.typography.labelMedium, color = AmberGold)
-                        Text("魂 +${hud.runShards}", style = MaterialTheme.typography.labelMedium, color = ArcaneViolet)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("${hud.fps}FPS", style = MaterialTheme.typography.labelMedium, color = EmeraldVital, fontWeight = FontWeight.Bold)
+                            Text("金 ${hud.gold}", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                            Text("魂 +${hud.runShards}", style = MaterialTheme.typography.labelMedium, color = Color(0xFFD8B4FE), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Surface(
+                        color = Color(0xD8120F22),
+                        border = BorderStroke(1.dp, if (sfxEnabled) CyberCyan.copy(alpha = 0.6f) else SpireBorder),
+                        shape = RoundedCornerShape(9.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                sfxEnabled = !sfxEnabled
+                                feedbackManager.sfxEnabled = sfxEnabled
+                            },
+                            modifier = Modifier.testTag("toggle_sfx_button")
+                        ) {
+                            Icon(
+                                imageVector = if (sfxEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = if (sfxEnabled) "关闭音效" else "开启音效",
+                                tint = if (sfxEnabled) CyberCyan else TextSecondary
+                            )
+                        }
+                    }
+                    Surface(
+                        color = Color(0xD8120F22),
+                        border = BorderStroke(1.dp, SpireBorder),
+                        shape = RoundedCornerShape(9.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                engine.isPaused = !engine.isPaused
+                                hud = engine.snapshotHud(measuredFps)
+                            },
+                            modifier = Modifier.testTag("pause_game_button")
+                        ) {
+                            Icon(
+                                imageVector = if (hud.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = "暂停",
+                                tint = AmberGold
+                            )
+                        }
                     }
                 }
-                Surface(
-                    color = SpireSurface.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, SpireBorder),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    IconButton(
-                        onClick = {
-                            engine.isPaused = !engine.isPaused
-                            hud = engine.snapshotHud(measuredFps)
-                        },
-                        modifier = Modifier.testTag("pause_game_button")
+
+                // Dynamic Hit Combo Badge
+                if (hud.comboCount >= 2) {
+                    val comboColor = when {
+                        hud.comboCount >= 25 -> CrimsonMoon
+                        hud.comboCount >= 10 -> AmberGold
+                        else -> CyberCyan
+                    }
+                    Surface(
+                        color = Color(0xDE160B1E),
+                        border = BorderStroke(1.5.dp, comboColor),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.testTag("combat_combo_badge")
                     ) {
-                        Icon(
-                            imageVector = if (hud.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                            contentDescription = "暂停游戏",
-                            tint = CyberCyan
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "${hud.comboCount}",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = comboColor,
+                                fontWeight = FontWeight.Black
+                            )
+                            Text(
+                                text = "连击!",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
 
-            // Bottom-Left: Left Movement Joystick + Current Weapon Chip
+            // Bottom-Left: Weapon Chip + Movement Stick
             Column(
                 modifier = Modifier.align(Alignment.BottomStart),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.Start
             ) {
-                val context = LocalContext.current
-                remember(context) { PixelSpriteAtlas.init(context) }
                 val activeWpn = hud.weapons.getOrNull(hud.activeWeaponIndex)
                 if (activeWpn != null) {
                     val wpnBmp = remember(activeWpn.template.id) { PixelSpriteAtlas.weaponSprite(activeWpn.template) }
@@ -346,8 +424,8 @@ fun GameplayScreen(
                             engine.isPaused = true
                             showForgeModal = true
                         },
-                        color = SpireSurface.copy(alpha = 0.88f),
-                        border = BorderStroke(1.dp, activeWpn.rarity.color),
+                        color = Color(0xE0141024),
+                        border = BorderStroke(1.4.dp, activeWpn.rarity.color),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.testTag("active_weapon_hud_chip")
                     ) {
@@ -360,7 +438,7 @@ fun GameplayScreen(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(activeWpn.rarity.color.copy(alpha = 0.16f)),
+                                    .background(activeWpn.rarity.color.copy(alpha = 0.18f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Image(
@@ -375,10 +453,11 @@ fun GameplayScreen(
                                 Text(
                                     text = "[${activeWpn.rarity.label}] ${activeWpn.displayName}",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = activeWpn.rarity.color
+                                    color = activeWpn.rarity.color,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "攻 ${activeWpn.effectiveDamage} · 词缀: ${activeWpn.affixes.joinToString("/") { it.label }}",
+                                    text = "攻${activeWpn.effectiveDamage} · ${activeWpn.affixes.joinToString("/") { it.label }}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextSecondary
                                 )
@@ -399,7 +478,7 @@ fun GameplayScreen(
                 )
             }
 
-            // Bottom-Right: Aim/Fire Stick + Skill + Dash + Swap + Forge + Interact
+            // Bottom-Right: Aim/Attack Stick + Skill + Dash + Swap + Forge
             CombatActionCluster(
                 skillName = hud.hero.skillName,
                 skillCooldownRemaining = hud.skillCooldownRemaining,
@@ -477,6 +556,16 @@ fun GameplayScreen(
         if (hud.isPaused && !showForgeModal && hud.activeEvent == null && hud.relicChoices.isEmpty() && hud.runSummary == null) {
             PauseOverlayModal(
                 hud = hud,
+                sfxEnabled = sfxEnabled,
+                hapticsEnabled = hapticsEnabled,
+                onToggleSfx = {
+                    sfxEnabled = !sfxEnabled
+                    feedbackManager.sfxEnabled = sfxEnabled
+                },
+                onToggleHaptics = {
+                    hapticsEnabled = !hapticsEnabled
+                    feedbackManager.hapticsEnabled = hapticsEnabled
+                },
                 onResume = {
                     engine.isPaused = false
                     hud = engine.snapshotHud(measuredFps)
@@ -500,36 +589,60 @@ fun GameplayScreen(
 }
 
 @Composable
-private fun TopVitalHud(hud: HudSnapshot, modifier: Modifier = Modifier) {
+private fun TopVitalHud(hud: HudSnapshot, skinId: String, modifier: Modifier = Modifier) {
+    val skin = remember(skinId) { HeroCatalog.skinById(skinId) }
+    val avatar = remember(hud.hero.id, skinId) { PixelSpriteAtlas.heroineSprite(hud.hero.id, skinId) }
+
     Surface(
-        modifier = modifier.width(210.dp),
-        color = SpireSurface.copy(alpha = 0.85f),
-        border = BorderStroke(1.dp, SpireBorder),
+        modifier = modifier.width(246.dp),
+        color = Color(0xDC120F22),
+        border = BorderStroke(1.3.dp, skin.accentColor.copy(alpha = 0.72f)),
         shape = RoundedCornerShape(10.dp)
     ) {
-        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(hud.hero.name, style = MaterialTheme.typography.labelLarge, color = hud.hero.accentColor)
-                Text("宠:${hud.petName}", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+        Row(
+            modifier = Modifier.padding(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        Brush.radialGradient(
+                            listOf(skin.accentColor.copy(alpha = 0.30f), SpireVoid)
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    bitmap = avatar,
+                    contentDescription = hud.hero.name,
+                    contentScale = ContentScale.Fit,
+                    filterQuality = FilterQuality.None,
+                    modifier = Modifier.fillMaxSize().padding(2.dp)
+                )
             }
-            VitalBar("HP", hud.hp, hud.maxHp, CrimsonMoon)
-            VitalBar("护盾", hud.shield, hud.maxShield, CyberCyan)
-            VitalBar("能量", hud.energy, hud.maxEnergy, AmberGold)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                VitalBar("血", hud.hp, hud.maxHp, CrimsonMoon)
+                VitalBar("盾", hud.shield, hud.maxShield, CyberCyan)
+                VitalBar("蓝", hud.energy, hud.maxEnergy, AmberGold)
+            }
         }
     }
 }
 
 @Composable
 private fun VitalBar(label: String, value: Int, maxVal: Int, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = TextSecondary, modifier = Modifier.width(28.dp))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = color, fontWeight = FontWeight.Bold, modifier = Modifier.width(16.dp))
         LinearProgressIndicator(
             progress = { (value.toFloat() / maxVal.coerceAtLeast(1)).coerceIn(0f, 1f) },
             color = color,
             trackColor = SpireVoid,
-            modifier = Modifier.weight(1f).height(7.dp).clip(RoundedCornerShape(3.dp))
+            modifier = Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(3.dp))
         )
-        Text("$value", style = MaterialTheme.typography.labelSmall, color = TextPrimary, modifier = Modifier.width(30.dp))
+        Text("$value/$maxVal", style = MaterialTheme.typography.labelSmall, color = TextPrimary, modifier = Modifier.width(44.dp))
     }
 }
 
@@ -545,24 +658,24 @@ private fun WeaponSynthesisModal(
     var selectedB by remember { mutableStateOf<Int?>(if (weapons.size >= 2) 1 else null) }
 
     Box(
-        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.82f)),
+        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.84f).widthIn(max = 680.dp),
             color = SpireSurface,
-            border = BorderStroke(1.5.dp, ArcaneViolet),
-            shape = RoundedCornerShape(16.dp)
+            border = BorderStroke(1.5.dp, AmberGold),
+            shape = RoundedCornerShape(14.dp)
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Handyman, contentDescription = "星炉合成台", tint = ArcaneViolet)
-                        Text("武器背包 & 星炉合成系统", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+                        Icon(Icons.Default.Handyman, contentDescription = "锻造台", tint = AmberGold)
+                        Text("武器背包 · 星炉锻造", style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Bold)
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_forge_button")) {
                         Icon(Icons.Default.Close, contentDescription = "关闭", tint = TextSecondary)
@@ -570,8 +683,8 @@ private fun WeaponSynthesisModal(
                 }
 
                 Text(
-                    text = "选中两把武器即可合成更高阶装备并继承融合词缀；特定配方可铸造【神话级】专属武器！",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "任选两把武器融合升阶并继承词缀；凑齐隐藏配方可直接锻出【神话】神兵。",
+                    style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
 
@@ -584,8 +697,8 @@ private fun WeaponSynthesisModal(
                             val isChosen = idx == selectedA || idx == selectedB
                             val wpnBmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
                             Surface(
-                                color = if (isChosen) ArcaneViolet.copy(alpha = 0.22f) else SpireSurfaceElevated,
-                                border = BorderStroke(1.dp, if (isChosen) CyberCyan else wpn.rarity.color.copy(alpha = 0.6f)),
+                                color = if (isChosen) ArcaneViolet.copy(alpha = 0.24f) else SpireSurfaceElevated,
+                                border = BorderStroke(1.2.dp, if (isChosen) AmberGold else wpn.rarity.color.copy(alpha = 0.65f)),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -613,7 +726,7 @@ private fun WeaponSynthesisModal(
                                         modifier = Modifier
                                             .size(44.dp)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(wpn.rarity.color.copy(alpha = 0.16f)),
+                                            .background(wpn.rarity.color.copy(alpha = 0.18f)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Image(
@@ -628,23 +741,23 @@ private fun WeaponSynthesisModal(
                                         Text(
                                             text = "[${wpn.rarity.label}] ${wpn.displayName} ${if (idx == activeIndex) "·装备中" else ""}",
                                             style = MaterialTheme.typography.titleMedium,
-                                            color = wpn.rarity.color
+                                            color = wpn.rarity.color,
+                                            fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "伤害 ${wpn.effectiveDamage} · 弹体 ${wpn.effectiveProjectileCount} · 词缀：${wpn.affixes.joinToString(" / ") { "${it.label}(${it.shortDesc})" }}",
+                                            text = "攻${wpn.effectiveDamage} · 弹${wpn.effectiveProjectileCount} · ${wpn.affixes.joinToString(" / ") { "${it.label}(${it.shortDesc})" }}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = TextSecondary
                                         )
                                     }
                                     if (isChosen) {
-                                        Text("已选", style = MaterialTheme.typography.labelLarge, color = CyberCyan)
+                                        Text("已选", style = MaterialTheme.typography.labelLarge, color = AmberGold, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Synthesis Preview & Recipe Hint column
                     Column(
                         modifier = Modifier.weight(0.9f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -660,15 +773,15 @@ private fun WeaponSynthesisModal(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("合成预览", style = MaterialTheme.typography.labelLarge, color = AmberGold)
+                                Text("锻造预览", style = MaterialTheme.typography.labelLarge, color = AmberGold, fontWeight = FontWeight.Bold)
                                 if (matchedRecipe != null) {
-                                    Text("★ 触发神话配方！", style = MaterialTheme.typography.labelLarge, color = CrimsonMoon)
+                                    Text("★ 触发隐藏神话配方！", style = MaterialTheme.typography.labelLarge, color = CrimsonMoon, fontWeight = FontWeight.Bold)
                                     Text(matchedRecipe.recipeName, style = MaterialTheme.typography.bodyMedium, color = CyberCyan)
                                 } else if (wA != null && wB != null) {
-                                    Text("通用星炉升阶合成", style = MaterialTheme.typography.labelMedium, color = CyberCyan)
-                                    Text("将融合两把武器词缀并提升稀有度 +1 阶与强化等级。", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                    Text("星炉升阶融合", style = MaterialTheme.typography.labelMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
+                                    Text("稀有度 +1 阶，保留并叠加双方词缀。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                 } else {
-                                    Text("开启宝箱或击杀精英获取第 2 把武器后即可合成。", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                    Text("开宝箱或击杀精英拿到第 2 把武器即可开炉锻造。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                 }
                             }
                         }
@@ -684,12 +797,12 @@ private fun WeaponSynthesisModal(
                                 }
                             },
                             enabled = selectedA != null && selectedB != null && selectedA != selectedB,
-                            colors = ButtonDefaults.buttonColors(containerColor = ArcaneViolet, contentColor = SpireVoid),
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("confirm_synthesize_button")
                         ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = "合成", modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.AutoAwesome, contentDescription = "开炉锻造", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("立即合成武器", fontWeight = FontWeight.Bold)
+                            Text("开炉锻造", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -704,21 +817,21 @@ private fun RandomEventModal(
     onChoose: (com.example.game.catalog.EventOption) -> Unit
 ) {
     Box(
-        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.85f)),
+        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.86f)),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.78f).widthIn(max = 580.dp),
             color = SpireSurface,
-            border = BorderStroke(1.5.dp, CyberCyan),
-            shape = RoundedCornerShape(16.dp)
+            border = BorderStroke(1.5.dp, AmberGold),
+            shape = RoundedCornerShape(14.dp)
         ) {
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Surface(color = CrimsonMoon.copy(alpha = 0.22f), shape = RoundedCornerShape(6.dp)) {
-                        Text(event.tag, style = MaterialTheme.typography.labelMedium, color = CrimsonMoon, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+                    Surface(color = CrimsonMoon.copy(alpha = 0.24f), shape = RoundedCornerShape(6.dp)) {
+                        Text(event.tag, style = MaterialTheme.typography.labelMedium, color = CrimsonMoon, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
                     }
-                    Text(event.title, style = MaterialTheme.typography.titleLarge, color = CyberCyan)
+                    Text(event.title, style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Bold)
                 }
                 Text(event.narrative, style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -726,13 +839,13 @@ private fun RandomEventModal(
                         Surface(
                             onClick = { onChoose(opt) },
                             color = SpireSurfaceElevated,
-                            border = BorderStroke(1.dp, opt.accentColor),
+                            border = BorderStroke(1.2.dp, opt.accentColor),
                             shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth().testTag("event_option_$idx")
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                                Text(opt.title, style = MaterialTheme.typography.titleMedium, color = opt.accentColor)
-                                Text(opt.desc, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                Text(opt.title, style = MaterialTheme.typography.titleMedium, color = opt.accentColor, fontWeight = FontWeight.Bold)
+                                Text(opt.desc, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }
                         }
                     }
@@ -749,21 +862,21 @@ private fun RelicPickModal(
     onPick: (RoguelikeRelic) -> Unit
 ) {
     Box(
-        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.85f)),
+        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.86f)),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(0.84f).widthIn(max = 660.dp),
             color = SpireSurface,
             border = BorderStroke(1.5.dp, AmberGold),
-            shape = RoundedCornerShape(16.dp)
+            shape = RoundedCornerShape(14.dp)
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("尖塔赐福 · 选择遗物进入第 $floorNext 层", style = MaterialTheme.typography.titleLarge, color = AmberGold)
+                Text("遗物三选一 · 前往第 $floorNext 层", style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Bold)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     relics.forEachIndexed { idx, relic ->
                         Surface(
@@ -777,9 +890,9 @@ private fun RelicPickModal(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(relic.name, style = MaterialTheme.typography.titleMedium, color = relic.accentColor)
-                                Text(relic.desc, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                                Text("点击装备 →", style = MaterialTheme.typography.labelMedium, color = CyberCyan)
+                                Text(relic.name, style = MaterialTheme.typography.titleMedium, color = relic.accentColor, fontWeight = FontWeight.Bold)
+                                Text(relic.desc, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                                Text("拿走它 →", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -792,29 +905,63 @@ private fun RelicPickModal(
 @Composable
 private fun PauseOverlayModal(
     hud: HudSnapshot,
+    sfxEnabled: Boolean,
+    hapticsEnabled: Boolean,
+    onToggleSfx: () -> Unit,
+    onToggleHaptics: () -> Unit,
     onResume: () -> Unit,
     onSettleAndExit: () -> Unit
 ) {
     Box(
-        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.8f)),
+        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.82f)),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.width(340.dp),
+            modifier = Modifier.width(356.dp),
             color = SpireSurface,
-            border = BorderStroke(1.dp, SpireBorder),
-            shape = RoundedCornerShape(16.dp)
+            border = BorderStroke(1.5.dp, AmberGold.copy(alpha = 0.8f)),
+            shape = RoundedCornerShape(14.dp)
         ) {
             Column(
-                modifier = Modifier.padding(22.dp),
+                modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("战斗已暂停", style = MaterialTheme.typography.headlineMedium, color = CyberCyan)
-                Text("第 ${hud.floor} 层 · 击杀 ${hud.kills} · 遗物 ${hud.relicsOwned.size}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Text("暂停中", style = MaterialTheme.typography.headlineMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                Text("F${hud.floor} · 击杀 ${hud.kills} · 遗物 ${hud.relicsOwned.size}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = onToggleSfx,
+                        border = BorderStroke(1.dp, if (sfxEnabled) CyberCyan else SpireBorder),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(
+                            if (sfxEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = "音效",
+                            tint = if (sfxEnabled) CyberCyan else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (sfxEnabled) "音效开" else "音效关", color = if (sfxEnabled) CyberCyan else TextSecondary)
+                    }
+                    OutlinedButton(
+                        onClick = onToggleHaptics,
+                        border = BorderStroke(1.dp, if (hapticsEnabled) EmeraldVital else SpireBorder),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Vibration,
+                            contentDescription = "震动",
+                            tint = if (hapticsEnabled) EmeraldVital else TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (hapticsEnabled) "震动开" else "震动关", color = if (hapticsEnabled) EmeraldVital else TextSecondary)
+                    }
+                }
                 Button(
                     onClick = onResume,
-                    colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = SpireVoid),
+                    colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("resume_button")
                 ) {
                     Text("继续战斗", fontWeight = FontWeight.Bold)
@@ -824,7 +971,7 @@ private fun PauseOverlayModal(
                     border = BorderStroke(1.dp, CrimsonMoon),
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settle_exit_button")
                 ) {
-                    Text("结算奖励并返回基地", color = CrimsonMoon)
+                    Text("结算并回营地", color = CrimsonMoon)
                 }
             }
         }
@@ -845,7 +992,7 @@ private fun RunSummaryModal(
             modifier = Modifier.widthIn(min = 360.dp, max = 480.dp),
             color = SpireSurface,
             border = BorderStroke(1.5.dp, if (summary.victory) AmberGold else CrimsonMoon),
-            shape = RoundedCornerShape(16.dp)
+            shape = RoundedCornerShape(14.dp)
         ) {
             Column(
                 modifier = Modifier.padding(22.dp),
@@ -853,19 +1000,20 @@ private fun RunSummaryModal(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = if (summary.victory) "尖塔征服 · 通关胜利！" else "远征结算 · 数据归档",
+                    text = if (summary.victory) "征服尖塔！" else "探索结束",
                     style = MaterialTheme.typography.headlineMedium,
-                    color = if (summary.victory) AmberGold else CrimsonMoon
+                    color = if (summary.victory) AmberGold else CrimsonMoon,
+                    fontWeight = FontWeight.Black
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    SummaryStat("抵达层数", "F${summary.floorReached}", CyberCyan)
-                    SummaryStat("本局积分", "${summary.score}", AmberGold)
-                    SummaryStat("击杀数", "${summary.kills}", CrimsonMoon)
-                    SummaryStat("获得魂晶", "+${summary.shardsEarned}", ArcaneViolet)
+                    SummaryStat("到达层数", "F${summary.floorReached}", CyberCyan)
+                    SummaryStat("战绩积分", "${summary.score}", AmberGold)
+                    SummaryStat("击败敌人", "${summary.kills}", CrimsonMoon)
+                    SummaryStat("带回魂晶", "+${summary.shardsEarned}", ArcaneViolet)
                 }
                 Text(
-                    text = "魂晶已永久计入云端档案，并自动刷新全球排行榜与成就进度。",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "战利品已存入营地，战绩榜已同步更新。",
+                    style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -874,11 +1022,11 @@ private fun RunSummaryModal(
                         border = BorderStroke(1.dp, SpireBorder),
                         modifier = Modifier.weight(1f).height(48.dp).testTag("summary_lobby_button")
                     ) {
-                        Text("返回基地", color = TextPrimary)
+                        Text("回营地", color = TextPrimary)
                     }
                     Button(
                         onClick = onPlayAgain,
-                        colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = SpireVoid),
+                        colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
                         modifier = Modifier.weight(1f).height(48.dp).testTag("summary_retry_button")
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = "再来一局", modifier = Modifier.size(18.dp))

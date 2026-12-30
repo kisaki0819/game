@@ -195,15 +195,15 @@ fun CombatActionCluster(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionRoundButton(
-                        label = "合成",
-                        accent = ArcaneViolet,
+                        label = "锻造",
+                        accent = AmberGold,
                         cooldownText = null,
                         icon = Icons.Default.Handyman,
                         tag = "open_forge_button",
                         onClick = onOpenForgeClick
                     )
                     ActionRoundButton(
-                        label = "切枪($weaponCount)",
+                        label = "切武器($weaponCount)",
                         accent = CyberCyan,
                         cooldownText = null,
                         icon = Icons.Default.SwapHoriz,
@@ -232,7 +232,7 @@ fun CombatActionCluster(
 
             // Right Aim + Fire Virtual Stick
             VirtualJoystick(
-                label = "瞄准/开火",
+                label = "攻击",
                 accentColor = CrimsonMoon,
                 outerSize = 132.dp,
                 testTagName = "right_aim_joystick",

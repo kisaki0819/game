@@ -37,11 +37,11 @@ sealed interface UiState<out T> {
 }
 
 enum class TalentKind(val fieldKey: String, val title: String, val desc: String, val maxLevel: Int) {
-    ATK("atkLevel", "锐刃协议", "永久提升基础攻击力 +8%/级", 20),
-    HP("hpLevel", "铁壁生机", "永久提升生命 +15 与护盾 +8/级", 20),
-    CRIT("critLevel", "神经超频", "永久提升暴击 +2.5% 与移速 +2%/级", 20),
-    ENERGY("energyLevel", "星核回流", "永久提升能量回复 +12% 与技能冷却 -2.5%/级", 20),
-    GREED("greedLevel", "尖塔财宝", "永久提升魂晶收益 +15% 与极品掉率", 20)
+    ATK("atkLevel", "利刃淬炼", "每级攻击力 +8%", 20),
+    HP("hpLevel", "铁壁体魄", "每级生命 +15 · 护盾 +8", 20),
+    CRIT("critLevel", "疾风直觉", "每级暴击 +2.5% · 移速 +2%", 20),
+    ENERGY("energyLevel", "星能循环", "每级回蓝 +12% · 冷却 -2.5%", 20),
+    GREED("greedLevel", "寻宝嗅觉", "每级魂晶收益 +15% · 提高极品掉率", 20)
 }
 
 class MainViewModel(
@@ -275,7 +275,7 @@ class MainViewModel(
                     "selectedSkinId" to defaultSkin.id
                 )
             ).onSuccess {
-                _statusToast.value = "已招募新少女角色：${hero.name}！"
+                _statusToast.value = "「${hero.name}」加入小队！"
             }.onFailure {
                 _statusToast.value = "解锁失败：${it.localizedMessage}"
             }
@@ -316,7 +316,7 @@ class MainViewModel(
                     "unlockedAchievementIds" to achIds
                 )
             ).onSuccess {
-                _statusToast.value = "已穿戴皮肤：${skin.name}"
+                _statusToast.value = "已换上「${skin.name}」"
             }
         }
     }
@@ -361,7 +361,7 @@ class MainViewModel(
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
             repository.updateProfileFields(currentUserId, mapOf("displayName" to trimmed))
-                .onSuccess { _statusToast.value = "指挥官昵称已更新" }
+                .onSuccess { _statusToast.value = "昵称已改为「$trimmed」" }
         }
     }
 

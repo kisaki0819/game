@@ -273,14 +273,14 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                     color = CyberCyan
                 )
                 Text(
-                    text = "双摇杆像素弹幕 · 少女剑姬 · 武器词缀合成 · 联机无尽深渊",
+                    text = "双摇杆像素地牢动作肉鸽 · 武器锻造 · 无尽深渊",
                     style = MaterialTheme.typography.titleMedium,
                     color = TextSecondary
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    FeatureChip(Icons.Default.Bolt, "120Hz 原生高刷", CyberCyan)
-                    FeatureChip(Icons.Default.AutoAwesome, "全女性角色与皮肤", ArcaneViolet)
+                    FeatureChip(Icons.Default.Bolt, "120Hz 高帧爽刷", CyberCyan)
+                    FeatureChip(Icons.Default.AutoAwesome, "多套角色换装", ArcaneViolet)
                     FeatureChip(Icons.Default.Groups, "在线 / 局域网联机", CrimsonMoon)
                 }
             }
@@ -290,8 +290,8 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
             Surface(
                 modifier = Modifier.widthIn(min = 280.dp, max = 340.dp),
                 color = SpireSurface.copy(alpha = 0.92f),
-                border = BorderStroke(1.dp, SpireBorder),
-                shape = RoundedCornerShape(16.dp)
+                border = BorderStroke(1.5.dp, SpireBorder),
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Column(
                     modifier = Modifier.padding(24.dp),
@@ -299,12 +299,12 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "连接尖塔云端档案",
+                        text = "同步游戏存档",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "同步永久局外天赋、皮肤衣橱、宠物伙伴、在线合作房间与全球无尽排行榜。",
+                        text = "跨设备保留角色换装、天赋等级、契约伙伴与无尽战绩榜。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
                     )

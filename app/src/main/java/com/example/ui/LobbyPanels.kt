@@ -1,7 +1,6 @@
 package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +32,7 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -53,6 +53,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.CoopRoom
@@ -82,8 +83,8 @@ fun HeroPortraitBox(hero: HeroSpec, skinId: String, modifier: Modifier = Modifie
     val context = LocalContext.current
     remember(context) { PixelSpriteAtlas.init(context) }
     val skin = HeroCatalog.skinById(skinId)
-    val heroBitmap = remember(hero.id) { PixelSpriteAtlas.heroineSprite(hero.id) }
-    val skinFilter = remember(skinId) { PixelSpriteAtlas.skinColorFilter(skinId) }
+    // Load the skin's bespoke custom-outfit sprite directly (no color-swap filter!)
+    val heroBitmap = remember(hero.id, skinId) { PixelSpriteAtlas.heroineSprite(hero.id, skinId) }
     val starterWeapon = remember(hero.startingWeaponId) { WeaponCatalog.templateById(hero.startingWeaponId) }
     val weaponBitmap = remember(starterWeapon.id) { PixelSpriteAtlas.weaponSprite(starterWeapon) }
 
@@ -93,8 +94,8 @@ fun HeroPortraitBox(hero: HeroSpec, skinId: String, modifier: Modifier = Modifie
             .background(
                 Brush.radialGradient(
                     colors = listOf(
-                        skin.accentColor.copy(alpha = 0.28f),
-                        Color(0xFF151228),
+                        skin.accentColor.copy(alpha = 0.30f),
+                        Color(0xFF17132B),
                         SpireVoid
                     )
                 )
@@ -103,19 +104,18 @@ fun HeroPortraitBox(hero: HeroSpec, skinId: String, modifier: Modifier = Modifie
     ) {
         Image(
             bitmap = heroBitmap,
-            contentDescription = hero.name,
+            contentDescription = "${hero.name} - ${skin.name}",
             contentScale = ContentScale.Fit,
             filterQuality = FilterQuality.None,
-            colorFilter = skinFilter,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(4.dp)
         )
-        // Signature pixel weapon badge in bottom-right corner
+        // Signature starter weapon badge in bottom-right corner
         Surface(
-            color = SpireVoid.copy(alpha = 0.88f),
+            color = SpireVoid.copy(alpha = 0.90f),
             border = BorderStroke(1.dp, skin.accentColor.copy(alpha = 0.85f)),
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(7.dp),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(4.dp)
@@ -150,29 +150,45 @@ fun HeroAndSkinPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Text("少女角色阵容（高精像素全女性角色）", style = MaterialTheme.typography.titleMedium, color = CyberCyan)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("出战角色", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "主动技：${selectedHero.skillName} · ${selectedHero.skillDesc}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Spacer(Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 items(HeroCatalog.heroes, key = { it.id }) { hero ->
                     val unlocked = hero.id in profile.unlockedHeroIds
                     val isSelected = hero.id == profile.selectedHeroId
-                    val heroBitmap = remember(hero.id) { PixelSpriteAtlas.heroineSprite(hero.id) }
+                    val displaySkinId = if (isSelected) profile.selectedSkinId else HeroCatalog.defaultSkinForHero(hero.id).id
+                    val heroBitmap = remember(hero.id, displaySkinId) {
+                        PixelSpriteAtlas.heroineSprite(hero.id, displaySkinId)
+                    }
                     Surface(
                         onClick = { onSelectHero(hero.id) },
-                        color = if (isSelected) hero.accentColor.copy(alpha = 0.2f) else SpireSurfaceElevated,
+                        color = if (isSelected) hero.accentColor.copy(alpha = 0.22f) else SpireSurfaceElevated,
                         border = BorderStroke(1.5.dp, if (isSelected) hero.accentColor else SpireBorder),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.width(178.dp).testTag("hero_card_${hero.id}")
+                        shape = RoundedCornerShape(11.dp),
+                        modifier = Modifier.width(174.dp).testTag("hero_card_${hero.id}")
                     ) {
                         Row(
-                            modifier = Modifier.padding(10.dp),
+                            modifier = Modifier.padding(8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .size(62.dp)
+                                    .clip(RoundedCornerShape(9.dp))
                                     .background(
                                         Brush.radialGradient(
                                             listOf(hero.accentColor.copy(alpha = 0.28f), SpireVoid)
@@ -194,21 +210,26 @@ fun HeroAndSkinPanel(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(hero.name, style = MaterialTheme.typography.titleMedium, color = hero.accentColor)
+                                    Text(
+                                        text = hero.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = hero.accentColor,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                     if (!unlocked) {
                                         Icon(Icons.Default.Lock, contentDescription = "未解锁", tint = AmberGold, modifier = Modifier.size(14.dp))
                                     }
                                 }
                                 Text(hero.title, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                                Text(hero.skillName, style = MaterialTheme.typography.labelSmall, color = TextPrimary)
                                 Text(
                                     text = when {
-                                        isSelected -> "出战中"
+                                        isSelected -> "★ 出战中"
                                         unlocked -> "切换"
-                                        else -> "${hero.unlockCostShards}魂晶"
+                                        else -> "${hero.unlockCostShards} 魂晶"
                                     },
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = if (unlocked) EmeraldVital else AmberGold
+                                    color = if (unlocked) EmeraldVital else AmberGold,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
@@ -218,17 +239,29 @@ fun HeroAndSkinPanel(
         }
 
         item {
-            Text("${selectedHero.name} · 专属皮肤衣橱", style = MaterialTheme.typography.titleMedium, color = ArcaneViolet)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${selectedHero.name} · 换装衣橱",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CyberCyan,
+                    fontWeight = FontWeight.Bold
+                )
+                Text("每套皮肤均为独立造型", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            }
             Spacer(Modifier.height(6.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 skins.forEach { skin ->
                     val owned = skin.id in profile.unlockedSkinIds
                     val equipped = skin.id == profile.selectedSkinId
-                    val sprite = remember(skin.heroId) { PixelSpriteAtlas.heroineSprite(skin.heroId) }
-                    val skinFilter = remember(skin.id) { PixelSpriteAtlas.skinColorFilter(skin.id) }
+                    // Load each skin's bespoke custom-outfit PNG directly
+                    val sprite = remember(skin.id) { PixelSpriteAtlas.skinSprite(skin.id) }
                     Surface(
                         onClick = { onSelectSkin(skin.id) },
-                        color = if (equipped) skin.accentColor.copy(alpha = 0.2f) else SpireSurfaceElevated,
+                        color = if (equipped) skin.accentColor.copy(alpha = 0.20f) else SpireSurfaceElevated,
                         border = BorderStroke(1.5.dp, if (equipped) skin.accentColor else SpireBorder),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f).testTag("skin_card_${skin.id}")
@@ -240,11 +273,11 @@ fun HeroAndSkinPanel(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(72.dp)
+                                    .size(88.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(
                                         Brush.radialGradient(
-                                            listOf(skin.accentColor.copy(alpha = 0.26f), SpireVoid)
+                                            listOf(skin.accentColor.copy(alpha = 0.28f), Color(0xFF16112A), SpireVoid)
                                         )
                                     ),
                                 contentAlignment = Alignment.Center
@@ -254,21 +287,40 @@ fun HeroAndSkinPanel(
                                     contentDescription = skin.name,
                                     contentScale = ContentScale.Fit,
                                     filterQuality = FilterQuality.None,
-                                    colorFilter = skinFilter,
-                                    modifier = Modifier.fillMaxSize().padding(4.dp)
+                                    modifier = Modifier.fillMaxSize().padding(3.dp)
                                 )
                             }
-                            Text(skin.name, style = MaterialTheme.typography.labelLarge, color = skin.accentColor)
-                            Text(skin.subtitle, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
                             Text(
-                                text = when {
-                                    equipped -> "已穿戴"
-                                    owned -> "点击穿戴"
-                                    else -> "${skin.costShards} 魂晶"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (owned) EmeraldVital else AmberGold
+                                text = skin.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = skin.accentColor,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
+                            Text(
+                                text = skin.subtitle,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Surface(
+                                color = if (equipped) EmeraldVital.copy(alpha = 0.2f) else SpireVoid,
+                                border = BorderStroke(1.dp, if (owned) EmeraldVital.copy(alpha = 0.7f) else AmberGold.copy(alpha = 0.7f)),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        equipped -> "穿戴中"
+                                        owned -> "换上"
+                                        else -> "${skin.costShards} 魂晶"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (owned) EmeraldVital else AmberGold,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -287,7 +339,14 @@ fun MetaTalentPanel(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            Text("永久局外养成系统（开新局永久生效）", style = MaterialTheme.typography.titleMedium, color = AmberGold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("尖塔圣殿 · 永久天赋", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                Text("对所有角色生效", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            }
         }
         items(TalentKind.entries) { kind ->
             val lv = when (kind) {
@@ -301,26 +360,39 @@ fun MetaTalentPanel(
             Surface(
                 color = SpireSurfaceElevated,
                 border = BorderStroke(1.dp, SpireBorder),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(11.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("${kind.title}  Lv.$lv / ${kind.maxLevel}", style = MaterialTheme.typography.titleMedium, color = CyberCyan)
-                        Text(kind.desc, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(kind.title, style = MaterialTheme.typography.titleMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
+                            Text("Lv.$lv / ${kind.maxLevel}", style = MaterialTheme.typography.labelMedium, color = AmberGold)
+                        }
+                        Text(kind.desc, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        LinearProgressIndicator(
+                            progress = { (lv.toFloat() / kind.maxLevel.toFloat()).coerceIn(0f, 1f) },
+                            color = AmberGold,
+                            trackColor = SpireVoid,
+                            modifier = Modifier.fillMaxWidth(0.75f).height(5.dp).clip(RoundedCornerShape(3.dp))
+                        )
                     }
                     Spacer(Modifier.width(10.dp))
                     Button(
                         onClick = { viewModel.upgradeTalent(kind) },
                         enabled = lv < kind.maxLevel && profile.soulShards >= cost,
                         colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
+                        shape = RoundedCornerShape(9.dp),
                         modifier = Modifier.height(48.dp).testTag("upgrade_${kind.fieldKey}")
                     ) {
-                        Icon(Icons.Default.Upgrade, contentDescription = "升级", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Upgrade, contentDescription = "强化", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(if (lv >= kind.maxLevel) "已满级" else "$cost 魂晶", fontWeight = FontWeight.Bold)
                     }
@@ -343,7 +415,14 @@ fun PetSanctuaryPanel(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            Text("二次元娘化宠物伙伴（自动协同作战与被动增益）", style = MaterialTheme.typography.titleMedium, color = EmeraldVital)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("契约伙伴", style = MaterialTheme.typography.titleMedium, color = EmeraldVital, fontWeight = FontWeight.Bold)
+                Text("战斗自动索敌并提供常驻光环", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            }
         }
         items(HeroCatalog.pets, key = { it.id }) { pet ->
             val owned = pet.id in profile.unlockedPetIds
@@ -364,10 +443,10 @@ fun PetSanctuaryPanel(
                     Box(
                         modifier = Modifier
                             .size(76.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(11.dp))
                             .background(
                                 Brush.radialGradient(
-                                    listOf(pet.accentColor.copy(alpha = 0.3f), SpireVoid)
+                                    listOf(pet.accentColor.copy(alpha = 0.30f), SpireVoid)
                                 )
                             ),
                         contentAlignment = Alignment.Center
@@ -382,19 +461,32 @@ fun PetSanctuaryPanel(
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(pet.name, style = MaterialTheme.typography.titleMedium, color = pet.accentColor)
-                            Text("(${pet.passiveBonus})", style = MaterialTheme.typography.labelMedium, color = AmberGold)
+                            Text(pet.name, style = MaterialTheme.typography.titleMedium, color = pet.accentColor, fontWeight = FontWeight.Bold)
+                            Text(pet.title, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            Surface(
+                                color = AmberGold.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(5.dp)
+                            ) {
+                                Text(
+                                    text = pet.passiveBonus,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AmberGold,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                         }
-                        Text(pet.desc, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        Text(pet.desc, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     }
                     Text(
                         text = when {
-                            active -> "跟随中"
-                            owned -> "点击携带"
+                            active -> "★ 出战中"
+                            owned -> "携带"
                             else -> "${pet.unlockCostShards} 魂晶"
                         },
                         style = MaterialTheme.typography.labelLarge,
-                        color = if (owned) EmeraldVital else AmberGold
+                        color = if (owned) EmeraldVital else AmberGold,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
@@ -426,22 +518,21 @@ fun CoopHubPanel(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Section 1: Online Cloud Co-op
         item {
             Surface(
                 color = SpireSurfaceElevated,
-                border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.65f)),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Groups, contentDescription = "在线联机", tint = CyberCyan)
-                        Text("在线云端联机合作（最多 4 人同图刷怪）", style = MaterialTheme.typography.titleMedium, color = CyberCyan)
+                        Icon(Icons.Default.Groups, contentDescription = "在线组队", tint = CyberCyan)
+                        Text("在线组队 · 最多 4 人", style = MaterialTheme.typography.titleMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
                     }
                     if (activeRoom != null) {
                         Text(
-                            text = "房间码：${activeRoom.roomCode} · 房主：${activeRoom.hostName} · 人数：${activeRoom.memberUids.size}/${activeRoom.maxPlayers} · 状态：${activeRoom.status}",
+                            text = "房间码 ${activeRoom.roomCode} · 房主 ${activeRoom.hostName} · ${activeRoom.memberUids.size}/${activeRoom.maxPlayers} 人",
                             style = MaterialTheme.typography.bodyMedium,
                             color = EmeraldVital
                         )
@@ -451,15 +542,15 @@ fun CoopHubPanel(
                                 colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = SpireVoid),
                                 modifier = Modifier.height(48.dp).testTag("start_online_coop_button")
                             ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = "开始", modifier = Modifier.size(18.dp))
-                                Text(if (activeRoom.hostUid == currentUid) "房主开战" else "同步进入战斗", fontWeight = FontWeight.Bold)
+                                Icon(Icons.Default.PlayArrow, contentDescription = "开战", modifier = Modifier.size(18.dp))
+                                Text(if (activeRoom.hostUid == currentUid) "发车开战" else "加入战局", fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
                                 onClick = onLeaveOnline,
                                 border = BorderStroke(1.dp, CrimsonMoon),
                                 modifier = Modifier.height(48.dp).testTag("leave_online_coop_button")
                             ) {
-                                Text("离开房间", color = CrimsonMoon)
+                                Text("退出房间", color = CrimsonMoon)
                             }
                         }
                     } else {
@@ -469,26 +560,26 @@ fun CoopHubPanel(
                                 colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = SpireVoid),
                                 modifier = Modifier.height(48.dp).testTag("create_online_endless_room")
                             ) {
-                                Text("创建无尽联机房", fontWeight = FontWeight.Bold)
+                                Text("建房 · 无尽", fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
                                 onClick = { onCreateOnline(GameMode.CAMPAIGN) },
                                 border = BorderStroke(1.dp, ArcaneViolet),
                                 modifier = Modifier.height(48.dp).testTag("create_online_campaign_room")
                             ) {
-                                Text("创建闯关联机房", color = ArcaneViolet)
+                                Text("建房 · 闯关", color = ArcaneViolet)
                             }
                         }
                         when (openRoomsState) {
-                            is UiState.Loading -> Text("正在搜索在线公开房间…", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                            is UiState.Error -> Text(openRoomsState.message, style = MaterialTheme.typography.bodyMedium, color = CrimsonMoon)
+                            is UiState.Loading -> Text("正在搜索大厅房间…", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            is UiState.Error -> Text(openRoomsState.message, style = MaterialTheme.typography.bodySmall, color = CrimsonMoon)
                             is UiState.Success -> {
                                 if (openRoomsState.data.isEmpty()) {
-                                    Text("当前暂无等待中的在线房间，点击上方立即创建一个房间吧！", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                    Text("暂无公开队伍，开一间房拉好友一起刷吧。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                 } else {
                                     openRoomsState.data.take(4).forEach { room ->
                                         Row(
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -513,20 +604,19 @@ fun CoopHubPanel(
             }
         }
 
-        // Section 2: Local Area Network (LAN Wi-Fi) Co-op
         item {
             Surface(
                 color = SpireSurfaceElevated,
-                border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.65f)),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Wifi, contentDescription = "局域网联机", tint = AmberGold)
-                        Text("局域网 Wi-Fi 直连合作（本机 IP: $localIp）", style = MaterialTheme.typography.titleMedium, color = AmberGold)
+                        Icon(Icons.Default.Wifi, contentDescription = "局域网", tint = AmberGold)
+                        Text("局域网直连 · $localIp", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
                     }
-                    Text("状态：$lanStatus", style = MaterialTheme.typography.labelMedium, color = if (isLanActive) EmeraldVital else TextSecondary)
+                    Text(lanStatus, style = MaterialTheme.typography.labelMedium, color = if (isLanActive) EmeraldVital else TextSecondary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (!isLanActive) {
                             Button(
@@ -534,7 +624,7 @@ fun CoopHubPanel(
                                 colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
                                 modifier = Modifier.height(48.dp).testTag("host_lan_button")
                             ) {
-                                Text("开启局域网主机", fontWeight = FontWeight.Bold)
+                                Text("创建局域网房", fontWeight = FontWeight.Bold)
                             }
                         } else {
                             Button(
@@ -542,7 +632,7 @@ fun CoopHubPanel(
                                 colors = ButtonDefaults.buttonColors(containerColor = EmeraldVital, contentColor = SpireVoid),
                                 modifier = Modifier.height(48.dp).testTag("launch_lan_match_button")
                             ) {
-                                Text("进入局域网联机战斗", fontWeight = FontWeight.Bold)
+                                Text("进入局域网战局", fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
                                 onClick = onStopLan,
@@ -562,7 +652,7 @@ fun CoopHubPanel(
                         OutlinedTextField(
                             value = manualIp,
                             onValueChange = { manualIp = it },
-                            label = { Text("输入房主局域网 IP (如 192.168.1.5)") },
+                            label = { Text("房主 IP (例 192.168.1.5)") },
                             singleLine = true,
                             modifier = Modifier.weight(1f).testTag("lan_ip_input")
                         )
@@ -570,12 +660,12 @@ fun CoopHubPanel(
                             onClick = { if (manualIp.isNotBlank()) onJoinLan(manualIp) },
                             modifier = Modifier.height(50.dp).testTag("join_lan_ip_button")
                         ) {
-                            Text("直连")
+                            Text("连接")
                         }
                     }
 
                     if (lanRooms.isNotEmpty()) {
-                        Text("已自动发现的局域网房间：", style = MaterialTheme.typography.labelMedium, color = CyberCyan)
+                        Text("附近局域网房间：", style = MaterialTheme.typography.labelMedium, color = CyberCyan)
                         lanRooms.forEach { beacon ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -615,9 +705,9 @@ fun AchievementAndLeaderboardPanel(
                 ),
                 modifier = Modifier.height(48.dp).testTag("subtab_leaderboard")
             ) {
-                Icon(Icons.Default.EmojiEvents, contentDescription = "排行榜", modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.EmojiEvents, contentDescription = "战绩榜", modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("全球无尽排行榜", fontWeight = FontWeight.Bold)
+                Text("无尽战绩榜", fontWeight = FontWeight.Bold)
             }
             Button(
                 onClick = { showLeaderboard = false },
@@ -627,15 +717,15 @@ fun AchievementAndLeaderboardPanel(
                 ),
                 modifier = Modifier.height(48.dp).testTag("subtab_achievements")
             ) {
-                Icon(Icons.Default.CheckCircle, contentDescription = "成就", modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.CheckCircle, contentDescription = "勋章", modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("成就 (${profile.unlockedAchievementIds.size}/${EventAndAchievementCatalog.achievements.size})", fontWeight = FontWeight.Bold)
+                Text("勋章 (${profile.unlockedAchievementIds.size}/${EventAndAchievementCatalog.achievements.size})", fontWeight = FontWeight.Bold)
             }
         }
 
         if (showLeaderboard) {
             when (leaderboardState) {
-                is UiState.Loading -> Text("正在加载全球排行榜…", color = TextSecondary)
+                is UiState.Loading -> Text("正在读取榜单…", color = TextSecondary)
                 is UiState.Error -> Text(leaderboardState.message, color = CrimsonMoon)
                 is UiState.Success -> {
                     if (leaderboardState.data.isEmpty()) {
@@ -645,8 +735,8 @@ fun AchievementAndLeaderboardPanel(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                "排行榜虚位以待！完成首场尖塔远征或无尽深渊即可登上榜首。",
-                                style = MaterialTheme.typography.bodyLarge,
+                                "还没有探险记录。打完第一局就会出现在这里！",
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = TextSecondary,
                                 modifier = Modifier.padding(16.dp)
                             )
@@ -662,7 +752,7 @@ fun AchievementAndLeaderboardPanel(
                                 }
                                 Surface(
                                     color = SpireSurfaceElevated,
-                                    border = BorderStroke(1.dp, if (entry.userId == profile.userId) CyberCyan else SpireBorder),
+                                    border = BorderStroke(1.dp, if (entry.userId == profile.userId) AmberGold else SpireBorder),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -672,7 +762,7 @@ fun AchievementAndLeaderboardPanel(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("#${idx + 1}", style = MaterialTheme.typography.titleMedium, color = rankColor, fontWeight = FontWeight.Bold)
+                                            Text("#${idx + 1}", style = MaterialTheme.typography.titleMedium, color = rankColor, fontWeight = FontWeight.Black)
                                             Column {
                                                 Text(entry.playerName, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                                                 Text(
@@ -683,8 +773,8 @@ fun AchievementAndLeaderboardPanel(
                                             }
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                            Text("F${entry.endlessFloor}", style = MaterialTheme.typography.labelLarge, color = CyberCyan)
-                                            Text("${entry.score}分", style = MaterialTheme.typography.labelLarge, color = AmberGold)
+                                            Text("F${entry.endlessFloor}", style = MaterialTheme.typography.labelLarge, color = CyberCyan, fontWeight = FontWeight.Bold)
+                                            Text("${entry.score} 分", style = MaterialTheme.typography.labelLarge, color = AmberGold, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -709,13 +799,14 @@ fun AchievementAndLeaderboardPanel(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(ach.title, style = MaterialTheme.typography.titleMedium, color = if (unlocked) EmeraldVital else TextPrimary)
-                                Text(ach.desc, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                                Text(ach.title, style = MaterialTheme.typography.titleMedium, color = if (unlocked) EmeraldVital else TextPrimary, fontWeight = FontWeight.Bold)
+                                Text(ach.desc, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }
                             Text(
                                 text = if (unlocked) "已达成" else "+${ach.rewardShards} 魂晶",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (unlocked) EmeraldVital else AmberGold
+                                color = if (unlocked) EmeraldVital else AmberGold,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -738,23 +829,23 @@ fun SettingsPanel(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
             Surface(
                 color = SpireSurfaceElevated,
-                border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.65f)),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Speed, contentDescription = "原生高帧率", tint = CyberCyan)
-                        Text("原生高帧率引擎设置（120Hz / 144Hz / 240Hz+）", style = MaterialTheme.typography.titleMedium, color = CyberCyan)
+                        Icon(Icons.Default.Speed, contentDescription = "画面帧率", tint = CyberCyan)
+                        Text("画面帧率", style = MaterialTheme.typography.titleMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
                     }
                     Text(
-                        text = "当前屏幕活跃刷新率：${displayInfo.activeRefreshRate.toInt()}Hz · 硬件最高支持：${displayInfo.maxSupportedRefreshRate.toInt()}Hz（支持档位：${displayInfo.supportedRates.joinToString("/") { "${it}Hz" }}）",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "当前屏幕 ${displayInfo.activeRefreshRate.toInt()}Hz · 最高支持 ${displayInfo.maxSupportedRefreshRate.toInt()}Hz",
+                        style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -785,7 +876,7 @@ fun SettingsPanel(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("指挥官云端档案", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                    Text("玩家档案", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -794,7 +885,7 @@ fun SettingsPanel(
                         OutlinedTextField(
                             value = nameDraft,
                             onValueChange = { if (it.length <= 30) nameDraft = it },
-                            label = { Text("排行榜与联机显示昵称") },
+                            label = { Text("联机昵称") },
                             singleLine = true,
                             modifier = Modifier.weight(1f).testTag("display_name_input")
                         )
@@ -802,16 +893,16 @@ fun SettingsPanel(
                             onClick = { onUpdateDisplayName(nameDraft) },
                             modifier = Modifier.height(50.dp).testTag("save_name_button")
                         ) {
-                            Text("保存")
+                            Text("改名")
                         }
                     }
                     Text(
-                        text = "累计出征 ${profile.totalRuns} 局 · 累计击杀 ${profile.totalKills} · 武器合成 ${profile.totalSyntheses} 次",
+                        text = "出征 ${profile.totalRuns} 局 · 击杀 ${profile.totalKills} · 锻造 ${profile.totalSyntheses} 次",
                         style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary
                     )
                     Text(
-                        text = "当前版本：v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · 支持保留数据覆盖更新",
+                        text = "版本 v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                         style = MaterialTheme.typography.labelSmall,
                         color = CyberCyan
                     )
@@ -823,11 +914,11 @@ fun SettingsPanel(
                         ) {
                             Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "退出登录", tint = CrimsonMoon, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("退出 Google 账号", color = CrimsonMoon)
+                            Text("退出账号", color = CrimsonMoon)
                         }
                     } else {
                         Text(
-                            text = "本地存档模式 · 局外养成与局域网联机已就绪",
+                            text = "本地存档已开启 · 覆盖安装保留进度",
                             style = MaterialTheme.typography.labelMedium,
                             color = EmeraldVital
                         )

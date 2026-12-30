@@ -44,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -75,12 +77,12 @@ import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
 enum class LobbyTab(val label: String, val icon: ImageVector) {
-    HEROES("角色皮肤", Icons.Default.Face),
-    TALENTS("局外养成", Icons.Default.AutoAwesome),
-    PETS("宠物", Icons.Default.Pets),
-    COOP("联机合作", Icons.Default.Groups),
-    RANKING("排行成就", Icons.Default.EmojiEvents),
-    SETTINGS("高刷设置", Icons.Default.Settings)
+    HEROES("角色", Icons.Default.Face),
+    TALENTS("天赋", Icons.Default.AutoAwesome),
+    PETS("伙伴", Icons.Default.Pets),
+    COOP("联机", Icons.Default.Groups),
+    RANKING("榜单", Icons.Default.EmojiEvents),
+    SETTINGS("设置", Icons.Default.Settings)
 }
 
 @Composable
@@ -106,7 +108,7 @@ fun LobbyScreen(
 
     LaunchedEffect(toast) {
         if (toast != null) {
-            delay(2800L)
+            delay(2600L)
             viewModel.clearToast()
         }
     }
@@ -118,7 +120,7 @@ fun LobbyScreen(
     Box(modifier = Modifier.fillMaxSize().background(SpireVoid)) {
         AsyncImage(
             model = R.drawable.img_lobby_spire_bg_1798641223593,
-            contentDescription = "尖塔基地背景",
+            contentDescription = "尖塔营地背景",
             placeholder = previewPainter,
             error = previewPainter,
             contentScale = ContentScale.Crop,
@@ -129,7 +131,11 @@ fun LobbyScreen(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(SpireVoid.copy(alpha = 0.85f), SpireVoid.copy(alpha = 0.72f), SpireVoid.copy(alpha = 0.92f))
+                        listOf(
+                            Color(0xD80A0814),
+                            Color(0xB80E0B1C),
+                            Color(0xEA080611)
+                        )
                     )
                 )
         )
@@ -137,9 +143,12 @@ fun LobbyScreen(
         when (val st = profileState) {
             is UiState.Loading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircularProgressIndicator(color = CyberCyan)
-                        Text("正在同步尖塔云端档案…", color = TextSecondary)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(color = AmberGold)
+                        Text("正在读取存档…", color = TextSecondary)
                     }
                 }
             }
@@ -158,10 +167,9 @@ fun LobbyScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .windowInsetsPadding(WindowInsets.safeDrawing)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Top Command Bar
                     LobbyTopBar(
                         profile = profile,
                         displayInfo = displayInfo,
@@ -169,12 +177,10 @@ fun LobbyScreen(
                         onSelectTab = { activeTab = it }
                     )
 
-                    // Main Landscape Split: Left Heroine Showcase + Launch | Right Tab Panel
                     Row(
                         modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Left Column: Active Female Heroine Card & Start Game Controls
                         LeftHeroLaunchCard(
                             profile = profile,
                             selectedMode = selectedMode,
@@ -182,17 +188,17 @@ fun LobbyScreen(
                             onLaunch = {
                                 onStartGame(selectedMode, System.currentTimeMillis())
                             },
-                            modifier = Modifier.width(268.dp).fillMaxHeight()
+                            modifier = Modifier.width(278.dp).fillMaxHeight()
                         )
 
-                        // Right Column: Active Management Panel
+                        // Right Panel: Dungeon-trimmed dark obsidian container
                         Surface(
-                            color = SpireSurface.copy(alpha = 0.88f),
-                            border = BorderStroke(1.dp, SpireBorder),
-                            shape = RoundedCornerShape(16.dp),
+                            color = SpireSurface.copy(alpha = 0.90f),
+                            border = BorderStroke(1.5.dp, Color(0xFF3A3058)),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         ) {
-                            Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {
+                            Box(modifier = Modifier.fillMaxSize().padding(12.dp)) {
                                 when (activeTab) {
                                     LobbyTab.HEROES -> HeroAndSkinPanel(
                                         profile = profile,
@@ -259,17 +265,18 @@ fun LobbyScreen(
 
         if (toast != null) {
             Surface(
-                color = SpireSurfaceElevated.copy(alpha = 0.96f),
-                border = BorderStroke(1.dp, CyberCyan),
+                color = Color(0xF0151128),
+                border = BorderStroke(1.5.dp, AmberGold),
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 18.dp)
+                    .padding(bottom = 16.dp)
             ) {
                 Text(
                     text = toast ?: "",
                     style = MaterialTheme.typography.labelLarge,
-                    color = CyberCyan,
+                    color = AmberGold,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
@@ -289,22 +296,43 @@ private fun LobbyTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("尖塔幻刃", style = MaterialTheme.typography.titleLarge, color = CyberCyan, fontWeight = FontWeight.Bold)
-            Surface(color = ArcaneViolet.copy(alpha = 0.22f), border = BorderStroke(1.dp, ArcaneViolet), shape = RoundedCornerShape(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                color = Color(0xFF1A1432),
+                border = BorderStroke(1.5.dp, AmberGold.copy(alpha = 0.85f)),
+                shape = RoundedCornerShape(8.dp)
+            ) {
                 Text(
-                    "魂晶 ${profile.soulShards}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = ArcaneViolet,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    text = "尖塔幻刃",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = AmberGold,
+                    fontWeight = FontWeight.Black,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
-            Surface(color = SpireSurfaceElevated, border = BorderStroke(1.dp, SpireBorder), shape = RoundedCornerShape(8.dp)) {
+            Surface(
+                color = ArcaneViolet.copy(alpha = 0.22f),
+                border = BorderStroke(1.dp, ArcaneViolet.copy(alpha = 0.85f)),
+                shape = RoundedCornerShape(8.dp)
+            ) {
                 Text(
-                    "无尽纪录 F${profile.bestEndlessFloor} · ${displayInfo.activeRefreshRate.toInt()}Hz",
+                    text = "◆ ${profile.soulShards} 魂晶",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color(0xFFD8B4FE),
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
+            Surface(
+                color = SpireSurfaceElevated,
+                border = BorderStroke(1.dp, SpireBorder),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = "最高 F${profile.bestEndlessFloor} · ${displayInfo.activeRefreshRate.toInt()}Hz",
                     style = MaterialTheme.typography.labelMedium,
                     color = EmeraldVital,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                 )
             }
         }
@@ -314,8 +342,8 @@ private fun LobbyTopBar(
                 val selected = tab == activeTab
                 Surface(
                     onClick = { onSelectTab(tab) },
-                    color = if (selected) CyberCyan else SpireSurface.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, if (selected) CyberCyan else SpireBorder),
+                    color = if (selected) AmberGold else SpireSurface.copy(alpha = 0.88f),
+                    border = BorderStroke(1.5.dp, if (selected) Color(0xFFFFE58F) else SpireBorder),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.height(48.dp).testTag("lobby_tab_${tab.name.lowercase()}")
                 ) {
@@ -332,7 +360,7 @@ private fun LobbyTopBar(
                         )
                         Text(
                             text = tab.label,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelLarge,
                             color = if (selected) SpireVoid else TextPrimary,
                             fontWeight = FontWeight.Bold
                         )
@@ -358,52 +386,109 @@ private fun LeftHeroLaunchCard(
     val pet = HeroCatalog.petById(profile.selectedPetId)
     val petBitmap = remember(pet.id) { PixelSpriteAtlas.petSprite(pet) }
 
+    val totalHp = hero.baseHp + (profile.hpLevel * 15).toInt()
+    val totalShield = hero.baseShield + (profile.hpLevel * 8).toInt()
+    val totalCrit = ((hero.baseCritRate + profile.critLevel * 0.025f) * 100f).toInt()
+
     Surface(
         modifier = modifier,
-        color = SpireSurface.copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, hero.accentColor.copy(alpha = 0.7f)),
-        shape = RoundedCornerShape(16.dp)
+        color = SpireSurface.copy(alpha = 0.94f),
+        border = BorderStroke(1.5.dp, skin.accentColor.copy(alpha = 0.85f)),
+        shape = RoundedCornerShape(14.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(12.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                HeroPortraitBox(
-                    hero = hero,
-                    skinId = skin.id,
-                    modifier = Modifier.size(104.dp)
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(hero.name, style = MaterialTheme.typography.titleMedium, color = hero.accentColor)
-                    Text("皮肤：${skin.name}", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-                    Text("主动：${hero.skillName}", style = MaterialTheme.typography.labelSmall, color = AmberGold)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+            // Top showcase: Bespoke skin portrait + Name / Lore / Companion
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HeroPortraitBox(
+                        hero = hero,
+                        skinId = skin.id,
+                        modifier = Modifier.size(116.dp)
+                    )
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(pet.accentColor.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.Center
+                        Text(
+                            text = hero.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = skin.accentColor,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1
+                        )
+                        Surface(
+                            color = skin.accentColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, skin.accentColor.copy(alpha = 0.55f)),
+                            shape = RoundedCornerShape(6.dp)
                         ) {
-                            Image(
-                                bitmap = petBitmap,
-                                contentDescription = pet.name,
-                                contentScale = ContentScale.Fit,
-                                filterQuality = FilterQuality.None,
-                                modifier = Modifier.fillMaxSize().padding(2.dp)
+                            Text(
+                                text = skin.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = skin.accentColor,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
-                        Text(pet.name, style = MaterialTheme.typography.labelSmall, color = EmeraldVital)
+                        Text(
+                            text = hero.lore,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        // Mini companion pill
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(pet.accentColor.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    bitmap = petBitmap,
+                                    contentDescription = pet.name,
+                                    contentScale = ContentScale.Fit,
+                                    filterQuality = FilterQuality.None,
+                                    modifier = Modifier.fillMaxSize().padding(2.dp)
+                                )
+                            }
+                            Text(
+                                text = "${pet.name}·${pet.passiveBonus}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EmeraldVital,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
+                }
+
+                // Soul-Knight style 4-stat bar
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    HeroStatMini("生命", "$totalHp", CrimsonMoon, Modifier.weight(1f))
+                    HeroStatMini("护盾", "$totalShield", CyberCyan, Modifier.weight(1f))
+                    HeroStatMini("能量", "${hero.baseEnergy}", AmberGold, Modifier.weight(1f))
+                    HeroStatMini("暴击", "${totalCrit}%", ArcaneViolet, Modifier.weight(1f))
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("选择出征模式", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+            // Bottom mode select + bold launch button
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ModeChip(
                         label = "无尽深渊",
@@ -426,15 +511,16 @@ private fun LeftHeroLaunchCard(
                 Button(
                     onClick = onLaunch,
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonMoon, contentColor = TextPrimary),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("start_game_button")
+                    border = BorderStroke(1.5.dp, Color(0xFFFF8FAB)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("start_game_button")
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = "开始游戏", modifier = Modifier.size(22.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Default.PlayArrow, contentDescription = "出发", modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = if (selectedMode == GameMode.ENDLESS) "进入无尽深渊" else "开始尖塔闯关",
+                        text = if (selectedMode == GameMode.ENDLESS) "进入深渊" else "出发闯关",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Black
                     )
                 }
             }
@@ -443,10 +529,28 @@ private fun LeftHeroLaunchCard(
 }
 
 @Composable
+private fun HeroStatMini(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        color = SpireVoid.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.45f)),
+        shape = RoundedCornerShape(7.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(value, style = MaterialTheme.typography.labelLarge, color = color, fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+        }
+    }
+}
+
+@Composable
 private fun ModeChip(
     label: String,
     selected: Boolean,
-    accent: androidx.compose.ui.graphics.Color,
+    accent: Color,
     tag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -455,11 +559,16 @@ private fun ModeChip(
         onClick = onClick,
         color = if (selected) accent.copy(alpha = 0.24f) else SpireVoid,
         border = BorderStroke(1.5.dp, if (selected) accent else SpireBorder),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(9.dp),
         modifier = modifier.height(48.dp).testTag(tag)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) accent else TextSecondary)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) accent else TextSecondary,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            )
         }
     }
 }

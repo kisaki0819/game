@@ -26,15 +26,25 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val floatingTextPaint = android.graphics.Paint().apply {
+private val floatingTextFillPaint = android.graphics.Paint().apply {
     isAntiAlias = true
     textAlign = android.graphics.Paint.Align.CENTER
     typeface = android.graphics.Typeface.DEFAULT_BOLD
 }
 
+private val floatingTextStrokePaint = android.graphics.Paint().apply {
+    isAntiAlias = true
+    textAlign = android.graphics.Paint.Align.CENTER
+    typeface = android.graphics.Typeface.DEFAULT_BOLD
+    style = android.graphics.Paint.Style.STROKE
+    strokeWidth = 4.5f
+    color = android.graphics.Color.BLACK
+}
+
 /**
  * Full-bleed 2D high-detail pixel-art Canvas renderer with nearest-neighbor sprite blitting (FilterQuality.None),
- * gothic stone spire tiles, 256px anime-girl heroines & anime-girl pets, pixel weapons, and boss encounters at 120Hz–240Hz.
+ * bespoke custom-outfit skins, directional camera recoil, enemy hit-flash & squash, anime hit-crosses,
+ * floor blood splatters, and full-screen crimson hurt/bleed vignette at 120Hz–240Hz.
  */
 @Composable
 fun GameCanvasRenderer(
@@ -49,17 +59,20 @@ fun GameCanvasRenderer(
     }
 
     Canvas(modifier = modifier.fillMaxSize()) {
-        // Read frameTick so Compose redraws on every native display frame (120Hz / 144Hz / 240Hz)
         @Suppress("UNUSED_VARIABLE")
         val tick = frameTick
 
-        val shakeX = if (engine.screenShake > 0.2f) sin(engine.elapsedTime * 75f) * engine.screenShake else 0f
-        val shakeY = if (engine.screenShake > 0.2f) cos(engine.elapsedTime * 68f) * engine.screenShake else 0f
+        // Snappy multi-frequency directional camera shake + recoil kick
+        val shakeX = if (engine.screenShake > 0.15f) {
+            (sin(engine.elapsedTime * 95f) * 0.7f + cos(engine.elapsedTime * 143f) * 0.3f) * engine.screenShake
+        } else 0f
+        val shakeY = if (engine.screenShake > 0.15f) {
+            (cos(engine.elapsedTime * 87f) * 0.7f + sin(engine.elapsedTime * 131f) * 0.3f) * engine.screenShake
+        } else 0f
 
-        // Dynamic camera scale so detailed pixel-art anime sprites look large, crisp, and well-framed
         val scale = (size.height / 560f).coerceIn(0.85f, 2.2f)
-        val camOffsetX = size.width * 0.5f - engine.cameraX * scale + shakeX
-        val camOffsetY = size.height * 0.5f - engine.cameraY * scale + shakeY
+        val camOffsetX = size.width * 0.5f - engine.cameraX * scale + (shakeX + engine.camKickX) * scale
+        val camOffsetY = size.height * 0.5f - engine.cameraY * scale + (shakeY + engine.camKickY) * scale
 
         drawRect(color = Color(engine.biome.floorBgHex))
 
@@ -68,6 +81,7 @@ fun GameCanvasRenderer(
             scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
         }) {
             drawDungeonFloorAndWalls(engine)
+            drawFloorDecals(engine)
             drawObstacles(engine)
             drawInteractiveProps(engine)
             drawGroundDrops(engine)
@@ -76,12 +90,17 @@ fun GameCanvasRenderer(
             drawPet(engine)
             drawEnemies(engine)
             drawPlayer(engine)
+            drawMuzzleFlashes(engine)
             drawSlashArcs(engine)
             drawProjectiles(engine)
+            drawHitImpacts(engine)
             drawLightningBolts(engine)
             drawParticles(engine)
             drawFloatingTexts(engine)
         }
+
+        // Screen-space visceral feedback overlays (blood vignette, splatter drops, hurt/crit flashes)
+        drawScreenImpactOverlays(engine)
     }
 }
 
@@ -94,14 +113,12 @@ private fun DrawScope.drawDungeonFloorAndWalls(engine: RoguelikeEngine) {
     val wallColor = Color(biome.wallHex)
     val accent = Color(biome.accentHex)
 
-    // Outer obsidian spire fortress wall
     drawRect(
         color = wallColor,
         topLeft = Offset.Zero,
         size = Size(engine.worldWidth, engine.worldHeight)
     )
 
-    // Detailed Slay-the-Spire / Soul-Knight gothic pixel stone slabs
     val cols = ((engine.worldWidth - wall * 2) / tileSize).toInt() + 1
     val rows = ((engine.worldHeight - wall * 2) / tileSize).toInt() + 1
     val mortarColor = Color.Black.copy(alpha = 0.36f)
@@ -122,7 +139,6 @@ private fun DrawScope.drawDungeonFloorAndWalls(engine: RoguelikeEngine) {
                 topLeft = Offset(tx, ty),
                 size = Size(w, h)
             )
-            // Stone mortar border & top-left pixel bevel highlight
             drawRect(
                 color = mortarColor,
                 topLeft = Offset(tx, ty),
@@ -136,7 +152,6 @@ private fun DrawScope.drawDungeonFloorAndWalls(engine: RoguelikeEngine) {
                 strokeWidth = 2f
             )
 
-            // Carved cracks / moss / cyber-rune inlays for organic dungeon texture
             when (hash % 13) {
                 0 -> {
                     drawLine(
@@ -177,7 +192,6 @@ private fun DrawScope.drawDungeonFloorAndWalls(engine: RoguelikeEngine) {
         }
     }
 
-    // Inner stone parapet rim & glowing rune border
     drawRect(
         color = Color.Black.copy(alpha = 0.55f),
         topLeft = Offset(wall - 6f, wall - 6f),
@@ -191,7 +205,6 @@ private fun DrawScope.drawDungeonFloorAndWalls(engine: RoguelikeEngine) {
         style = Stroke(width = 3f)
     )
 
-    // Flickering gothic spire wall braziers
     val flicker = 0.85f + 0.15f * sin(engine.elapsedTime * 14f)
     val brazierPositions = listOf(
         Offset(wall + 24f, wall + 24f),
@@ -214,29 +227,47 @@ private fun DrawScope.drawDungeonFloorAndWalls(engine: RoguelikeEngine) {
     }
 }
 
+private fun DrawScope.drawFloorDecals(engine: RoguelikeEngine) {
+    for (d in engine.floorDecals) {
+        val alpha = (d.life / d.maxLife).coerceIn(0f, 1f) * 0.62f
+        val c = Color(d.colorHex)
+        drawOval(
+            color = c.copy(alpha = alpha),
+            topLeft = Offset(d.x - d.radius, d.y - d.radius * 0.62f),
+            size = Size(d.radius * 2f, d.radius * 1.24f)
+        )
+        drawCircle(
+            color = c.copy(alpha = alpha * 0.78f),
+            radius = d.radius * 0.36f,
+            center = Offset(d.x + d.radius * 0.85f, d.y - d.radius * 0.35f)
+        )
+        drawCircle(
+            color = c.copy(alpha = alpha * 0.65f),
+            radius = d.radius * 0.24f,
+            center = Offset(d.x - d.radius * 0.78f, d.y + d.radius * 0.42f)
+        )
+    }
+}
+
 private fun DrawScope.drawObstacles(engine: RoguelikeEngine) {
     val wallColor = Color(engine.biome.wallHex)
     val accent = Color(engine.biome.accentHex)
     for (o in engine.obstacles) {
-        // Deep gothic drop shadow
         drawRect(
             color = Color.Black.copy(alpha = 0.52f),
             topLeft = Offset(o.x + 8f, o.y + 10f),
             size = Size(o.w, o.h)
         )
-        // Carved stone pillar body
         drawRect(
             color = wallColor,
             topLeft = Offset(o.x, o.y),
             size = Size(o.w, o.h)
         )
-        // Top cap highlight
         drawRect(
             color = Color.White.copy(alpha = 0.10f),
             topLeft = Offset(o.x + 2f, o.y + 2f),
             size = Size(o.w - 4f, (o.h * 0.28f).coerceAtMost(16f))
         )
-        // Outer obsidian border + inner rune frame
         drawRect(
             color = Color.Black.copy(alpha = 0.85f),
             topLeft = Offset(o.x, o.y),
@@ -249,7 +280,6 @@ private fun DrawScope.drawObstacles(engine: RoguelikeEngine) {
             size = Size(o.w - 12f, o.h - 12f),
             style = Stroke(width = 2f)
         )
-        // Glowing center rune emblem
         drawCircle(
             color = accent.copy(alpha = 0.24f),
             radius = 16f,
@@ -376,7 +406,6 @@ private fun DrawScope.drawRemoteTeammates(engine: RoguelikeEngine) {
     val bob = sin(engine.elapsedTime * 7f) * 2.5f
     for (mate in engine.remoteTeammates) {
         val sprite = PixelSpriteAtlas.heroineSprite(mate.heroId, mate.skinId)
-        val filter = PixelSpriteAtlas.skinColorFilter(mate.skinId)
         val glow = Color(HeroCatalog.skinById(mate.skinId).palette.glow)
         val facingLeft = cos(mate.aimAngle) < 0f
         drawOval(
@@ -395,11 +424,9 @@ private fun DrawScope.drawRemoteTeammates(engine: RoguelikeEngine) {
                 dstOffset = IntOffset((mate.x - 40f).toInt(), (mate.y - 46f + bob).toInt()),
                 dstSize = IntSize(80, 80),
                 alpha = if (mate.alive) 0.94f else 0.35f,
-                colorFilter = filter,
                 filterQuality = FilterQuality.None
             )
         }
-        // Teammate HP bar
         val ratio = (mate.hp.toFloat() / mate.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
         drawRect(color = Color(0xFF140D24), topLeft = Offset(mate.x - 26f, mate.y - 54f), size = Size(52f, 6f))
         drawRect(color = Color(0xFF2EE59D), topLeft = Offset(mate.x - 26f, mate.y - 54f), size = Size(52f * ratio, 6f))
@@ -412,7 +439,6 @@ private fun DrawScope.drawPet(engine: RoguelikeEngine) {
     val bob = sin(engine.elapsedTime * 6.5f) * 5f
     val facingLeft = engine.playerFacingLeft
 
-    // Soft floating magical shadow & companion aura
     drawOval(
         color = Color.Black.copy(alpha = 0.32f),
         topLeft = Offset(pet.x - 16f, pet.y + 22f),
@@ -444,7 +470,12 @@ private fun DrawScope.drawPet(engine: RoguelikeEngine) {
 private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
     for (e in engine.enemies) {
         val sprite = PixelSpriteAtlas.enemySprite(e.kind)
-        val filter = PixelSpriteAtlas.enemyColorFilter(e.kind)
+        // Pure blazing white hit-flash on hit makes every landed strike immediately unmistakable!
+        val activeFilter = if (e.hitFlashTimer > 0f) {
+            PixelSpriteAtlas.hitFlashWhiteFilter
+        } else {
+            PixelSpriteAtlas.enemyColorFilter(e.kind)
+        }
         val drawSize = when {
             e.isBoss -> (e.radius * 3.1f).toInt().coerceAtLeast(148)
             e.isElite -> (e.radius * 2.95f).toInt().coerceAtLeast(94)
@@ -453,7 +484,11 @@ private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
         val bob = sin(engine.elapsedTime * 7f + e.id * 1.3f) * (if (e.isBoss) 3.5f else 2.2f)
         val facingLeft = engine.playerX < e.x
 
-        // Ground shadow
+        // Squash & stretch deformation on hit
+        val squashProgress = (e.hitSquashTimer / 0.12f).coerceIn(0f, 1f)
+        val sx = (1f + squashProgress * 0.22f) * if (facingLeft) -1f else 1f
+        val sy = 1f - squashProgress * 0.18f
+
         drawOval(
             color = Color.Black.copy(alpha = 0.48f),
             topLeft = Offset(e.x - drawSize * 0.34f, e.y + drawSize * 0.28f),
@@ -472,16 +507,13 @@ private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
             )
         }
         withTransform({
-            if (facingLeft) {
-                scale(scaleX = -1f, scaleY = 1f, pivot = Offset(e.x, e.y))
-            }
+            scale(scaleX = sx, scaleY = sy, pivot = Offset(e.x, e.y + drawSize * 0.22f))
         }) {
             drawImage(
                 image = sprite,
                 dstOffset = IntOffset((e.x - drawSize / 2).toInt(), (e.y - drawSize * 0.56f + bob).toInt()),
                 dstSize = IntSize(drawSize, drawSize),
-                alpha = if (e.hitFlashTimer > 0f) 0.58f else 1f,
-                colorFilter = filter,
+                colorFilter = activeFilter,
                 filterQuality = FilterQuality.None
             )
         }
@@ -493,32 +525,32 @@ private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
                 style = Stroke(2.5f)
             )
         }
-        // Enemy HP bar (for damaged regular/elite enemies)
         if (!e.isBoss && e.hp < e.maxHp) {
             val ratio = (e.hp.toFloat() / e.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
             val bw = (drawSize * 0.65f).coerceAtLeast(42f)
             val barY = e.y - drawSize * 0.60f
             drawRect(color = Color(0xFF0E091A), topLeft = Offset(e.x - bw / 2f - 1f, barY - 1f), size = Size(bw + 2f, 7f))
-            drawRect(color = Color(0xFFFF2E63), topLeft = Offset(e.x - bw / 2f, barY), size = Size(bw * ratio, 5f))
+            drawRect(
+                color = if (e.hitFlashTimer > 0f) Color.White else Color(0xFFFF2E63),
+                topLeft = Offset(e.x - bw / 2f, barY),
+                size = Size(bw * ratio, 5f)
+            )
         }
     }
 }
 
 private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
     val sprite = PixelSpriteAtlas.heroineSprite(engine.hero.id, engine.skinId)
-    val skinFilter = PixelSpriteAtlas.skinColorFilter(engine.skinId)
     val glow = Color(HeroCatalog.skinById(engine.skinId).palette.glow)
     val runBob = sin(engine.playerAnimTime * 2.6f) * 3f
     val drawSize = 86
 
-    // Ground contact shadow
     drawOval(
         color = Color.Black.copy(alpha = 0.52f),
         topLeft = Offset(engine.playerX - 26f, engine.playerY + 24f),
         size = Size(52f, 15f)
     )
 
-    // Subtle heroine radiance aura under feet
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(glow.copy(alpha = 0.28f), Color.Transparent),
@@ -529,18 +561,17 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
         center = Offset(engine.playerX, engine.playerY + 14f)
     )
 
-    // Skill overdrive aura ring & afterimage
     if (engine.skillActiveTimer > 0f) {
         drawCircle(
-            color = glow.copy(alpha = 0.45f),
+            color = glow.copy(alpha = 0.5f),
             radius = 46f + sin(engine.elapsedTime * 18f) * 5f,
             center = Offset(engine.playerX, engine.playerY),
             style = Stroke(width = 3.5f)
         )
     }
 
-    // Crisp full-detail 256px pixel-art anime heroine sprite
-    val blinkAlpha = if (engine.invulnTimer > 0f && ((engine.elapsedTime * 24f).toInt() % 2 == 0)) 0.55f else 1f
+    val blinkAlpha = if (engine.invulnTimer > 0f && ((engine.elapsedTime * 24f).toInt() % 2 == 0)) 0.65f else 1f
+    val hurtFilter = if (engine.playerHurtFlash > 0.55f) PixelSpriteAtlas.hitFlashCrimsonFilter else null
     withTransform({
         if (engine.playerFacingLeft) {
             scale(scaleX = -1f, scaleY = 1f, pivot = Offset(engine.playerX, engine.playerY))
@@ -551,18 +582,24 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
             dstOffset = IntOffset((engine.playerX - drawSize / 2).toInt(), (engine.playerY - drawSize * 0.58f + runBob).toInt()),
             dstSize = IntSize(drawSize, drawSize),
             alpha = blinkAlpha,
-            colorFilter = skinFilter,
+            colorFilter = hurtFilter,
             filterQuality = FilterQuality.None
         )
     }
 
-    // High-detail pixel-art equipped weapon held in front of heroine and rotated smoothly toward aimAngle
+    // Crisp weapon with recoil kickback + dynamic melee slash swing rotation!
     val wpnBmp = PixelSpriteAtlas.weaponSprite(engine.activeWeapon.template)
-    val aimDeg = Math.toDegrees(engine.playerAimAngle.toDouble()).toFloat()
+    val swingAngleOffset = if (engine.meleeSwingTimer > 0f) {
+        val swingProgress = (engine.meleeSwingTimer / 0.14f).coerceIn(0f, 1f)
+        val dir = if (engine.swingFlip) 1f else -1f
+        dir * (swingProgress * 115f - 52f)
+    } else 0f
+    val aimDeg = Math.toDegrees(engine.playerAimAngle.toDouble()).toFloat() + swingAngleOffset
     val aimLeft = abs(engine.playerAimAngle) > (PI * 0.5).toFloat()
-    val handX = engine.playerX + cos(engine.playerAimAngle) * 26f
-    val handY = engine.playerY + 2f + sin(engine.playerAimAngle) * 20f + runBob * 0.6f
-    val wpnSize = 48
+    val recoilPull = engine.weaponRecoil * 10f
+    val handX = engine.playerX + cos(engine.playerAimAngle) * (27f - recoilPull)
+    val handY = engine.playerY + 2f + sin(engine.playerAimAngle) * (21f - recoilPull * 0.8f) + runBob * 0.6f
+    val wpnSize = 50
 
     withTransform({
         translate(left = handX, top = handY)
@@ -580,28 +617,118 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
     }
 }
 
+private fun DrawScope.drawMuzzleFlashes(engine: RoguelikeEngine) {
+    for (m in engine.muzzleFlashes) {
+        val alpha = (m.life / m.maxLife).coerceIn(0f, 1f)
+        val c = Color(m.colorHex)
+        val r = m.size * (0.65f + (1f - alpha) * 0.6f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.White.copy(alpha = alpha), c.copy(alpha = alpha * 0.75f), Color.Transparent),
+                center = Offset(m.x, m.y),
+                radius = r * 1.4f
+            ),
+            radius = r * 1.4f,
+            center = Offset(m.x, m.y)
+        )
+        // Sharp muzzle flash star spikes
+        val dx = cos(m.angle) * r * 1.35f
+        val dy = sin(m.angle) * r * 1.35f
+        val px = -sin(m.angle) * r * 0.75f
+        val py = cos(m.angle) * r * 0.75f
+        drawLine(Color.White.copy(alpha = alpha), Offset(m.x - dx * 0.3f, m.y - dy * 0.3f), Offset(m.x + dx, m.y + dy), strokeWidth = 4.5f * alpha, cap = StrokeCap.Round)
+        drawLine(Color.White.copy(alpha = alpha * 0.9f), Offset(m.x - px, m.y - py), Offset(m.x + px, m.y + py), strokeWidth = 3f * alpha, cap = StrokeCap.Round)
+    }
+}
+
 private fun DrawScope.drawSlashArcs(engine: RoguelikeEngine) {
     for (s in engine.slashArcs) {
         val alpha = (s.life / s.maxLife).coerceIn(0f, 1f)
+        val expand = 0.88f + (1f - alpha) * 0.22f
+        val rad = s.radius * expand
         val deg = Math.toDegrees(s.angle.toDouble()).toFloat()
+        val c = Color(s.colorHex)
+        // Outer glow rim
         drawArc(
-            color = Color(s.colorHex).copy(alpha = alpha * 0.85f),
-            startAngle = deg - 65f,
-            sweepAngle = 130f,
+            color = c.copy(alpha = alpha * 0.42f),
+            startAngle = deg - 74f,
+            sweepAngle = 148f,
             useCenter = false,
-            topLeft = Offset(s.x - s.radius, s.y - s.radius),
-            size = Size(s.radius * 2f, s.radius * 2f),
-            style = Stroke(width = 16f * alpha, cap = StrokeCap.Round)
+            topLeft = Offset(s.x - rad * 1.06f, s.y - rad * 1.06f),
+            size = Size(rad * 2.12f, rad * 2.12f),
+            style = Stroke(width = 28f * alpha, cap = StrokeCap.Round)
         )
+        // Main vibrant anime crescent blade trail
         drawArc(
-            color = Color.White.copy(alpha = alpha * 0.7f),
-            startAngle = deg - 55f,
-            sweepAngle = 110f,
+            color = c.copy(alpha = alpha * 0.92f),
+            startAngle = deg - 68f,
+            sweepAngle = 136f,
             useCenter = false,
-            topLeft = Offset(s.x - s.radius * 0.94f, s.y - s.radius * 0.94f),
-            size = Size(s.radius * 1.88f, s.radius * 1.88f),
-            style = Stroke(width = 5f * alpha, cap = StrokeCap.Round)
+            topLeft = Offset(s.x - rad, s.y - rad),
+            size = Size(rad * 2f, rad * 2f),
+            style = Stroke(width = 18f * alpha, cap = StrokeCap.Round)
         )
+        // Blazing white-hot edge core
+        drawArc(
+            color = Color.White.copy(alpha = alpha * 0.95f),
+            startAngle = deg - 58f,
+            sweepAngle = 116f,
+            useCenter = false,
+            topLeft = Offset(s.x - rad * 0.95f, s.y - rad * 0.95f),
+            size = Size(rad * 1.90f, rad * 1.90f),
+            style = Stroke(width = 6.5f * alpha, cap = StrokeCap.Round)
+        )
+    }
+}
+
+private fun DrawScope.drawHitImpacts(engine: RoguelikeEngine) {
+    for (h in engine.hitImpacts) {
+        val t = 1f - (h.life / h.maxLife).coerceIn(0f, 1f)
+        val alpha = (1f - t).coerceIn(0f, 1f)
+        val c = Color(h.colorHex)
+        val ringRadius = h.radius * (0.35f + t * 0.95f)
+
+        // Expanding kinetic shockwave ring
+        drawCircle(
+            color = c.copy(alpha = alpha * 0.85f),
+            radius = ringRadius,
+            center = Offset(h.x, h.y),
+            style = Stroke(width = (if (h.isCrit) 5.5f else 3.2f) * alpha)
+        )
+        // Crisp anime impact cross-slash (X-flash)
+        val arm = h.radius * (0.7f + t * 0.55f)
+        val a1 = h.angle + 0.65f
+        val a2 = h.angle - 0.65f
+        drawLine(
+            color = c.copy(alpha = alpha),
+            start = Offset(h.x - cos(a1) * arm, h.y - sin(a1) * arm),
+            end = Offset(h.x + cos(a1) * arm, h.y + sin(a1) * arm),
+            strokeWidth = (if (h.isCrit) 6f else 3.8f) * alpha,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = Color.White.copy(alpha = alpha),
+            start = Offset(h.x - cos(a1) * arm * 0.75f, h.y - sin(a1) * arm * 0.75f),
+            end = Offset(h.x + cos(a1) * arm * 0.75f, h.y + sin(a1) * arm * 0.75f),
+            strokeWidth = (if (h.isCrit) 2.8f else 1.8f) * alpha,
+            cap = StrokeCap.Round
+        )
+        if (h.isCrit) {
+            drawLine(
+                color = c.copy(alpha = alpha),
+                start = Offset(h.x - cos(a2) * arm * 0.85f, h.y - sin(a2) * arm * 0.85f),
+                end = Offset(h.x + cos(a2) * arm * 0.85f, h.y + sin(a2) * arm * 0.85f),
+                strokeWidth = 5f * alpha,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = Color.White.copy(alpha = alpha),
+                start = Offset(h.x - cos(a2) * arm * 0.65f, h.y - sin(a2) * arm * 0.65f),
+                end = Offset(h.x + cos(a2) * arm * 0.65f, h.y + sin(a2) * arm * 0.65f),
+                strokeWidth = 2.4f * alpha,
+                cap = StrokeCap.Round
+            )
+        }
     }
 }
 
@@ -609,12 +736,18 @@ private fun DrawScope.drawProjectiles(engine: RoguelikeEngine) {
     for (p in engine.projectiles) {
         val c = Color(p.colorHex)
         if (p.isLaser) {
-            val tailX = p.x - p.vx * 0.04f
-            val tailY = p.y - p.vy * 0.04f
-            drawLine(color = c.copy(alpha = 0.48f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 2.3f, cap = StrokeCap.Round)
-            drawLine(color = Color.White, start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 0.85f, cap = StrokeCap.Round)
+            val tailX = p.x - p.vx * 0.045f
+            val tailY = p.y - p.vy * 0.045f
+            drawLine(color = c.copy(alpha = 0.52f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 2.5f, cap = StrokeCap.Round)
+            drawLine(color = Color.White, start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 0.9f, cap = StrokeCap.Round)
         } else {
-            drawCircle(color = c.copy(alpha = 0.38f), radius = p.radius * 1.85f, center = Offset(p.x, p.y))
+            // Subtle velocity trail on player shots for snappy punch
+            if (p.fromPlayer) {
+                val tailX = p.x - p.vx * 0.022f
+                val tailY = p.y - p.vy * 0.022f
+                drawLine(color = c.copy(alpha = 0.45f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 1.4f, cap = StrokeCap.Round)
+            }
+            drawCircle(color = c.copy(alpha = 0.40f), radius = p.radius * 1.85f, center = Offset(p.x, p.y))
             drawCircle(color = c, radius = p.radius, center = Offset(p.x, p.y))
             drawCircle(color = Color.White, radius = p.radius * 0.48f, center = Offset(p.x, p.y))
         }
@@ -626,29 +759,135 @@ private fun DrawScope.drawLightningBolts(engine: RoguelikeEngine) {
         val midX = (b.x1 + b.x2) * 0.5f + sin(engine.elapsedTime * 50f) * 14f
         val midY = (b.y1 + b.y2) * 0.5f + cos(engine.elapsedTime * 50f) * 14f
         val c = Color(b.colorHex)
-        drawLine(color = c, start = Offset(b.x1, b.y1), end = Offset(midX, midY), strokeWidth = 4.5f)
-        drawLine(color = c, start = Offset(midX, midY), end = Offset(b.x2, b.y2), strokeWidth = 4.5f)
-        drawLine(color = Color.White, start = Offset(b.x1, b.y1), end = Offset(midX, midY), strokeWidth = 1.8f)
-        drawLine(color = Color.White, start = Offset(midX, midY), end = Offset(b.x2, b.y2), strokeWidth = 1.8f)
+        drawLine(color = c, start = Offset(b.x1, b.y1), end = Offset(midX, midY), strokeWidth = 5f)
+        drawLine(color = c, start = Offset(midX, midY), end = Offset(b.x2, b.y2), strokeWidth = 5f)
+        drawLine(color = Color.White, start = Offset(b.x1, b.y1), end = Offset(midX, midY), strokeWidth = 2f)
+        drawLine(color = Color.White, start = Offset(midX, midY), end = Offset(b.x2, b.y2), strokeWidth = 2f)
     }
 }
 
 private fun DrawScope.drawParticles(engine: RoguelikeEngine) {
     for (p in engine.particles) {
         val alpha = (p.life / p.maxLife).coerceIn(0f, 1f)
-        drawRect(
-            color = Color(p.colorHex).copy(alpha = alpha),
-            topLeft = Offset(p.x - p.size / 2f, p.y - p.size / 2f),
-            size = Size(p.size, p.size)
-        )
+        val c = Color(p.colorHex).copy(alpha = alpha)
+        if (p.isStreak && (abs(p.vx) + abs(p.vy)) > 40f) {
+            val tailX = p.x - p.vx * 0.032f
+            val tailY = p.y - p.vy * 0.032f
+            drawLine(
+                color = c,
+                start = Offset(tailX, tailY),
+                end = Offset(p.x, p.y),
+                strokeWidth = (p.size * 0.72f * alpha).coerceAtLeast(1.5f),
+                cap = StrokeCap.Round
+            )
+        } else {
+            val s = p.size * (0.5f + alpha * 0.5f)
+            drawRect(
+                color = c,
+                topLeft = Offset(p.x - s / 2f, p.y - s / 2f),
+                size = Size(s, s)
+            )
+        }
     }
 }
 
 private fun DrawScope.drawFloatingTexts(engine: RoguelikeEngine) {
     for (ft in engine.floatingTexts) {
-        floatingTextPaint.color = ft.colorHex
-        floatingTextPaint.alpha = (ft.life.coerceIn(0f, 1f) * 255).toInt()
-        floatingTextPaint.textSize = if (ft.isCrit) 24f else 17f
-        drawContext.canvas.nativeCanvas.drawText(ft.text, ft.x, ft.y, floatingTextPaint)
+        val progress = 1f - (ft.life / ft.maxLife.coerceAtLeast(0.1f)).coerceIn(0f, 1f)
+        val popScale = if (progress < 0.18f) {
+            1.65f - (progress / 0.18f) * 0.65f
+        } else 1f
+        val alpha = ((ft.life / ft.maxLife.coerceAtLeast(0.1f)) * 1.4f).coerceIn(0f, 1f)
+        val baseSize = if (ft.isCrit) 27f else 18f
+        val finalSize = baseSize * popScale
+
+        floatingTextStrokePaint.textSize = finalSize
+        floatingTextStrokePaint.alpha = (alpha * 235).toInt()
+        floatingTextFillPaint.textSize = finalSize
+        floatingTextFillPaint.color = ft.colorHex
+        floatingTextFillPaint.alpha = (alpha * 255).toInt()
+
+        drawContext.canvas.nativeCanvas.drawText(ft.text, ft.x, ft.y, floatingTextStrokePaint)
+        drawContext.canvas.nativeCanvas.drawText(ft.text, ft.x, ft.y, floatingTextFillPaint)
+    }
+}
+
+/**
+ * Full-screen blood vignette, edge blood splatters, low-HP heartbeat pulse,
+ * and shield-break / impact flashes rendered in screen space.
+ */
+private fun DrawScope.drawScreenImpactOverlays(engine: RoguelikeEngine) {
+    val w = size.width
+    val h = size.height
+
+    // 1. Brief impact / skill flash tint
+    if (engine.screenFlashAlpha > 0.01f) {
+        drawRect(color = Color(engine.screenFlashColorHex).copy(alpha = engine.screenFlashAlpha))
+    }
+
+    // 2. Shield-break cyan shatter vignette
+    if (engine.shieldBreakFlash > 0.02f) {
+        val a = engine.shieldBreakFlash * 0.5f
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(Color.Transparent, Color.Transparent, Color(0xFF00F0FF).copy(alpha = a)),
+                center = Offset(w * 0.5f, h * 0.5f),
+                radius = maxOf(w, h) * 0.72f
+            )
+        )
+    }
+
+    // 3. Player hurt blood vignette + low-HP heartbeat crimson pulse + edge blood splatters
+    val hpRatio = engine.hp.toFloat() / engine.maxHp.coerceAtLeast(1)
+    val lowHpPulse = if (hpRatio < 0.35f) {
+        val urgency = ((0.35f - hpRatio) / 0.35f).coerceIn(0f, 1f)
+        urgency * (0.28f + 0.18f * (0.5f + 0.5f * sin(engine.elapsedTime * 7.5f)))
+    } else 0f
+
+    val bloodAlpha = maxOf(engine.playerBloodOverlay * 0.72f, lowHpPulse)
+    if (bloodAlpha > 0.02f) {
+        // Deep crimson radial edge vignette
+        drawRect(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color(0xFF8C081B).copy(alpha = bloodAlpha * 0.18f),
+                    Color(0xFFD90B2C).copy(alpha = bloodAlpha * 0.78f)
+                ),
+                center = Offset(w * 0.5f, h * 0.5f),
+                radius = maxOf(w, h) * 0.68f
+            )
+        )
+
+        // Stylized blood splatters clinging to the 4 edges & corners of the screen
+        val splatAlpha = (engine.playerBloodOverlay * 0.85f + lowHpPulse * 0.45f).coerceIn(0f, 0.85f)
+        val dripOffset = (1f - engine.playerBloodOverlay).coerceIn(0f, 1f) * 26f
+        val splatColor = Color(0xFFB80A24).copy(alpha = splatAlpha)
+        val splatDark = Color(0xFF6B0414).copy(alpha = splatAlpha * 0.9f)
+
+        val splatters = listOf(
+            Triple(w * 0.06f, h * 0.14f + dripOffset * 0.6f, 26f),
+            Triple(w * 0.11f, h * 0.09f + dripOffset, 15f),
+            Triple(w * 0.92f, h * 0.18f + dripOffset * 0.8f, 30f),
+            Triple(w * 0.87f, h * 0.10f + dripOffset * 0.5f, 14f),
+            Triple(w * 0.08f, h * 0.84f + dripOffset * 0.4f, 32f),
+            Triple(w * 0.15f, h * 0.90f, 16f),
+            Triple(w * 0.91f, h * 0.82f + dripOffset * 0.5f, 28f),
+            Triple(w * 0.83f, h * 0.91f, 18f),
+            Triple(w * 0.48f, h * 0.04f + dripOffset, 20f)
+        )
+        for ((sx, sy, sr) in splatters) {
+            drawCircle(color = splatColor, radius = sr, center = Offset(sx, sy))
+            drawCircle(color = splatDark, radius = sr * 0.55f, center = Offset(sx + sr * 0.35f, sy + sr * 0.25f))
+            // Thin blood drip streak downward
+            drawLine(
+                color = splatColor,
+                start = Offset(sx, sy),
+                end = Offset(sx, sy + sr * 1.45f + dripOffset * 0.9f),
+                strokeWidth = sr * 0.28f,
+                cap = StrokeCap.Round
+            )
+            drawCircle(color = splatColor, radius = sr * 0.22f, center = Offset(sx - sr * 1.1f, sy - sr * 0.4f))
+        }
     }
 }

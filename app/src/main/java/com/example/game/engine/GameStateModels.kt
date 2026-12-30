@@ -1,12 +1,10 @@
 package com.example.game.engine
 
-import com.example.game.catalog.BiomeTheme
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.HeroSpec
 import com.example.game.catalog.PetSpec
 import com.example.game.catalog.RoguelikeRelic
 import com.example.game.catalog.SpireRandomEvent
-import com.example.game.catalog.WeaponAffix
 import com.example.game.catalog.WeaponInstance
 import com.example.game.render.EnemyKind
 
@@ -64,6 +62,37 @@ data class SlashArc(
     val radius: Float,
     val colorHex: Int,
     var life: Float,
+    val maxLife: Float,
+    val flipSwing: Boolean = false
+)
+
+data class HitImpactFx(
+    val x: Float,
+    val y: Float,
+    val angle: Float,
+    val radius: Float,
+    val colorHex: Int,
+    val isCrit: Boolean,
+    var life: Float,
+    val maxLife: Float
+)
+
+data class MuzzleFlashFx(
+    val x: Float,
+    val y: Float,
+    val angle: Float,
+    val size: Float,
+    val colorHex: Int,
+    var life: Float,
+    val maxLife: Float
+)
+
+data class FloorDecal(
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    val colorHex: Int,
+    var life: Float,
     val maxLife: Float
 )
 
@@ -84,16 +113,21 @@ data class ParticleFx(
     val size: Float,
     val colorHex: Int,
     var life: Float,
-    val maxLife: Float
+    val maxLife: Float,
+    val isStreak: Boolean = false,
+    val drag: Float = 2.8f
 )
 
 data class FloatingText(
     var x: Float,
     var y: Float,
+    var vx: Float = 0f,
+    var vy: Float = -68f,
     val text: String,
     val colorHex: Int,
     val isCrit: Boolean,
-    var life: Float
+    var life: Float,
+    val maxLife: Float = life
 )
 
 enum class PickupKind { GOLD, ENERGY, HEAL, SHARD }
@@ -120,6 +154,8 @@ data class EnemyEntity(
     var y: Float,
     var vx: Float = 0f,
     var vy: Float = 0f,
+    var knockVx: Float = 0f,
+    var knockVy: Float = 0f,
     val radius: Float,
     var hp: Int,
     val maxHp: Int,
@@ -133,7 +169,8 @@ data class EnemyEntity(
     var slowTimer: Float = 0f,
     var burnTimer: Float = 0f,
     var burnTickTimer: Float = 0f,
-    var hitFlashTimer: Float = 0f
+    var hitFlashTimer: Float = 0f,
+    var hitSquashTimer: Float = 0f
 )
 
 data class PetRuntime(
@@ -193,12 +230,13 @@ data class HudSnapshot(
     val floor: Int = 1,
     val wave: Int = 1,
     val totalWaves: Int = 2,
-    val biomeName: String = "霓虹数据废墟",
+    val biomeName: String = "霓虹废墟",
     val mode: GameMode = GameMode.ENDLESS,
     val score: Long = 0L,
     val kills: Int = 0,
     val gold: Int = 0,
     val runShards: Int = 0,
+    val comboCount: Int = 0,
     val weapons: List<WeaponInstance> = emptyList(),
     val activeWeaponIndex: Int = 0,
     val skillCooldownRemaining: Float = 0f,
@@ -219,7 +257,7 @@ data class HudSnapshot(
     val fps: Int = 120,
     val hero: HeroSpec = HeroCatalog.heroes.first(),
     val skinId: String = "iceya_default",
-    val petName: String = "星灵小幽",
+    val petName: String = "露娜",
     val teammateCount: Int = 0,
     val synthesesCount: Int = 0
 )
