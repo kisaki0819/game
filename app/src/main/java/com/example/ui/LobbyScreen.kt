@@ -84,7 +84,7 @@ fun LobbyScreen(
     displayInfo: DisplayRefreshInfo,
     onApplyFps: (Int) -> Unit,
     onStartGame: (mode: GameMode, seed: Long) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: (() -> Unit)? = null
 ) {
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
     val leaderboardState by viewModel.leaderboardState.collectAsStateWithLifecycle()

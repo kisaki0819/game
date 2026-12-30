@@ -79,10 +79,16 @@ jobs:
           echo "Building version ${VERSION_NAME} (versionCode=${VERSION_CODE}, tag=${RELEASE_TAG})"
 
       - name: Ensure build config prerequisites exist
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           if [ ! -f .env.example ]; then
             touch .env.example
             echo "Created fallback .env.example"
+          fi
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ] && [ ! -f app/google-services.json ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 -d > app/google-services.json
+            echo "Decoded optional app/google-services.json from GitHub Secret"
           fi
           ls -la debug.keystore .env.example app/google-services.json 2>&1 || true
 

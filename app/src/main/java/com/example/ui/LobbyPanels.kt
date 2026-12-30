@@ -671,7 +671,7 @@ fun SettingsPanel(
     displayInfo: DisplayRefreshInfo,
     onSelectTargetFps: (Int) -> Unit,
     onUpdateDisplayName: (String) -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: (() -> Unit)? = null
 ) {
     var nameDraft by remember(profile.displayName) { mutableStateOf(profile.displayName) }
     val fpsChoices = listOf(60, 120, 144, 240)
@@ -755,14 +755,22 @@ fun SettingsPanel(
                         style = MaterialTheme.typography.labelSmall,
                         color = CyberCyan
                     )
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        border = BorderStroke(1.dp, CrimsonMoon),
-                        modifier = Modifier.height(48.dp).testTag("sign_out_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "退出登录", tint = CrimsonMoon, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("退出 Google 账号", color = CrimsonMoon)
+                    if (onSignOut != null) {
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            border = BorderStroke(1.dp, CrimsonMoon),
+                            modifier = Modifier.height(48.dp).testTag("sign_out_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "退出登录", tint = CrimsonMoon, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("退出 Google 账号", color = CrimsonMoon)
+                        }
+                    } else {
+                        Text(
+                            text = "本地存档模式 · 局外养成与局域网联机已就绪",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = EmeraldVital
+                        )
                     }
                 }
             }

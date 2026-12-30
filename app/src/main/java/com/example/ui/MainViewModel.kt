@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CoopPlayerState
 import com.example.data.CoopRoom
-import com.example.data.GameRepository
+import com.example.data.GameStore
 import com.example.data.LanCoopManager
 import com.example.data.LanRoomBeacon
 import com.example.data.LeaderboardEntry
@@ -45,7 +45,7 @@ enum class TalentKind(val fieldKey: String, val title: String, val desc: String,
 }
 
 class MainViewModel(
-    private val repository: GameRepository,
+    private val repository: GameStore,
     val currentUserId: String,
     private val initialDisplayName: String
 ) : ViewModel() {

@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,6 +24,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.GameRepository
+import com.example.data.LocalGameStore
 import com.example.game.engine.GameMode
 import com.example.game.render.DisplayRefreshInfo
 import com.example.game.render.HighRefreshRateHelper
@@ -33,6 +35,7 @@ import com.example.ui.MainViewModel
 import com.example.ui.signOutUser
 import com.example.ui.theme.SpireBladeTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -41,8 +44,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        configureImmersiveLandscapeBars()
-        val initialDisplayInfo = HighRefreshRateHelper.applyTargetRefreshRate(this, 120)
+        runCatching { configureImmersiveLandscapeBars() }
+        val initialDisplayInfo = runCatching {
+            HighRefreshRateHelper.applyTargetRefreshRate(this, 120)
+        }.getOrElse {
+            DisplayRefreshInfo(60f, 60f, listOf(60))
+        }
 
         setContent {
             var displayInfo by remember { mutableStateOf(initialDisplayInfo) }
@@ -50,7 +57,9 @@ class MainActivity : ComponentActivity() {
                 AppContent(
                     displayInfo = displayInfo,
                     onApplyFps = { fps ->
-                        displayInfo = HighRefreshRateHelper.applyTargetRefreshRate(this, fps)
+                        displayInfo = runCatching {
+                            HighRefreshRateHelper.applyTargetRefreshRate(this, fps)
+                        }.getOrElse { displayInfo }
                     }
                 )
             }
@@ -71,8 +80,42 @@ private sealed interface ActiveScreen {
     data class Playing(val mode: GameMode, val seed: Long) : ActiveScreen
 }
 
+private fun isFirebaseAvailable(context: Context): Boolean {
+    return runCatching {
+        val appContext = context.applicationContext
+        FirebaseApp.getApps(appContext).isNotEmpty() || FirebaseApp.initializeApp(appContext) != null
+    }.getOrDefault(false)
+}
+
 @Composable
 private fun AppContent(
+    displayInfo: DisplayRefreshInfo,
+    onApplyFps: (Int) -> Unit
+) {
+    val context = LocalContext.current
+    val firebaseAvailable = remember(context) { isFirebaseAvailable(context) }
+
+    if (!firebaseAvailable) {
+        // Built without google-services.json (e.g. GitHub Actions standalone APK):
+        // run with full local durable persistence and LAN co-op without touching Firebase.
+        GameRoot(
+            currentUserId = "local_commander",
+            initialDisplayName = "尖塔指挥官",
+            useCloudFirestore = false,
+            displayInfo = displayInfo,
+            onApplyFps = onApplyFps
+        )
+        return
+    }
+
+    CloudAuthenticatedApp(
+        displayInfo = displayInfo,
+        onApplyFps = onApplyFps
+    )
+}
+
+@Composable
+private fun CloudAuthenticatedApp(
     displayInfo: DisplayRefreshInfo,
     onApplyFps: (Int) -> Unit
 ) {
@@ -93,9 +136,10 @@ private fun AppContent(
         val uid = user.uid
         val displayName = user.displayName?.take(30).orEmpty().ifBlank { "尖塔指挥官" }
         key(uid) {
-            AuthenticatedGameRoot(
+            GameRoot(
                 currentUserId = uid,
                 initialDisplayName = displayName,
+                useCloudFirestore = true,
                 displayInfo = displayInfo,
                 onApplyFps = onApplyFps
             )
@@ -104,26 +148,34 @@ private fun AppContent(
 }
 
 @Composable
-private fun AuthenticatedGameRoot(
+private fun GameRoot(
     currentUserId: String,
     initialDisplayName: String,
+    useCloudFirestore: Boolean,
     displayInfo: DisplayRefreshInfo,
     onApplyFps: (Int) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(context, useCloudFirestore) {
+        if (useCloudFirestore) CredentialManager.create(context) else null
+    }
 
     val viewModel: MainViewModel = viewModel(
-        key = currentUserId,
+        key = "${if (useCloudFirestore) "cloud" else "local"}_$currentUserId",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
-                MainViewModel(GameRepository(db), currentUserId, initialDisplayName)
+                val store = if (useCloudFirestore) {
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    val db = FirebaseFirestore.getInstance(databaseId)
+                    GameRepository(db)
+                } else {
+                    LocalGameStore(app)
+                }
+                MainViewModel(store, currentUserId, initialDisplayName)
             }
         }
     )
@@ -140,11 +192,13 @@ private fun AuthenticatedGameRoot(
                 onStartGame = { mode, seed ->
                     activeScreen = ActiveScreen.Playing(mode, seed)
                 },
-                onSignOut = {
-                    viewModel.leaveOnlineRoom()
-                    viewModel.stopLanSession()
-                    signOutUser(credentialManager, scope)
-                }
+                onSignOut = if (useCloudFirestore && credentialManager != null) {
+                    {
+                        viewModel.leaveOnlineRoom()
+                        viewModel.stopLanSession()
+                        signOutUser(credentialManager, scope)
+                    }
+                } else null
             )
         }
         is ActiveScreen.Playing -> {

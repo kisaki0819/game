@@ -22,7 +22,7 @@ import kotlin.random.Random
 class GameRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
-) {
+) : GameStore {
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -39,7 +39,7 @@ class GameRepository(
         return if (trimmed.isEmpty()) "尖塔行者" else trimmed
     }
 
-    fun observeProfile(userId: String): Flow<UserProfile?> = flow {
+    override fun observeProfile(userId: String): Flow<UserProfile?> = flow {
         val path = "users/$userId"
         emitAll(
             db.collection("users").document(userId)
@@ -66,7 +66,7 @@ class GameRepository(
         )
     }
 
-    suspend fun ensureProfileExists(userId: String, initialName: String): Result<UserProfile> {
+    override suspend fun ensureProfileExists(userId: String, initialName: String): Result<UserProfile> {
         val path = "users/$userId"
         return try {
             val uid = requireUserId()
@@ -116,7 +116,7 @@ class GameRepository(
         }
     }
 
-    suspend fun updateProfileFields(userId: String, updates: Map<String, Any>): Result<Unit> {
+    override suspend fun updateProfileFields(userId: String, updates: Map<String, Any>): Result<Unit> {
         val path = "users/$userId"
         return try {
             val uid = requireUserId()
@@ -134,7 +134,7 @@ class GameRepository(
         }
     }
 
-    fun observeLeaderboard(): Flow<List<LeaderboardEntry>> = flow {
+    override fun observeLeaderboard(): Flow<List<LeaderboardEntry>> = flow {
         val uid = requireUserId()
         val path = "leaderboard"
         emitAll(
@@ -162,7 +162,7 @@ class GameRepository(
         )
     }
 
-    suspend fun submitLeaderboardRecord(
+    override suspend fun submitLeaderboardRecord(
         playerName: String,
         heroId: String,
         skinId: String,
@@ -227,7 +227,7 @@ class GameRepository(
         }
     }
 
-    fun observeOpenRooms(): Flow<List<CoopRoom>> = flow {
+    override fun observeOpenRooms(): Flow<List<CoopRoom>> = flow {
         val uid = requireUserId()
         val path = "coop_rooms"
         emitAll(
@@ -255,7 +255,7 @@ class GameRepository(
         )
     }
 
-    fun observeRoom(roomId: String): Flow<CoopRoom?> = flow {
+    override fun observeRoom(roomId: String): Flow<CoopRoom?> = flow {
         val uid = requireUserId()
         val path = "coop_rooms/$roomId"
         emitAll(
@@ -283,7 +283,7 @@ class GameRepository(
         )
     }
 
-    fun observeTeammateState(roomId: String, teammateUid: String): Flow<CoopPlayerState?> = flow {
+    override fun observeTeammateState(roomId: String, teammateUid: String): Flow<CoopPlayerState?> = flow {
         val uid = requireUserId()
         val path = "coop_rooms/$roomId/players/$teammateUid"
         emitAll(
@@ -312,7 +312,7 @@ class GameRepository(
         )
     }
 
-    suspend fun createCoopRoom(hostName: String, mode: String): Result<CoopRoom> {
+    override suspend fun createCoopRoom(hostName: String, mode: String): Result<CoopRoom> {
         val uid = auth.currentUser?.uid
             ?: return Result.failure(IllegalStateException("未登录"))
         val codeChars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -361,7 +361,7 @@ class GameRepository(
         }
     }
 
-    suspend fun joinCoopRoom(room: CoopRoom): Result<Unit> {
+    override suspend fun joinCoopRoom(room: CoopRoom): Result<Unit> {
         val uid = auth.currentUser?.uid
             ?: return Result.failure(IllegalStateException("未登录"))
         val path = "coop_rooms/${room.id}"
@@ -384,7 +384,7 @@ class GameRepository(
         }
     }
 
-    suspend fun leaveCoopRoom(room: CoopRoom): Result<Unit> {
+    override suspend fun leaveCoopRoom(room: CoopRoom): Result<Unit> {
         val uid = auth.currentUser?.uid
             ?: return Result.failure(IllegalStateException("未登录"))
         val path = "coop_rooms/${room.id}"
@@ -414,7 +414,7 @@ class GameRepository(
         }
     }
 
-    suspend fun updateRoomState(roomId: String, status: String, floor: Long, seed: Long): Result<Unit> {
+    override suspend fun updateRoomState(roomId: String, status: String, floor: Long, seed: Long): Result<Unit> {
         val path = "coop_rooms/$roomId"
         return try {
             requireUserId()
@@ -436,7 +436,7 @@ class GameRepository(
         }
     }
 
-    suspend fun upsertPlayerState(roomId: String, state: CoopPlayerState, isFirstWrite: Boolean): Result<Unit> {
+    override suspend fun upsertPlayerState(roomId: String, state: CoopPlayerState, isFirstWrite: Boolean): Result<Unit> {
         val uid = auth.currentUser?.uid
             ?: return Result.failure(IllegalStateException("未登录"))
         val path = "coop_rooms/$roomId/players/$uid"
