@@ -70,6 +70,7 @@ fun GameCanvasRenderer(
     Canvas(modifier = modifier.fillMaxSize()) {
         @Suppress("UNUSED_VARIABLE")
         val tick = frameTick
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
 
         // Snappy multi-frequency directional camera shake + recoil kick
         val shakeX = if (engine.screenShake > 0.15f) {
@@ -300,13 +301,14 @@ private fun DrawScope.drawBossTelegraphs(engine: RoguelikeEngine) {
     if (engine.bossTelegraphs.isEmpty()) return
     for (tg in engine.bossTelegraphs) {
         val progress = (1f - tg.timer / tg.maxTimer.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+        val safeRadius = tg.radius.coerceAtLeast(4f)
         val c = Color(tg.colorHex)
         when (tg.kind) {
             BossTelegraphKind.CIRCLE_BLAST -> {
                 val center = Offset(tg.x, tg.y)
-                drawCircle(color = c.copy(alpha = 0.16f + progress * 0.16f), radius = tg.radius, center = center)
-                drawCircle(color = c.copy(alpha = 0.34f), radius = tg.radius * progress, center = center)
-                drawCircle(color = c.copy(alpha = 0.85f), radius = tg.radius, center = center, style = Stroke(width = 3f))
+                drawCircle(color = c.copy(alpha = (0.16f + progress * 0.16f).coerceIn(0f, 1f)), radius = safeRadius, center = center)
+                drawCircle(color = c.copy(alpha = 0.34f), radius = (safeRadius * progress).coerceAtLeast(1f), center = center)
+                drawCircle(color = c.copy(alpha = 0.85f), radius = safeRadius, center = center, style = Stroke(width = 3f))
             }
             BossTelegraphKind.LASER_BEAM -> {
                 val start = Offset(tg.x, tg.y)
@@ -1236,17 +1238,18 @@ private fun DrawScope.drawScreenImpactOverlays(engine: RoguelikeEngine) {
 
     // 1. Brief impact / skill flash tint
     if (engine.screenFlashAlpha > 0.01f) {
-        drawRect(color = Color(engine.screenFlashColorHex).copy(alpha = engine.screenFlashAlpha))
+        drawRect(color = Color(engine.screenFlashColorHex).copy(alpha = engine.screenFlashAlpha.coerceIn(0f, 0.85f)))
     }
 
     // 2. Shield-break cyan shatter vignette
     if (engine.shieldBreakFlash > 0.02f) {
-        val a = engine.shieldBreakFlash * 0.5f
+        val a = (engine.shieldBreakFlash * 0.5f).coerceIn(0f, 0.75f)
+        val gradR = (maxOf(w, h) * 0.72f).coerceAtLeast(16f)
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(Color.Transparent, Color.Transparent, Color(0xFF00F0FF).copy(alpha = a)),
                 center = Offset(w * 0.5f, h * 0.5f),
-                radius = maxOf(w, h) * 0.72f
+                radius = gradR
             )
         )
     }
@@ -1258,18 +1261,19 @@ private fun DrawScope.drawScreenImpactOverlays(engine: RoguelikeEngine) {
         urgency * (0.28f + 0.18f * (0.5f + 0.5f * sin(engine.elapsedTime * 7.5f)))
     } else 0f
 
-    val bloodAlpha = maxOf(engine.playerBloodOverlay * 0.72f, lowHpPulse)
+    val bloodAlpha = maxOf(engine.playerBloodOverlay * 0.72f, lowHpPulse).coerceIn(0f, 0.92f)
     if (bloodAlpha > 0.02f) {
         // Deep crimson radial edge vignette
+        val bloodGradR = (maxOf(w, h) * 0.68f).coerceAtLeast(16f)
         drawRect(
             brush = Brush.radialGradient(
                 colors = listOf(
                     Color.Transparent,
-                    Color(0xFF8C081B).copy(alpha = bloodAlpha * 0.18f),
-                    Color(0xFFD90B2C).copy(alpha = bloodAlpha * 0.78f)
+                    Color(0xFF8C081B).copy(alpha = (bloodAlpha * 0.18f).coerceIn(0f, 1f)),
+                    Color(0xFFD90B2C).copy(alpha = (bloodAlpha * 0.78f).coerceIn(0f, 1f))
                 ),
                 center = Offset(w * 0.5f, h * 0.5f),
-                radius = maxOf(w, h) * 0.68f
+                radius = bloodGradR
             )
         )
 

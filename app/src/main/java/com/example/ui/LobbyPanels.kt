@@ -228,7 +228,14 @@ fun HeroAndSkinPanel(
                                         Icon(Icons.Default.Lock, contentDescription = "未解锁", tint = AmberGold, modifier = Modifier.size(14.dp))
                                     }
                                 }
-                                Text(hero.title, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                val roleTag = if (hero.id == "iceya" || hero.id == "lilith") "近战" else "远程"
+                                Text(
+                                    text = "${hero.title} · $roleTag ${hero.moveSpeed.toInt()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Text(
                                     text = when {
                                         isSelected -> "★ 出战中"

@@ -12,7 +12,7 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "尖塔行者",
-    val soulShards: Long = 150L,
+    val soulShards: Long = 120L,
     val selectedHeroId: String = "iceya",
     val selectedSkinId: String = "iceya_default",
     val selectedPetId: String = "pet_wisp",

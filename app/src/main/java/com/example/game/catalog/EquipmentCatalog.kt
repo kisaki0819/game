@@ -25,10 +25,10 @@ enum class EquipRarity(
     val rerollBaseCost: Long,
     val shopPrice: Long
 ) {
-    RARE("精良", RarityRare, 1, 1.0f, 0.15f, 35L, 45L, 260L),
-    EPIC("史诗", RarityEpic, 2, 1.38f, 0.30f, 80L, 75L, 420L),
-    LEGENDARY("传说", RarityLegendary, 3, 1.85f, 0.48f, 180L, 120L, 720L),
-    MYTHIC("神话", RarityMythic, 4, 2.45f, 0.65f, 360L, 180L, 1200L)
+    RARE("精良", RarityRare, 1, 1.0f, 0.15f, 40L, 140L, 750L),
+    EPIC("史诗", RarityEpic, 2, 1.38f, 0.30f, 95L, 240L, 1350L),
+    LEGENDARY("传说", RarityLegendary, 3, 1.85f, 0.48f, 210L, 380L, 2400L),
+    MYTHIC("神话", RarityMythic, 4, 2.45f, 0.65f, 420L, 580L, 4200L)
 }
 
 enum class EquipAffixType(
@@ -86,9 +86,9 @@ data class EquipmentItem(
         EquipSlot.RING, EquipSlot.CORE -> "${slot.primaryLabel} +${String.format("%.1f", effectivePrimary)}%"
     }
 
-    fun enhanceCost(): Long = 55L + enhanceLevel * 45L + rarity.ordinal * 40L
+    fun enhanceCost(): Long = 180L + enhanceLevel * 160L + enhanceLevel * enhanceLevel * 35L + rarity.ordinal * 140L
 
-    fun rerollCost(): Long = rarity.rerollBaseCost + if (lockedAffixIndex in affixes.indices) 60L else 0L
+    fun rerollCost(): Long = rarity.rerollBaseCost + if (lockedAffixIndex in affixes.indices) 180L else 0L
 
     fun powerScore(): Int {
         val base = (rarity.ordinal + 1) * 120 + enhanceLevel * 28
@@ -124,8 +124,8 @@ data class EquipmentStatTotals(
 )
 
 object EquipmentCatalog {
-    const val MYSTERY_BOX_PRICE = 220L
-    const val SHOP_REFRESH_PRICE = 45L
+    const val MYSTERY_BOX_PRICE = 680L
+    const val SHOP_REFRESH_PRICE = 150L
     const val MAX_STASH_SIZE = 48
 
     private val namesBySlot: Map<EquipSlot, List<String>> = mapOf(

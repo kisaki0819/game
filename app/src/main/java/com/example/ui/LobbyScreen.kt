@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,7 @@ import com.example.R
 import com.example.data.EquipmentStorageState
 import com.example.data.SavedRunState
 import com.example.data.UserProfile
+import com.example.game.audio.CombatFeedbackManager
 import com.example.game.catalog.EquipmentCatalog
 import com.example.game.catalog.HeroCatalog
 import com.example.game.engine.GameMode
@@ -114,6 +116,31 @@ fun LobbyScreen(
     val controlSettings by viewModel.controlSettings.collectAsStateWithLifecycle()
     val savedRun by viewModel.savedRun.collectAsStateWithLifecycle()
     val equipmentState by viewModel.equipmentState.collectAsStateWithLifecycle()
+    val celebrationEvent by viewModel.celebrationEvent.collectAsStateWithLifecycle()
+
+    val lobbyContext = LocalContext.current
+    val lobbyAudio = remember(lobbyContext) { CombatFeedbackManager(lobbyContext) }
+    DisposableEffect(lobbyAudio) {
+        onDispose { lobbyAudio.release() }
+    }
+    LaunchedEffect(controlSettings.masterVolume, controlSettings.sfxVolume, controlSettings.hapticsEnabled) {
+        lobbyAudio.masterVolume = controlSettings.masterVolume
+        lobbyAudio.sfxVolume = controlSettings.sfxVolume
+        lobbyAudio.sfxEnabled = controlSettings.masterVolume > 0.01f && controlSettings.sfxVolume > 0.01f
+        lobbyAudio.hapticsEnabled = controlSettings.hapticsEnabled
+    }
+    LaunchedEffect(celebrationEvent?.id) {
+        val ev = celebrationEvent ?: return@LaunchedEffect
+        when (ev.kind) {
+            CelebrationKind.UPGRADE -> lobbyAudio.onUpgradeSuccess()
+            CelebrationKind.FORGE_SUCCESS -> lobbyAudio.onForgeSuccess(isMythic = false)
+            CelebrationKind.FORGE_MYTHIC -> lobbyAudio.onForgeSuccess(isMythic = true)
+            CelebrationKind.FORGE_FAIL -> lobbyAudio.onForgeFail()
+            CelebrationKind.REROLL -> lobbyAudio.onAffixReroll(hasGodRoll = false)
+            CelebrationKind.REROLL_GODROLL -> lobbyAudio.onAffixReroll(hasGodRoll = true)
+            CelebrationKind.UNLOCK_OR_BUY -> lobbyAudio.onUnlockOrPurchase(isHighRarity = true)
+        }
+    }
 
     var activeTab by remember { mutableStateOf(LobbyTab.HEROES) }
     var selectedMode by remember { mutableStateOf(GameMode.ENDLESS) }
@@ -320,6 +347,11 @@ fun LobbyScreen(
                 )
             }
         }
+
+        UiCelebrationOverlay(
+            event = celebrationEvent,
+            onFinished = { viewModel.clearCelebrationEvent() }
+        )
     }
 }
 
@@ -434,6 +466,7 @@ private fun LeftHeroLaunchCard(
 
     val totalHp = hero.baseHp + (profile.hpLevel * 15).toInt() + gearTotals.bonusHp
     val totalShield = hero.baseShield + (profile.hpLevel * 8).toInt() + gearTotals.bonusShield
+    val totalSpeed = (hero.moveSpeed * (1f + profile.critLevel * 0.02f + gearTotals.moveSpeedPct / 100f)).toInt()
     val totalCrit = ((hero.baseCritRate + profile.critLevel * 0.025f + gearTotals.critRatePct / 100f) * 100f).toInt()
 
     Surface(
@@ -521,14 +554,14 @@ private fun LeftHeroLaunchCard(
                     }
                 }
 
-                // Soul-Knight style 4-stat bar
+                // Soul-Knight style 4-stat bar (shows distinct hero speed!)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     HeroStatMini("生命", "$totalHp", CrimsonMoon, Modifier.weight(1f))
                     HeroStatMini("护盾", "$totalShield", CyberCyan, Modifier.weight(1f))
-                    HeroStatMini("能量", "${hero.baseEnergy}", AmberGold, Modifier.weight(1f))
+                    HeroStatMini("移速", "$totalSpeed", EmeraldVital, Modifier.weight(1f))
                     HeroStatMini("暴击", "${totalCrit}%", ArcaneViolet, Modifier.weight(1f))
                 }
             }

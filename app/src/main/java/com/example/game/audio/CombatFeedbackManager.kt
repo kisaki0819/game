@@ -8,10 +8,7 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import java.util.concurrent.CopyOnWriteArraySet
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -23,26 +20,38 @@ interface CombatFeedbackListener {
     fun onKill(isBoss: Boolean)
     fun onPlayerHurt(tookHpDamage: Boolean, shieldBroken: Boolean)
     fun onStopAttacking() {}
+    fun onUpgradeSuccess() {}
+    fun onForgeSuccess(isMythic: Boolean = false) {}
+    fun onForgeFail() {}
+    fun onAffixReroll(hasGodRoll: Boolean = false) {}
+    fun onUnlockOrPurchase(isHighRarity: Boolean = false) {}
 }
 
 /**
- * Low-latency procedural arcade impact SFX + Android tactile haptic feedback manager.
+ * Crash-proof, low-latency single-stream software-mixed procedural SFX + Android haptic manager.
  *
- * Key architecture guarantees:
- * - Zero FIFO backlog: uses a capped 4-voice concurrent pool with strict 40ms staleness dropping
- *   and single-slot attack voice replacement, so releasing fire after rapid-fire ALWAYS stops
- *   attack audio immediately with zero lingering shots.
- * - Real-time [masterVolume] and [sfxVolume] scaling (0f..1f).
+ * Architecture guarantees:
+ * - Uses ONE persistent MODE_STREAM AudioTrack owned exclusively by a single daemon mixer thread
+ *   (zero concurrent AudioTrack.release() native crashes, zero AudioFlinger track handle exhaustion).
+ * - Mixes up to 8 concurrent 16-bit PCM voices in pure Kotlin with instant zero-latency attack-voice
+ *   cutoff when the player stops firing.
+ * - Includes rich harmonic UI SFX for forging, upgrading, affix rerolling, mystery boxes, and unlocks.
  */
 class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     private val appContext = context.applicationContext
-    private val audioExecutor = Executors.newFixedThreadPool(MAX_CONCURRENT_VOICES) { r ->
-        Thread(r, "spire-sfx").apply { isDaemon = true }
-    }
     private val sampleRate = 22050
-    private val activeVoices = AtomicInteger(0)
-    private val activeAttackTrack = AtomicReference<AudioTrack?>(null)
-    private val liveTracks = CopyOnWriteArraySet<AudioTrack>()
+    private val released = AtomicBoolean(false)
+    private val mixerLock = Any()
+
+    private class ActiveVoice(
+        val pcm: ShortArray,
+        var cursor: Int = 0,
+        val volume: Float,
+        val isAttackVoice: Boolean
+    )
+
+    private val voices = ArrayList<ActiveVoice>(MAX_MIX_VOICES)
+    private var mixerThread: Thread? = null
 
     @Volatile var sfxEnabled: Boolean = true
     @Volatile var hapticsEnabled: Boolean = true
@@ -65,7 +74,7 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
         }.getOrNull()
     }
 
-    // Pre-synthesized crisp 16-bit PCM clips
+    // Combat PCM clips
     private val slashClip: ShortArray by lazy { synthSlash() }
     private val shotClip: ShortArray by lazy { synthShot() }
     private val hitClip: ShortArray by lazy { synthHit(isCrit = false) }
@@ -75,8 +84,18 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     private val hurtClip: ShortArray by lazy { synthHurt(shieldBreak = false) }
     private val shieldBreakClip: ShortArray by lazy { synthHurt(shieldBreak = true) }
 
+    // Dazzling UI & Forge harmonic PCM clips
+    private val upgradeClip: ShortArray by lazy { synthUpgradeChime() }
+    private val forgeSuccessClip: ShortArray by lazy { synthForgeFanfare(isMythic = false) }
+    private val forgeMythicClip: ShortArray by lazy { synthForgeFanfare(isMythic = true) }
+    private val forgeFailClip: ShortArray by lazy { synthForgeShatter() }
+    private val rerollClip: ShortArray by lazy { synthRerollShimmer(godRoll = false) }
+    private val godRollClip: ShortArray by lazy { synthRerollShimmer(godRoll = true) }
+    private val purchaseClip: ShortArray by lazy { synthPurchaseBell(highRarity = false) }
+    private val jackpotClip: ShortArray by lazy { synthPurchaseBell(highRarity = true) }
+
     private fun effectiveVolume(base: Float): Float {
-        if (!sfxEnabled) return 0f
+        if (!sfxEnabled || released.get()) return 0f
         return (base * masterVolume.coerceIn(0f, 1f) * sfxVolume.coerceIn(0f, 1f)).coerceIn(0f, 1f)
     }
 
@@ -84,10 +103,8 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
         val now = System.currentTimeMillis()
         if (now - lastAttackMs < 75L) return
         lastAttackMs = now
-        val vol = effectiveVolume(if (isMelee) 0.52f else 0.34f)
-        if (vol > 0.005f) {
-            playClip(if (isMelee) slashClip else shotClip, vol, isAttackVoice = true)
-        }
+        val vol = effectiveVolume(if (isMelee) 0.54f else 0.36f)
+        if (vol > 0.005f) enqueueVoice(if (isMelee) slashClip else shotClip, vol, isAttackVoice = true)
         if (isMelee) vibrate(12L, 55)
     }
 
@@ -100,55 +117,203 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
         if (!isCrit && now - lastHitMs < 65L) return
         lastHitMs = now
         val vol = effectiveVolume(if (isCrit) 0.72f else 0.46f)
-        if (vol > 0.005f) {
-            playClip(if (isCrit) critClip else hitClip, vol, isAttackVoice = false)
-        }
-        if (isCrit) {
-            vibrate(22L, 120)
-        } else {
-            vibrate(10L, 45)
-        }
+        if (vol > 0.005f) enqueueVoice(if (isCrit) critClip else hitClip, vol, isAttackVoice = false)
+        if (isCrit) vibrate(22L, 120) else vibrate(10L, 45)
     }
 
     override fun onKill(isBoss: Boolean) {
         val vol = effectiveVolume(if (isBoss) 0.85f else 0.65f)
-        if (vol > 0.005f) {
-            playClip(if (isBoss) bossKillClip else killClip, vol, isAttackVoice = false)
-        }
+        if (vol > 0.005f) enqueueVoice(if (isBoss) bossKillClip else killClip, vol, isAttackVoice = false)
         vibrate(if (isBoss) 75L else 28L, if (isBoss) 210 else 135)
     }
 
     override fun onPlayerHurt(tookHpDamage: Boolean, shieldBroken: Boolean) {
         val vol = effectiveVolume(0.82f)
-        if (vol > 0.005f) {
-            playClip(if (shieldBroken) shieldBreakClip else hurtClip, vol, isAttackVoice = false)
-        }
+        if (vol > 0.005f) enqueueVoice(if (shieldBroken) shieldBreakClip else hurtClip, vol, isAttackVoice = false)
         vibrate(if (tookHpDamage) 58L else 28L, if (tookHpDamage) 200 else 120)
     }
 
+    override fun onUpgradeSuccess() {
+        val vol = effectiveVolume(0.76f)
+        if (vol > 0.005f) enqueueVoice(upgradeClip, vol, isAttackVoice = false)
+        vibrate(24L, 130)
+    }
+
+    override fun onForgeSuccess(isMythic: Boolean) {
+        val vol = effectiveVolume(if (isMythic) 0.90f else 0.80f)
+        if (vol > 0.005f) enqueueVoice(if (isMythic) forgeMythicClip else forgeSuccessClip, vol, isAttackVoice = false)
+        vibrate(if (isMythic) 80L else 42L, if (isMythic) 225 else 165)
+    }
+
+    override fun onForgeFail() {
+        val vol = effectiveVolume(0.78f)
+        if (vol > 0.005f) enqueueVoice(forgeFailClip, vol, isAttackVoice = false)
+        vibrate(52L, 185)
+    }
+
+    override fun onAffixReroll(hasGodRoll: Boolean) {
+        val vol = effectiveVolume(if (hasGodRoll) 0.86f else 0.70f)
+        if (vol > 0.005f) enqueueVoice(if (hasGodRoll) godRollClip else rerollClip, vol, isAttackVoice = false)
+        vibrate(if (hasGodRoll) 46L else 18L, if (hasGodRoll) 185 else 95)
+    }
+
+    override fun onUnlockOrPurchase(isHighRarity: Boolean) {
+        val vol = effectiveVolume(if (isHighRarity) 0.85f else 0.72f)
+        if (vol > 0.005f) enqueueVoice(if (isHighRarity) jackpotClip else purchaseClip, vol, isAttackVoice = false)
+        vibrate(if (isHighRarity) 50L else 22L, if (isHighRarity) 190 else 115)
+    }
+
     fun stopAttackVoice() {
-        val prev = activeAttackTrack.getAndSet(null) ?: return
-        liveTracks.remove(prev)
-        runCatching {
-            if (prev.playState == AudioTrack.PLAYSTATE_PLAYING) prev.stop()
-            prev.release()
+        synchronized(mixerLock) {
+            voices.removeAll { it.isAttackVoice }
         }
     }
 
     fun stopAll() {
-        stopAttackVoice()
-        val snapshot = liveTracks.toList()
-        liveTracks.clear()
-        for (track in snapshot) {
+        synchronized(mixerLock) {
+            voices.clear()
+        }
+    }
+
+    private fun enqueueVoice(pcm: ShortArray, volume: Float, isAttackVoice: Boolean) {
+        if (released.get()) return
+        synchronized(mixerLock) {
+            if (isAttackVoice) {
+                voices.removeAll { it.isAttackVoice }
+            }
+            if (voices.size >= MAX_MIX_VOICES) {
+                voices.removeAt(0)
+            }
+            voices.add(ActiveVoice(pcm = pcm, volume = volume, isAttackVoice = isAttackVoice))
+            ensureMixerThreadStartedLocked()
+            (mixerLock as Object).notifyAll()
+        }
+    }
+
+    private fun ensureMixerThreadStartedLocked() {
+        if (mixerThread != null || released.get()) return
+        val thread = Thread({ runMixerLoop() }, "spire-audio-mixer").apply {
+            isDaemon = true
+            priority = Thread.MAX_PRIORITY
+        }
+        mixerThread = thread
+        thread.start()
+    }
+
+    private fun runMixerLoop() {
+        var track: AudioTrack? = null
+        val chunkSamples = 512
+        val mixBuffer = ShortArray(chunkSamples)
+        var idleChunks = 0
+
+        try {
+            val minBuf = runCatching {
+                AudioTrack.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+            }.getOrDefault(-1)
+            if (minBuf <= 0) return
+
+            val bufferBytes = maxOf(minBuf, chunkSamples * 4)
+            track = runCatching {
+                AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .setBufferSizeInBytes(bufferBytes)
+                    .build()
+            }.getOrNull() ?: return
+
+            if (track.state != AudioTrack.STATE_INITIALIZED) return
+
+            var playing = false
+            while (!released.get()) {
+                var hasAudio = false
+                synchronized(mixerLock) {
+                    if (voices.isEmpty()) {
+                        idleChunks++
+                        if (idleChunks > 18) {
+                            if (playing) {
+                                runCatching {
+                                    track.pause()
+                                    track.flush()
+                                }
+                                playing = false
+                            }
+                            while (voices.isEmpty() && !released.get()) {
+                                runCatching { (mixerLock as Object).wait(500L) }
+                            }
+                            idleChunks = 0
+                            if (released.get()) return@synchronized
+                        }
+                    } else {
+                        idleChunks = 0
+                    }
+
+                    mixBuffer.fill(0)
+                    if (voices.isNotEmpty()) {
+                        hasAudio = true
+                        for (i in 0 until chunkSamples) {
+                            var acc = 0f
+                            var vIdx = 0
+                            while (vIdx < voices.size) {
+                                val v = voices[vIdx]
+                                val c = v.cursor
+                                if (c < v.pcm.size) {
+                                    acc += v.pcm[c] * v.volume
+                                    v.cursor = c + 1
+                                    vIdx++
+                                } else {
+                                    voices.removeAt(vIdx)
+                                }
+                            }
+                            mixBuffer[i] = acc.toInt().coerceIn(-32767, 32767).toShort()
+                        }
+                    }
+                }
+
+                if (released.get()) break
+                if (hasAudio || playing) {
+                    if (!playing) {
+                        runCatching { track.play() }
+                        playing = true
+                    }
+                    val written = runCatching { track.write(mixBuffer, 0, chunkSamples) }.getOrDefault(-1)
+                    if (written < 0) {
+                        Thread.sleep(16L)
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            // Gracefully handle headless/Robolectric or device audio interruptions without crashing
+        } finally {
             runCatching {
-                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
-                track.release()
+                if (track != null) {
+                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
+                    track.release()
+                }
+            }
+            synchronized(mixerLock) {
+                mixerThread = null
             }
         }
     }
 
     private fun vibrate(durationMs: Long, amplitude: Int) {
-        if (!hapticsEnabled) return
+        if (!hapticsEnabled || released.get()) return
         val now = System.currentTimeMillis()
         if (durationMs <= 14L && now - lastHapticMs < 65L) return
         lastHapticMs = now
@@ -164,80 +329,12 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
         }
     }
 
-    private fun playClip(pcm: ShortArray, volume: Float, isAttackVoice: Boolean) {
-        // Hard voice cap: NEVER pile up a queue when firing rapidly
-        if (activeVoices.get() >= MAX_CONCURRENT_VOICES && !isAttackVoice) return
-        if (isAttackVoice) {
-            // Stop previous attack clip before spawning a fresh one so rapid shots never overlap/trail
-            stopAttackVoice()
-        }
-        val enqueuedAt = System.currentTimeMillis()
-        runCatching {
-            audioExecutor.execute {
-                // Drop stale requests immediately — prevents any queued backlog after stopping fire
-                if (System.currentTimeMillis() - enqueuedAt > STALE_DROP_MS) return@execute
-                if (activeVoices.incrementAndGet() > MAX_CONCURRENT_VOICES + 1) {
-                    activeVoices.decrementAndGet()
-                    return@execute
-                }
-                var track: AudioTrack? = null
-                try {
-                    val bufferBytes = pcm.size * 2
-                    val built = AudioTrack.Builder()
-                        .setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_GAME)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build()
-                        )
-                        .setAudioFormat(
-                            AudioFormat.Builder()
-                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                                .setSampleRate(sampleRate)
-                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                                .build()
-                        )
-                        .setTransferMode(AudioTrack.MODE_STATIC)
-                        .setBufferSizeInBytes(bufferBytes)
-                        .build()
-                    track = built
-                    liveTracks.add(built)
-                    if (isAttackVoice) {
-                        val old = activeAttackTrack.getAndSet(built)
-                        if (old != null && old !== built) {
-                            liveTracks.remove(old)
-                            runCatching {
-                                if (old.playState == AudioTrack.PLAYSTATE_PLAYING) old.stop()
-                                old.release()
-                            }
-                        }
-                    }
-                    built.write(pcm, 0, pcm.size)
-                    built.setVolume(volume)
-                    built.play()
-                    val durationMs = (pcm.size * 1000L / sampleRate).coerceAtLeast(25L)
-                    Thread.sleep(durationMs + 8L)
-                } catch (_: Throwable) {
-                    // Safely ignore interruptions or Robolectric headless AudioTrack errors
-                } finally {
-                    if (track != null) {
-                        if (isAttackVoice) activeAttackTrack.compareAndSet(track, null)
-                        if (liveTracks.remove(track)) {
-                            runCatching {
-                                if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
-                                track.release()
-                            }
-                        }
-                    }
-                    activeVoices.decrementAndGet()
-                }
-            }
-        }
-    }
-
     fun release() {
-        stopAll()
-        runCatching { audioExecutor.shutdownNow() }
+        if (!released.compareAndSet(false, true)) return
+        synchronized(mixerLock) {
+            voices.clear()
+            (mixerLock as Object).notifyAll()
+        }
     }
 
     private fun synthSlash(): ShortArray {
@@ -313,8 +410,107 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
         }
     }
 
+    /** Crisp 3-note ascending crystal harp arpeggio for talent upgrades & gear enhancements */
+    private fun synthUpgradeChime(): ShortArray {
+        val dur = 0.36f
+        val len = (sampleRate * dur).toInt()
+        val notes = floatArrayOf(523.25f, 659.25f, 783.99f, 1046.5f) // C5 E5 G5 C6
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            var sample = 0f
+            for (n in notes.indices) {
+                val start = n * 0.055f
+                if (t >= start) {
+                    val lt = t - start
+                    val env = exp(-lt * 11f)
+                    val f = notes[n]
+                    sample += (sin(2.0 * PI * f * lt) * 0.55 + sin(2.0 * PI * f * 2.0 * lt) * 0.25).toFloat() * env
+                }
+            }
+            (sample * 11000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    /** Anvil hammer clang + triumphant radiant harmonic fanfare for forging success */
+    private fun synthForgeFanfare(isMythic: Boolean): ShortArray {
+        val dur = if (isMythic) 0.62f else 0.46f
+        val len = (sampleRate * dur).toInt()
+        val chord = if (isMythic) {
+            floatArrayOf(523.25f, 659.25f, 783.99f, 1046.5f, 1318.5f, 1567.98f)
+        } else {
+            floatArrayOf(440f, 554.37f, 659.25f, 880f)
+        }
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            // Crisp anvil metallic clang at t = 0..0.12s
+            val clangEnv = exp(-t * 26f)
+            val clang = (sin(2.0 * PI * 1420.0 * t) + 0.6 * sin(2.0 * PI * 2380.0 * t) + 0.4 * sin(2.0 * PI * 3190.0 * t)).toFloat() * clangEnv * 0.5f
+            var fanfare = 0f
+            for (idx in chord.indices) {
+                val st = 0.06f + idx * 0.048f
+                if (t >= st) {
+                    val lt = t - st
+                    val env = exp(-lt * if (isMythic) 5.5f else 8.0f)
+                    fanfare += (sin(2.0 * PI * chord[idx] * lt) * 0.6 + sin(2.0 * PI * chord[idx] * 2.0 * lt) * 0.2).toFloat() * env
+                }
+            }
+            ((clang + fanfare * 0.52f) * 14000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    /** Metallic crack + descending dark ember shatter for forging failure */
+    private fun synthForgeShatter(): ShortArray {
+        val dur = 0.34f
+        val len = (sampleRate * dur).toInt()
+        val rng = Random(707)
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            val env = exp(-t * 10f)
+            val crack = (rng.nextFloat() * 2f - 1f) * exp(-t * 24f) * 0.7f
+            val dropTone = sin(2.0 * PI * (340f * exp(-t * 5.5f) + 62f) * t).toFloat() * 0.65f
+            val shardRing = sin(2.0 * PI * (1850f - t * 2400f).coerceAtLeast(380f) * t).toFloat() * exp(-t * 18f) * 0.4f
+            ((crack + dropTone + shardRing) * env * 22000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    /** Sparkling arcane swirl + golden high bell when a T4 god-roll affix lands */
+    private fun synthRerollShimmer(godRoll: Boolean): ShortArray {
+        val dur = if (godRoll) 0.48f else 0.28f
+        val len = (sampleRate * dur).toInt()
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            val sweep = 600f + t * 2200f
+            val shimmer = sin(2.0 * PI * sweep * t).toFloat() * exp(-t * 11f) * 0.45f
+            val bell = if (godRoll && t >= 0.12f) {
+                val lt = t - 0.12f
+                (sin(2.0 * PI * 1174.66 * lt) + 0.55 * sin(2.0 * PI * 1760.0 * lt) + 0.3 * sin(2.0 * PI * 2349.32 * lt)).toFloat() * exp(-lt * 6.5f) * 0.7f
+            } else {
+                sin(2.0 * PI * 987.77 * t).toFloat() * exp(-t * 14f) * 0.35f
+            }
+            ((shimmer + bell) * 18000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    /** Bright coin/treasure chime for unlocks, purchases, and mystery boxes */
+    private fun synthPurchaseBell(highRarity: Boolean): ShortArray {
+        val dur = if (highRarity) 0.45f else 0.26f
+        val len = (sampleRate * dur).toInt()
+        val notes = if (highRarity) floatArrayOf(659.25f, 880f, 1174.66f, 1567.98f) else floatArrayOf(783.99f, 1174.66f)
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            var s = 0f
+            for (n in notes.indices) {
+                val st = n * 0.06f
+                if (t >= st) {
+                    val lt = t - st
+                    s += (sin(2.0 * PI * notes[n] * lt) * 0.7 + sin(2.0 * PI * notes[n] * 2.0 * lt) * 0.22).toFloat() * exp(-lt * 9.5f)
+                }
+            }
+            (s * 13500f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
     companion object {
-        private const val MAX_CONCURRENT_VOICES = 4
-        private const val STALE_DROP_MS = 45L
+        private const val MAX_MIX_VOICES = 8
     }
 }

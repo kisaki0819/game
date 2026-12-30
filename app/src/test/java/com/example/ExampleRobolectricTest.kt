@@ -30,7 +30,7 @@ class ExampleRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = LocalGameStore(context)
         val initial = store.ensureProfileExists("local_commander", "测试指挥官").getOrThrow()
-        assertEquals(200L, initial.soulShards)
+        assertEquals(120L, initial.soulShards)
 
         store.updateProfileFields(
             "local_commander",
@@ -131,10 +131,10 @@ class ExampleRobolectricTest {
         engine.step(0.016f)
         assertEquals(com.example.game.engine.PlayerActionState.WALK, engine.playerActionState)
 
-        // Full joystick push -> RUN with afterimage support
+        // Full joystick push accelerates smoothly from initial launch speed into RUN pose
         engine.moveInputX = 1.0f
         engine.moveInputY = 0f
-        engine.step(0.016f)
+        repeat(36) { engine.step(0.016f) }
         assertEquals(com.example.game.engine.PlayerActionState.RUN, engine.playerActionState)
 
         // Firing -> ATTACK pose

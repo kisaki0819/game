@@ -54,7 +54,7 @@ class LocalGameStore(context: Context) : GameStore {
             id = userId,
             userId = userId,
             displayName = safeName,
-            soulShards = 200L
+            soulShards = 120L
         )
         saveProfile(fresh)
         profileFlow.value = fresh
@@ -62,7 +62,7 @@ class LocalGameStore(context: Context) : GameStore {
     }
 
     override suspend fun updateProfileFields(userId: String, updates: Map<String, Any>): Result<Unit> {
-        val current = profileFlow.value ?: UserProfile(id = userId, userId = userId, soulShards = 200L)
+        val current = profileFlow.value ?: UserProfile(id = userId, userId = userId, soulShards = 120L)
         val next = current.copy(
             displayName = (updates["displayName"] as? String)?.trim()?.take(30)?.ifBlank { current.displayName }
                 ?: current.displayName,
@@ -179,7 +179,7 @@ class LocalGameStore(context: Context) : GameStore {
                 id = obj.optString("id", "local_commander"),
                 userId = obj.optString("userId", "local_commander"),
                 displayName = obj.optString("displayName", "尖塔指挥官"),
-                soulShards = obj.optLong("soulShards", 200L),
+                soulShards = obj.optLong("soulShards", 120L),
                 selectedHeroId = obj.optString("selectedHeroId", "iceya"),
                 selectedSkinId = obj.optString("selectedSkinId", "iceya_default"),
                 selectedPetId = obj.optString("selectedPetId", "pet_wisp"),

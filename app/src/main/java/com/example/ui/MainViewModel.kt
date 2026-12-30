@@ -15,6 +15,7 @@ import com.example.data.PlayerControlSettings
 import com.example.data.RemotePeerPacket
 import com.example.data.SavedRunState
 import com.example.data.UserProfile
+import com.example.game.catalog.EquipRarity
 import com.example.game.catalog.EquipSlot
 import com.example.game.catalog.EquipmentCatalog
 import com.example.game.catalog.EquipmentItem
@@ -24,6 +25,9 @@ import com.example.game.engine.GameMode
 import com.example.game.engine.MetaBonuses
 import com.example.game.engine.RemoteTeammateRender
 import com.example.game.engine.RunSummary
+import com.example.ui.theme.AmberGold
+import com.example.ui.theme.CyberCyan
+import com.example.ui.theme.EmeraldVital
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -76,6 +80,29 @@ class MainViewModel(
 
     private val _statusToast = MutableStateFlow<String?>(null)
     val statusToast: StateFlow<String?> = _statusToast.asStateFlow()
+
+    private val _celebrationEvent = MutableStateFlow<CelebrationFxEvent?>(null)
+    val celebrationEvent: StateFlow<CelebrationFxEvent?> = _celebrationEvent.asStateFlow()
+    private var celebrationSeq = 1L
+
+    private fun emitCelebration(
+        kind: CelebrationKind,
+        title: String,
+        subtitle: String,
+        accentColor: androidx.compose.ui.graphics.Color
+    ) {
+        _celebrationEvent.value = CelebrationFxEvent(
+            id = System.nanoTime() + (celebrationSeq++),
+            kind = kind,
+            title = title,
+            subtitle = subtitle,
+            accentColor = accentColor
+        )
+    }
+
+    fun clearCelebrationEvent() {
+        _celebrationEvent.value = null
+    }
 
     private val _activeRoomId = MutableStateFlow<String?>(null)
     private val _activeRoom = MutableStateFlow<CoopRoom?>(null)
@@ -266,6 +293,12 @@ class MainViewModel(
                     updateEquipmentStorage { cur ->
                         cur.copy(stash = cur.stash.map { if (it.uid == uid) upgraded else it })
                     }
+                    emitCelebration(
+                        kind = CelebrationKind.UPGRADE,
+                        title = "✦ 装备强化 +${upgraded.enhanceLevel}！",
+                        subtitle = "${upgraded.name} · ${upgraded.primaryDisplayText()}",
+                        accentColor = upgraded.rarity.color
+                    )
                     _statusToast.value = "强化成功！「${upgraded.displayName}」主属性提升"
                 }
                 .onFailure { _statusToast.value = "强化失败：${it.localizedMessage}" }
@@ -299,6 +332,12 @@ class MainViewModel(
                     updateEquipmentStorage { cur ->
                         cur.copy(stash = cur.stash.map { if (it.uid == uid) rerolled else it })
                     }
+                    emitCelebration(
+                        kind = if (hasGodRoll) CelebrationKind.REROLL_GODROLL else CelebrationKind.REROLL,
+                        title = if (hasGodRoll) "★ 极品 T4 词条降临！" else "✦ 词条洗炼完成",
+                        subtitle = rerolled.affixes.joinToString(" · ") { it.displayText() },
+                        accentColor = if (hasGodRoll) AmberGold else CyberCyan
+                    )
                     _statusToast.value = if (hasGodRoll) {
                         "★ 词条洗炼完成！出现金色 T4 极品词条！"
                     } else {
@@ -349,6 +388,12 @@ class MainViewModel(
                         st.copy(stash = listOf(rolled) + st.stash)
                     }
                     onObtained?.invoke(rolled)
+                    emitCelebration(
+                        kind = if (rolled.rarity == EquipRarity.MYTHIC) CelebrationKind.FORGE_MYTHIC else CelebrationKind.UNLOCK_OR_BUY,
+                        title = "★ 开启深渊秘匣 · ${rolled.rarity.label}！",
+                        subtitle = "${rolled.name} · ${rolled.primaryDisplayText()}",
+                        accentColor = rolled.rarity.color
+                    )
                     _statusToast.value = "★ 开启深渊秘匣获得 [${rolled.rarity.label}] ${rolled.name}！"
                 }
                 .onFailure { _statusToast.value = "购买失败：${it.localizedMessage}" }
@@ -377,6 +422,12 @@ class MainViewModel(
                         )
                     }
                     onObtained?.invoke(offer.item)
+                    emitCelebration(
+                        kind = if (offer.item.rarity == EquipRarity.MYTHIC) CelebrationKind.FORGE_MYTHIC else CelebrationKind.UNLOCK_OR_BUY,
+                        title = "★ 购入${offer.item.rarity.label}装备！",
+                        subtitle = "${offer.item.name} · ${offer.item.primaryDisplayText()}",
+                        accentColor = offer.item.rarity.color
+                    )
                     _statusToast.value = "已购入 [${offer.item.rarity.label}] ${offer.item.name}！"
                 }
                 .onFailure { _statusToast.value = "购买失败：${it.localizedMessage}" }
@@ -453,7 +504,7 @@ class MainViewModel(
         }
     }
 
-    fun backpackUpgradeCost(bagLevel: Int): Long = 90L + bagLevel * 75L
+    fun backpackUpgradeCost(bagLevel: Int): Long = 320L + bagLevel * 280L
 
     fun upgradeBackpack() {
         val current = controlSettings.value
@@ -475,6 +526,12 @@ class MainViewModel(
                 mapOf("soulShards" to (profile.soulShards - cost))
             ).onSuccess {
                 updateControlSettings { it.copy(bagLevel = nextLevel) }
+                emitCelebration(
+                    kind = CelebrationKind.UPGRADE,
+                    title = "✦ 次元行囊扩充！",
+                    subtitle = "局内武器容量提升至 $nextSlots 格",
+                    accentColor = EmeraldVital
+                )
                 _statusToast.value = "次元行囊扩充成功！当前上限 $nextSlots 格"
             }.onFailure {
                 _statusToast.value = "背包扩充失败：${it.localizedMessage}"
@@ -482,7 +539,7 @@ class MainViewModel(
         }
     }
 
-    fun talentCost(currentLevel: Long): Long = 50L + currentLevel * 45L
+    fun talentCost(currentLevel: Long): Long = 160L + currentLevel * 120L + currentLevel * currentLevel * 25L
 
     fun upgradeTalent(kind: TalentKind) {
         val profile = currentProfileOrDefault()
@@ -525,6 +582,12 @@ class MainViewModel(
             }
             repository.updateProfileFields(currentUserId, updates)
                 .onSuccess {
+                    emitCelebration(
+                        kind = CelebrationKind.UPGRADE,
+                        title = "✦ 天赋进阶 Lv.$nextLevel！",
+                        subtitle = "${kind.title} · ${kind.desc}",
+                        accentColor = AmberGold
+                    )
                     _statusToast.value = "${kind.title} 升级至 Lv.$nextLevel" +
                         if (bonusShards > 0) "（达成成就 +$bonusShards 魂晶）" else ""
                 }
@@ -568,6 +631,12 @@ class MainViewModel(
                     "selectedSkinId" to defaultSkin.id
                 )
             ).onSuccess {
+                emitCelebration(
+                    kind = CelebrationKind.UNLOCK_OR_BUY,
+                    title = "★ 新角色加入小队！",
+                    subtitle = "${hero.name} · ${hero.title}",
+                    accentColor = hero.accentColor
+                )
                 _statusToast.value = "「${hero.name}」加入小队！"
             }.onFailure {
                 _statusToast.value = "解锁失败：${it.localizedMessage}"
@@ -609,6 +678,12 @@ class MainViewModel(
                     "unlockedAchievementIds" to achIds
                 )
             ).onSuccess {
+                emitCelebration(
+                    kind = CelebrationKind.UNLOCK_OR_BUY,
+                    title = "★ 新装扮解锁！",
+                    subtitle = "${skin.name} · ${skin.subtitle}",
+                    accentColor = skin.accentColor
+                )
                 _statusToast.value = "已换上「${skin.name}」"
             }
         }
@@ -636,6 +711,12 @@ class MainViewModel(
                     "selectedPetId" to petId
                 )
             ).onSuccess {
+                emitCelebration(
+                    kind = CelebrationKind.UNLOCK_OR_BUY,
+                    title = "★ 伙伴契约缔结！",
+                    subtitle = "${pet.name} · ${pet.passiveBonus}",
+                    accentColor = pet.accentColor
+                )
                 _statusToast.value = "已契约伙伴：${pet.name}！"
             }
         }

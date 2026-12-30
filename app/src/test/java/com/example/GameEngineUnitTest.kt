@@ -374,6 +374,126 @@ class GameEngineUnitTest {
             engine.obstacles.any { it.isCrystalWall }
         )
     }
+
+    @Test
+    fun `boss phase transitions and necromancer summons never throw ConcurrentModificationException`() {
+        val baseEngine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 909L
+        )
+        // Restore directly to Floor 2 Boss wave
+        val bossSave = baseEngine.exportSaveState().copy(floor = 2, wave = 2, totalWaves = 2, floorCleared = false)
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 909L,
+            savedState = bossSave
+        )
+        val boss = engine.enemies.first { it.isBoss }
+        // Add an ABYSS_NECROMANCER with specialTimer = 0f so its summon triggers mid-updateEnemies!
+        engine.enemies.add(
+            com.example.game.engine.EnemyEntity(
+                id = 99999,
+                kind = com.example.game.render.EnemyKind.ABYSS_NECROMANCER,
+                x = engine.worldWidth * 0.65f,
+                y = engine.worldHeight * 0.25f,
+                radius = 24f,
+                hp = 400,
+                maxHp = 400,
+                speed = 110f,
+                contactDamage = 15,
+                scoreValue = 200,
+                shieldHp = 100,
+                maxShieldHp = 100,
+                specialTimer = 0f
+            )
+        )
+        // Shield every other enemy so necromancer takes the summon branch!
+        engine.enemies.forEach { if (!it.isBoss) it.shieldHp = 50 }
+
+        val initialCount = engine.enemies.size
+        // Trigger Boss Phase 2 (< 65% HP) AND Necromancer summon on the very same updateEnemies tick!
+        boss.hp = (boss.maxHp * 0.55f).toInt()
+        engine.step(0.016f)
+        assertEquals("Boss must transition cleanly to Phase 2", 2, boss.bossPhase)
+        assertTrue("Boss + Necromancer summons must be appended cleanly after loop", engine.enemies.size > initialCount)
+
+        // Trigger Boss Phase 3 (< 30% HP) and run 120 ticks with zero crashes
+        boss.hp = (boss.maxHp * 0.22f).toInt()
+        engine.hp = 99999
+        repeat(120) { engine.step(0.016f) }
+        assertEquals("Boss must transition cleanly to Phase 3", 3, boss.bossPhase)
+    }
+
+    @Test
+    fun `heroes have lower distinct speeds with melee faster than ranged and smooth acceleration ramp`() {
+        val iceya = HeroCatalog.heroById("iceya")
+        val lilith = HeroCatalog.heroById("lilith")
+        val lumina = HeroCatalog.heroById("lumina")
+        val nova = HeroCatalog.heroById("nova")
+
+        val speeds = listOf(iceya.moveSpeed, lilith.moveSpeed, lumina.moveSpeed, nova.moveSpeed)
+        assertEquals("All 4 heroes must have distinct movement speeds", 4, speeds.distinct().size)
+        assertTrue("All hero speeds should be lowered (<= 265f)", speeds.all { it <= 265f })
+        assertTrue(
+            "Melee heroes (${iceya.moveSpeed}, ${lilith.moveSpeed}) must be strictly faster than ranged (${lumina.moveSpeed}, ${nova.moveSpeed})",
+            minOf(iceya.moveSpeed, lilith.moveSpeed) > maxOf(lumina.moveSpeed, nova.moveSpeed)
+        )
+
+        val engine = RoguelikeEngine(
+            hero = iceya,
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.CAMPAIGN,
+            meta = MetaBonuses(),
+            seed = 77L
+        )
+        engine.obstacles.clear()
+        engine.playerX = engine.worldWidth * 0.25f
+        engine.playerY = engine.worldHeight * 0.5f
+
+        // Drag move stick right: initial speed should launch immediately (> 0) at initial tier, then smoothly ramp up to top speed
+        engine.moveInputX = 1f
+        engine.moveInputY = 0f
+        engine.step(0.016f)
+        val initialVx = engine.playerVelX
+        assertTrue("Initial speed should start promptly (> 50f) but well below top speed (${iceya.moveSpeed})", initialVx in 50f..(iceya.moveSpeed * 0.55f))
+
+        repeat(15) { engine.step(0.016f) }
+        val midVx = engine.playerVelX
+        assertTrue("Mid-acceleration speed ($midVx) must be strictly greater than initial launch ($initialVx)", midVx > initialVx + 35f)
+
+        repeat(35) { engine.step(0.016f) }
+        val topVx = engine.playerVelX
+        assertTrue("Top speed ($topVx) must smoothly reach hero max speed (~${iceya.moveSpeed})", topVx >= iceya.moveSpeed * 0.96f)
+    }
+
+    @Test
+    fun `currency economy has meaningful upgrade costs and disciplined shard payouts`() {
+        assertTrue("Mystery gear box should be meaningfully priced (>= 600)", com.example.game.catalog.EquipmentCatalog.MYSTERY_BOX_PRICE >= 600L)
+        assertTrue("Mythic shop gear should be expensive (>= 3500)", com.example.game.catalog.EquipRarity.MYTHIC.shopPrice >= 3500L)
+
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 101L
+        )
+        engine.kills = 12
+        engine.abortAndSummarize()
+        val summary = engine.runSummary
+        assertNotNull(summary)
+        assertTrue("Short floor-1 run shard payout (${summary!!.shardsEarned}) should stay modest (<= 30)", summary.shardsEarned <= 30L)
+    }
 }
 
 

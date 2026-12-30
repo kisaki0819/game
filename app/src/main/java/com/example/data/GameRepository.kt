@@ -84,7 +84,7 @@ class GameRepository(
             val payload = mapOf(
                 "userId" to uid,
                 "displayName" to safeName,
-                "soulShards" to 200L,
+                "soulShards" to 120L,
                 "selectedHeroId" to "iceya",
                 "selectedSkinId" to "iceya_default",
                 "selectedPetId" to "pet_wisp",
@@ -107,7 +107,7 @@ class GameRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             docRef.set(payload).await()
-            Result.success(UserProfile(id = uid, userId = uid, displayName = safeName, soulShards = 200L))
+            Result.success(UserProfile(id = uid, userId = uid, displayName = safeName, soulShards = 120L))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

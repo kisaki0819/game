@@ -163,7 +163,7 @@ object EventAndAchievementCatalog {
             tag = "奇遇",
             narrative = "「请沿着箭头走，别碰那台快炸了的终端。」\n耳机里传来极其嫌弃的催促声——但屏幕里好像卡着一堆极品代码。",
             options = listOf(
-                EventOption("[砸开终端]", "暴击 +7%、攻速 +8%、魂晶 +30", Color(0xFF00F0FF), EventOutcomeType.GLITCH_OVERCLOCK),
+                EventOption("[砸开终端]", "暴击 +7%、攻速 +8%、魂晶 +12", Color(0xFF00F0FF), EventOutcomeType.GLITCH_OVERCLOCK),
                 EventOption("[乖乖听话]", "生命、护盾、蓝量全回满", Color(0xFF2EE59D), EventOutcomeType.HEAL_FULL)
             )
         ),
@@ -174,7 +174,7 @@ object EventAndAchievementCatalog {
             narrative = "石台上刻着一行斑驳的小字：「想要好家伙？拿点血来换，别小气。」",
             options = listOf(
                 EventOption("[割破掌心] 失去 25% 生命", "随机掉落一把橙色传说武器", Color(0xFFFF2E63), EventOutcomeType.SACRIFICE_FOR_LEGENDARY),
-                EventOption("[拜一拜就走]", "回血 +25、金币 +80、魂晶 +25", Color(0xFFFFB830), EventOutcomeType.GAIN_GOLD_AND_SHARDS)
+                EventOption("[拜一拜就走]", "回血 +25、金币 +80、魂晶 +10", Color(0xFFFFB830), EventOutcomeType.GAIN_GOLD_AND_SHARDS)
             )
         ),
         SpireRandomEvent(
@@ -184,7 +184,7 @@ object EventAndAchievementCatalog {
             narrative = "一个戴着歪铁桶头盔的怪人正对着火星发呆：「把手里的家伙递过来，我给你敲两锤。」",
             options = listOf(
                 EventOption("[给他敲两锤]", "主武器强化 +1，额外觉醒一条词缀", Color(0xFFB366FF), EventOutcomeType.REFORGE_WEAPON),
-                EventOption("[只要补给]", "金币 +80、魂晶 +25", Color(0xFFFFB830), EventOutcomeType.GAIN_GOLD_AND_SHARDS)
+                EventOption("[只要补给]", "金币 +80、魂晶 +10", Color(0xFFFFB830), EventOutcomeType.GAIN_GOLD_AND_SHARDS)
             )
         ),
         SpireRandomEvent(
@@ -193,7 +193,7 @@ object EventAndAchievementCatalog {
             tag = "高危",
             narrative = "缝隙里透出刺眼的橙光，但里面明显有东西在挠棺材板。",
             options = listOf(
-                EventOption("[一脚踹开]", "掉落传说武器 + 45 魂晶，惊动 2 名精英怪", Color(0xFFFF2E63), EventOutcomeType.CURSED_TREASURE),
+                EventOption("[一脚踹开]", "掉落传说武器 + 18 魂晶，惊动 2 名精英怪", Color(0xFFFF2E63), EventOutcomeType.CURSED_TREASURE),
                 EventOption("[接下悬赏]", "召唤悬赏精英，击败赚双倍积分与武器", Color(0xFF00F0FF), EventOutcomeType.SPAWN_ELITE_BOUNTY),
                 EventOption("[稳妥离开]", "攻击 +8%、生命上限 +12", Color(0xFF2EE59D), EventOutcomeType.BUY_RELIC_BOOST)
             )
@@ -238,17 +238,17 @@ object EventAndAchievementCatalog {
     fun relicById(id: String): RoguelikeRelic? = relics.firstOrNull { it.id == id }
 
     val achievements: List<AchievementSpec> = listOf(
-        AchievementSpec("ach_first_run", "初入地牢", "完成首场尖塔冒险", 80L) { _, _, _, runs, _, _, _, _ -> runs >= 1 },
-        AchievementSpec("ach_floor_3", "血月破门", "杀入第 3 层", 120L) { floor, _, _, _, _, _, _, _ -> floor >= 3 },
-        AchievementSpec("ach_floor_8", "尖塔登顶", "通关第 8 层星界王座", 250L) { floor, _, _, _, _, _, _, _ -> floor >= 8 },
-        AchievementSpec("ach_endless_15", "深渊常客", "无尽模式抵达第 15 层", 400L) { floor, _, _, _, _, _, _, _ -> floor >= 15 },
-        AchievementSpec("ach_kills_50", "热身完毕", "累计击败 50 只怪物", 100L) { _, _, kills, _, _, _, _, _ -> kills >= 50 },
-        AchievementSpec("ach_kills_300", "无双割草", "累计击败 300 只怪物", 260L) { _, _, kills, _, _, _, _, _ -> kills >= 300 },
-        AchievementSpec("ach_synth_1", "首次熔铸", "合成 1 把高阶武器", 120L) { _, _, _, _, synth, _, _, _ -> synth >= 1 },
-        AchievementSpec("ach_synth_5", "神兵大师", "累计合成 5 把武器", 280L) { _, _, _, _, synth, _, _, _ -> synth >= 5 },
-        AchievementSpec("ach_score_20k", "积分狂人", "单局得分突破 20,000", 180L) { _, score, _, _, _, _, _, _ -> score >= 20000 },
-        AchievementSpec("ach_skins_3", "换装达人", "收藏 3 套角色时装", 200L) { _, _, _, _, _, skins, _, _ -> skins >= 3 },
-        AchievementSpec("ach_talent_5", "天赋觉醒", "任意天赋升至 Lv.5", 180L) { _, _, _, _, _, _, _, maxT -> maxT >= 5 },
-        AchievementSpec("ach_coop_ally", "并肩刷图", "体验一次联机合作", 160L) { _, _, _, _, _, _, coop, _ -> coop }
+        AchievementSpec("ach_first_run", "初入地牢", "完成首场尖塔冒险", 40L) { _, _, _, runs, _, _, _, _ -> runs >= 1 },
+        AchievementSpec("ach_floor_3", "血月破门", "杀入第 3 层", 70L) { floor, _, _, _, _, _, _, _ -> floor >= 3 },
+        AchievementSpec("ach_floor_8", "尖塔登顶", "通关第 8 层星界王座", 140L) { floor, _, _, _, _, _, _, _ -> floor >= 8 },
+        AchievementSpec("ach_endless_15", "深渊常客", "无尽模式抵达第 15 层", 220L) { floor, _, _, _, _, _, _, _ -> floor >= 15 },
+        AchievementSpec("ach_kills_50", "热身完毕", "累计击败 50 只怪物", 50L) { _, _, kills, _, _, _, _, _ -> kills >= 50 },
+        AchievementSpec("ach_kills_300", "无双割草", "累计击败 300 只怪物", 140L) { _, _, kills, _, _, _, _, _ -> kills >= 300 },
+        AchievementSpec("ach_synth_1", "首次熔铸", "合成 1 把高阶武器", 60L) { _, _, _, _, synth, _, _, _ -> synth >= 1 },
+        AchievementSpec("ach_synth_5", "神兵大师", "累计合成 5 把武器", 150L) { _, _, _, _, synth, _, _, _ -> synth >= 5 },
+        AchievementSpec("ach_score_20k", "积分狂人", "单局得分突破 20,000", 100L) { _, score, _, _, _, _, _, _ -> score >= 20000 },
+        AchievementSpec("ach_skins_3", "换装达人", "收藏 3 套角色时装", 120L) { _, _, _, _, _, skins, _, _ -> skins >= 3 },
+        AchievementSpec("ach_talent_5", "天赋觉醒", "任意天赋升至 Lv.5", 100L) { _, _, _, _, _, _, _, maxT -> maxT >= 5 },
+        AchievementSpec("ach_coop_ally", "并肩刷图", "体验一次联机合作", 90L) { _, _, _, _, _, _, coop, _ -> coop }
     )
 }

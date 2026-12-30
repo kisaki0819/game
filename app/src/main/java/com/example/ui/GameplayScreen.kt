@@ -905,6 +905,7 @@ private fun WeaponSynthesisModal(
     var primaryIdx by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.isNotEmpty()) 0 else null) }
     var catalystIdx by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.size >= 2) 1 else null) }
     var lastOutcome by remember { mutableStateOf<ForgeOutcome?>(null) }
+    var forgeFxEvent by remember { mutableStateOf<CelebrationFxEvent?>(null) }
 
     Box(
         modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
@@ -1155,7 +1156,27 @@ private fun WeaponSynthesisModal(
                                     val a = primaryIdx
                                     val b = catalystIdx
                                     if (a != null && b != null && a != b) {
-                                        lastOutcome = onForge(a, b)
+                                        val res = onForge(a, b)
+                                        lastOutcome = res
+                                        forgeFxEvent = if (res.success && res.forgedWeapon != null) {
+                                            val fw = res.forgedWeapon
+                                            val isMythic = fw.rarity == com.example.game.catalog.WeaponRarity.MYTHIC
+                                            CelebrationFxEvent(
+                                                id = System.nanoTime(),
+                                                kind = if (isMythic) CelebrationKind.FORGE_MYTHIC else CelebrationKind.FORGE_SUCCESS,
+                                                title = if (isMythic) "✦ 神话神兵诞世！" else "★ 锻造升阶成功！",
+                                                subtitle = "[${fw.rarity.label}] ${fw.displayName}",
+                                                accentColor = fw.rarity.color
+                                            )
+                                        } else {
+                                            CelebrationFxEvent(
+                                                id = System.nanoTime(),
+                                                kind = CelebrationKind.FORGE_FAIL,
+                                                title = "✖ 星炉熔铸碎裂",
+                                                subtitle = "祭品化作 +${res.refundGold}金 +${res.refundShards}魂晶（主武保留）",
+                                                accentColor = CrimsonMoon
+                                            )
+                                        }
                                         primaryIdx = 0
                                         catalystIdx = null
                                     }
@@ -1213,6 +1234,11 @@ private fun WeaponSynthesisModal(
                 }
             }
         }
+
+        UiCelebrationOverlay(
+            event = forgeFxEvent,
+            onFinished = { forgeFxEvent = null }
+        )
     }
 }
 
