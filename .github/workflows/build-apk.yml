@@ -78,6 +78,14 @@ jobs:
           echo "APP_RELEASE_TAG=${RELEASE_TAG}" >> "$GITHUB_ENV"
           echo "Building version ${VERSION_NAME} (versionCode=${VERSION_CODE}, tag=${RELEASE_TAG})"
 
+      - name: Ensure build config prerequisites exist
+        run: |
+          if [ ! -f .env.example ]; then
+            touch .env.example
+            echo "Created fallback .env.example"
+          fi
+          ls -la debug.keystore .env.example app/google-services.json 2>&1 || true
+
       - name: Build Debug APK (consistent signature for direct overwrite update)
         run: gradle :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
 
