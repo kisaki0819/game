@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.BuildConfig
 import com.example.data.CoopRoom
 import com.example.data.LanRoomBeacon
 import com.example.data.LeaderboardEntry
@@ -748,6 +749,11 @@ fun SettingsPanel(
                         text = "累计出征 ${profile.totalRuns} 局 · 累计击杀 ${profile.totalKills} · 武器合成 ${profile.totalSyntheses} 次",
                         style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary
+                    )
+                    Text(
+                        text = "当前版本：v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) · 支持保留数据覆盖更新",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyberCyan
                     )
                     OutlinedButton(
                         onClick = onSignOut,

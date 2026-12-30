@@ -16,8 +16,12 @@ android {
     applicationId = "com.aistudio.spireblade.vkrmqx"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    val ciRunNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 0
+    val resolvedVersionCode =
+      providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: (1 + ciRunNumber)
+    versionCode = resolvedVersionCode.coerceAtLeast(1)
+    versionName =
+      providers.environmentVariable("APP_VERSION_NAME").orNull ?: "1.0.$resolvedVersionCode"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
