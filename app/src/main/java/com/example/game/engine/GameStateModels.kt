@@ -1,0 +1,225 @@
+package com.example.game.engine
+
+import com.example.game.catalog.BiomeTheme
+import com.example.game.catalog.HeroCatalog
+import com.example.game.catalog.HeroSpec
+import com.example.game.catalog.PetSpec
+import com.example.game.catalog.RoguelikeRelic
+import com.example.game.catalog.SpireRandomEvent
+import com.example.game.catalog.WeaponAffix
+import com.example.game.catalog.WeaponInstance
+import com.example.game.render.EnemyKind
+
+enum class GameMode(val label: String, val cloudValue: String) {
+    CAMPAIGN("尖塔闯关", "CAMPAIGN"),
+    ENDLESS("无尽深渊", "ENDLESS"),
+    COOP("联机合作", "COOP")
+}
+
+data class MetaBonuses(
+    val atkMultiplier: Float = 1f,
+    val bonusMaxHp: Int = 0,
+    val bonusMaxShield: Int = 0,
+    val bonusCritRate: Float = 0f,
+    val moveSpeedMult: Float = 1f,
+    val energyRegenMult: Float = 1f,
+    val skillCdrMult: Float = 1f,
+    val shardBonusMult: Float = 1f,
+    val luckBonus: Float = 0f
+)
+
+data class ObstacleRect(
+    val x: Float,
+    val y: Float,
+    val w: Float,
+    val h: Float
+)
+
+data class Projectile(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    val radius: Float,
+    val damage: Int,
+    val fromPlayer: Boolean,
+    val colorHex: Int,
+    var life: Float,
+    val piercing: Boolean = false,
+    val homing: Boolean = false,
+    val frost: Boolean = false,
+    val ignite: Boolean = false,
+    val chainLightning: Boolean = false,
+    val crit: Boolean = false,
+    val vampiric: Boolean = false,
+    val executioner: Boolean = false,
+    val isLaser: Boolean = false,
+    val hitIds: MutableSet<Int> = HashSet()
+)
+
+data class SlashArc(
+    val x: Float,
+    val y: Float,
+    val angle: Float,
+    val radius: Float,
+    val colorHex: Int,
+    var life: Float,
+    val maxLife: Float
+)
+
+data class LightningBoltFx(
+    val x1: Float,
+    val y1: Float,
+    val x2: Float,
+    val y2: Float,
+    val colorHex: Int,
+    var life: Float
+)
+
+data class ParticleFx(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    val size: Float,
+    val colorHex: Int,
+    var life: Float,
+    val maxLife: Float
+)
+
+data class FloatingText(
+    var x: Float,
+    var y: Float,
+    val text: String,
+    val colorHex: Int,
+    val isCrit: Boolean,
+    var life: Float
+)
+
+enum class PickupKind { GOLD, ENERGY, HEAL, SHARD }
+
+data class PickupItem(
+    val id: Int,
+    var x: Float,
+    var y: Float,
+    val kind: PickupKind,
+    val amount: Int
+)
+
+data class GroundWeaponDrop(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val weapon: WeaponInstance
+)
+
+data class EnemyEntity(
+    val id: Int,
+    val kind: EnemyKind,
+    var x: Float,
+    var y: Float,
+    var vx: Float = 0f,
+    var vy: Float = 0f,
+    val radius: Float,
+    var hp: Int,
+    val maxHp: Int,
+    val speed: Float,
+    val contactDamage: Int,
+    val scoreValue: Int,
+    val isBoss: Boolean = false,
+    val isElite: Boolean = false,
+    var attackTimer: Float = 1.2f,
+    var patternPhase: Int = 0,
+    var slowTimer: Float = 0f,
+    var burnTimer: Float = 0f,
+    var burnTickTimer: Float = 0f,
+    var hitFlashTimer: Float = 0f
+)
+
+data class PetRuntime(
+    val spec: PetSpec,
+    var x: Float,
+    var y: Float,
+    var attackTimer: Float = 0.5f,
+    var interceptShieldTimer: Float = 0f
+)
+
+data class RemoteTeammateRender(
+    val uid: String,
+    val name: String,
+    val heroId: String,
+    val skinId: String,
+    val x: Float,
+    val y: Float,
+    val aimAngle: Float,
+    val hp: Int,
+    val maxHp: Int,
+    val weaponName: String,
+    val firing: Boolean,
+    val skillActive: Boolean,
+    val kills: Int,
+    val alive: Boolean
+)
+
+data class InteractiveProp(
+    val id: String,
+    val kind: String, // "chest", "shrine", "anvil", "portal"
+    val label: String,
+    val x: Float,
+    val y: Float,
+    var used: Boolean = false
+)
+
+data class RunSummary(
+    val mode: GameMode,
+    val victory: Boolean,
+    val floorReached: Int,
+    val score: Long,
+    val kills: Long,
+    val goldCollected: Int,
+    val shardsEarned: Long,
+    val synthesesPerformed: Int,
+    val heroId: String,
+    val skinId: String
+)
+
+data class HudSnapshot(
+    val hp: Int = 100,
+    val maxHp: Int = 100,
+    val shield: Int = 60,
+    val maxShield: Int = 60,
+    val energy: Int = 180,
+    val maxEnergy: Int = 180,
+    val floor: Int = 1,
+    val wave: Int = 1,
+    val totalWaves: Int = 2,
+    val biomeName: String = "霓虹数据废墟",
+    val mode: GameMode = GameMode.ENDLESS,
+    val score: Long = 0L,
+    val kills: Int = 0,
+    val gold: Int = 0,
+    val runShards: Int = 0,
+    val weapons: List<WeaponInstance> = emptyList(),
+    val activeWeaponIndex: Int = 0,
+    val skillCooldownRemaining: Float = 0f,
+    val skillCooldownTotal: Float = 4.5f,
+    val skillActiveTimer: Float = 0f,
+    val dashCooldownRemaining: Float = 0f,
+    val bossName: String? = null,
+    val bossHp: Int = 0,
+    val bossMaxHp: Int = 1,
+    val nearbyPrompt: String? = null,
+    val nearbyWeaponDrop: GroundWeaponDrop? = null,
+    val activeEvent: SpireRandomEvent? = null,
+    val relicChoices: List<RoguelikeRelic> = emptyList(),
+    val relicsOwned: List<RoguelikeRelic> = emptyList(),
+    val bannerMessage: String? = null,
+    val isPaused: Boolean = false,
+    val runSummary: RunSummary? = null,
+    val fps: Int = 120,
+    val hero: HeroSpec = HeroCatalog.heroes.first(),
+    val skinId: String = "iceya_default",
+    val petName: String = "星灵小幽",
+    val teammateCount: Int = 0,
+    val synthesesCount: Int = 0
+)

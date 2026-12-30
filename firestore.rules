@@ -1,0 +1,290 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidHeroId(heroId) {
+      return heroId is string && heroId in ['iceya', 'lumina', 'nova', 'lilith'];
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 30 &&
+             data.soulShards is int && data.soulShards >= 0 && data.soulShards <= 1000000000 &&
+             isValidHeroId(data.selectedHeroId) &&
+             data.selectedSkinId is string && data.selectedSkinId.size() >= 1 && data.selectedSkinId.size() <= 40 &&
+             data.selectedPetId is string && data.selectedPetId.size() >= 1 && data.selectedPetId.size() <= 40 &&
+             data.atkLevel is int && data.atkLevel >= 0 && data.atkLevel <= 50 &&
+             data.hpLevel is int && data.hpLevel >= 0 && data.hpLevel <= 50 &&
+             data.critLevel is int && data.critLevel >= 0 && data.critLevel <= 50 &&
+             data.energyLevel is int && data.energyLevel >= 0 && data.energyLevel <= 50 &&
+             data.greedLevel is int && data.greedLevel >= 0 && data.greedLevel <= 50 &&
+             isValidStringList(data.unlockedHeroIds, 10) &&
+             isValidStringList(data.unlockedSkinIds, 30) &&
+             isValidStringList(data.unlockedPetIds, 15) &&
+             isValidStringList(data.unlockedAchievementIds, 40) &&
+             data.bestEndlessFloor is int && data.bestEndlessFloor >= 0 && data.bestEndlessFloor <= 9999 &&
+             data.bestScore is int && data.bestScore >= 0 && data.bestScore <= 1000000000 &&
+             data.totalKills is int && data.totalKills >= 0 && data.totalKills <= 1000000000 &&
+             data.totalRuns is int && data.totalRuns >= 0 && data.totalRuns <= 1000000 &&
+             data.totalSyntheses is int && data.totalSyntheses >= 0 && data.totalSyntheses <= 1000000 &&
+             data.targetFps is int && data.targetFps >= 60 && data.targetFps <= 240 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 30 &&
+             isValidHeroId(data.heroId) &&
+             data.skinId is string && data.skinId.size() >= 1 && data.skinId.size() <= 40 &&
+             data.mode is string && data.mode in ['CAMPAIGN', 'ENDLESS', 'COOP'] &&
+             data.endlessFloor is int && data.endlessFloor >= 1 && data.endlessFloor <= 9999 &&
+             data.score is int && data.score >= 0 && data.score <= 1000000000 &&
+             data.kills is int && data.kills >= 0 && data.kills <= 10000000 &&
+             data.visibility is string && data.visibility == 'public' &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCoopRoom(data) {
+      return data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 30 &&
+             data.roomCode is string && data.roomCode.size() >= 4 && data.roomCode.size() <= 12 &&
+             data.status is string && data.status in ['WAITING', 'PLAYING', 'FINISHED'] &&
+             data.mode is string && data.mode in ['CAMPAIGN', 'ENDLESS'] &&
+             data.floor is int && data.floor >= 1 && data.floor <= 9999 &&
+             data.seed is int && data.seed >= 0 && data.seed <= 2147483647 &&
+             isValidStringList(data.memberUids, 4) && data.memberUids.size() >= 1 &&
+             data.maxPlayers is int && data.maxPlayers >= 2 && data.maxPlayers <= 4 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCoopPlayerState(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 30 &&
+             isValidHeroId(data.heroId) &&
+             data.skinId is string && data.skinId.size() >= 1 && data.skinId.size() <= 40 &&
+             data.x is number && data.x >= -10000 && data.x <= 10000 &&
+             data.y is number && data.y >= -10000 && data.y <= 10000 &&
+             data.aimAngle is number && data.aimAngle >= -10 && data.aimAngle <= 10 &&
+             data.hp is int && data.hp >= 0 && data.hp <= 100000 &&
+             data.maxHp is int && data.maxHp >= 1 && data.maxHp <= 100000 &&
+             data.weaponName is string && data.weaponName.size() >= 1 && data.weaponName.size() <= 50 &&
+             data.firing is bool &&
+             data.skillActive is bool &&
+             data.kills is int && data.kills >= 0 && data.kills <= 1000000 &&
+             data.alive is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- COLLECTION: /users/{userId} ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'soulShards', 'selectedHeroId', 'selectedSkinId', 'selectedPetId',
+                         'atkLevel', 'hpLevel', 'critLevel', 'energyLevel', 'greedLevel',
+                         'unlockedHeroIds', 'unlockedSkinIds', 'unlockedPetIds', 'unlockedAchievementIds',
+                         'bestEndlessFloor', 'bestScore', 'totalKills', 'totalRuns', 'totalSyntheses', 'targetFps',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'soulShards', 'selectedHeroId', 'selectedSkinId', 'selectedPetId',
+                         'atkLevel', 'hpLevel', 'critLevel', 'energyLevel', 'greedLevel',
+                         'unlockedHeroIds', 'unlockedSkinIds', 'unlockedPetIds', 'unlockedAchievementIds',
+                         'bestEndlessFloor', 'bestScore', 'totalKills', 'totalRuns', 'totalSyntheses', 'targetFps',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'soulShards', 'selectedHeroId', 'selectedSkinId', 'selectedPetId',
+                         'atkLevel', 'hpLevel', 'critLevel', 'energyLevel', 'greedLevel',
+                         'unlockedHeroIds', 'unlockedSkinIds', 'unlockedPetIds', 'unlockedAchievementIds',
+                         'bestEndlessFloor', 'bestScore', 'totalKills', 'totalRuns', 'totalSyntheses', 'targetFps',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // --- COLLECTION: /leaderboard/{entryId} ---
+    match /leaderboard/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId) && existing().visibility == 'public';
+      allow list: if isSignedIn() && resource.data.visibility == 'public';
+
+      allow create: if isSignedIn() &&
+                       isValidId(entryId) &&
+                       request.auth.uid == entryId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'playerName', 'heroId', 'skinId', 'mode',
+                         'endlessFloor', 'score', 'kills', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'playerName', 'heroId', 'skinId', 'mode',
+                         'endlessFloor', 'score', 'kills', 'visibility', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidLeaderboardEntry(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(entryId) &&
+                       request.auth.uid == entryId &&
+                       isValidLeaderboardEntry(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'playerName', 'heroId', 'skinId', 'mode',
+                         'endlessFloor', 'score', 'kills', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(entryId) && request.auth.uid == entryId;
+    }
+
+    // --- COLLECTION: /coop_rooms/{roomId} ---
+    match /coop_rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId) &&
+                    (existing().status == 'WAITING' || request.auth.uid in existing().memberUids);
+      allow list: if isSignedIn() &&
+                     (resource.data.status == 'WAITING' || request.auth.uid in resource.data.memberUids);
+
+      allow create: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().status == 'WAITING' &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().memberUids[0] == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'hostUid', 'hostName', 'roomCode', 'status', 'mode',
+                         'floor', 'seed', 'memberUids', 'maxPlayers', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'hostUid', 'hostName', 'roomCode', 'status', 'mode',
+                         'floor', 'seed', 'memberUids', 'maxPlayers', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCoopRoom(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isValidCoopRoom(incoming()) &&
+                       existing().status != 'FINISHED' &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().hostName == existing().hostName &&
+                       incoming().roomCode == existing().roomCode &&
+                       incoming().mode == existing().mode &&
+                       incoming().maxPlayers == existing().maxPlayers &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Action 1: Join WAITING room
+                         (
+                           existing().status == 'WAITING' &&
+                           !(request.auth.uid in existing().memberUids) &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                           incoming().memberUids.size() <= existing().maxPlayers &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+                         ) ||
+                         // Action 2: Non-host member leaves room
+                         (
+                           request.auth.uid != existing().hostUid &&
+                           request.auth.uid in existing().memberUids &&
+                           !(request.auth.uid in incoming().memberUids) &&
+                           incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt'])
+                         ) ||
+                         // Action 3: Host controls room state (start, advance floor, finish)
+                         (
+                           request.auth.uid == existing().hostUid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'floor', 'seed', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(roomId) && request.auth.uid == existing().hostUid;
+
+      // --- SUBCOLLECTION: /coop_rooms/{roomId}/players/{playerUid} ---
+      match /players/{playerUid} {
+        allow get: if isSignedIn() &&
+                      isValidId(roomId) &&
+                      isValidId(playerUid) &&
+                      exists(/databases/$(database)/documents/coop_rooms/$(roomId)) &&
+                      request.auth.uid in get(/databases/$(database)/documents/coop_rooms/$(roomId)).data.memberUids;
+        allow list: if false;
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(playerUid) &&
+                         request.auth.uid == playerUid &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'playerName', 'heroId', 'skinId', 'x', 'y', 'aimAngle',
+                           'hp', 'maxHp', 'weaponName', 'firing', 'skillActive', 'kills', 'alive',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'playerName', 'heroId', 'skinId', 'x', 'y', 'aimAngle',
+                           'hp', 'maxHp', 'weaponName', 'firing', 'skillActive', 'kills', 'alive',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidCoopPlayerState(incoming()) &&
+                         exists(/databases/$(database)/documents/coop_rooms/$(roomId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/coop_rooms/$(roomId)).data.memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(playerUid) &&
+                         request.auth.uid == playerUid &&
+                         isValidCoopPlayerState(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'playerName', 'heroId', 'skinId', 'x', 'y', 'aimAngle',
+                           'hp', 'maxHp', 'weaponName', 'firing', 'skillActive', 'kills', 'alive',
+                           'updatedAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/coop_rooms/$(roomId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/coop_rooms/$(roomId)).data.memberUids;
+
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(playerUid) && request.auth.uid == playerUid;
+      }
+    }
+  }
+}

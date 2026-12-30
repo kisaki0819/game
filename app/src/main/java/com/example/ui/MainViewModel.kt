@@ -1,0 +1,644 @@
+package com.example.ui
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.CoopPlayerState
+import com.example.data.CoopRoom
+import com.example.data.GameRepository
+import com.example.data.LanCoopManager
+import com.example.data.LanRoomBeacon
+import com.example.data.LeaderboardEntry
+import com.example.data.RemotePeerPacket
+import com.example.data.UserProfile
+import com.example.game.catalog.EventAndAchievementCatalog
+import com.example.game.catalog.HeroCatalog
+import com.example.game.engine.GameMode
+import com.example.game.engine.MetaBonuses
+import com.example.game.engine.RemoteTeammateRender
+import com.example.game.engine.RunSummary
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}
+
+enum class TalentKind(val fieldKey: String, val title: String, val desc: String, val maxLevel: Int) {
+    ATK("atkLevel", "锐刃协议", "永久提升基础攻击力 +8%/级", 20),
+    HP("hpLevel", "铁壁生机", "永久提升生命 +15 与护盾 +8/级", 20),
+    CRIT("critLevel", "神经超频", "永久提升暴击 +2.5% 与移速 +2%/级", 20),
+    ENERGY("energyLevel", "星核回流", "永久提升能量回复 +12% 与技能冷却 -2.5%/级", 20),
+    GREED("greedLevel", "尖塔财宝", "永久提升魂晶收益 +15% 与极品掉率", 20)
+}
+
+class MainViewModel(
+    private val repository: GameRepository,
+    val currentUserId: String,
+    private val initialDisplayName: String
+) : ViewModel() {
+
+    val lanManager = LanCoopManager()
+
+    private val _statusToast = MutableStateFlow<String?>(null)
+    val statusToast: StateFlow<String?> = _statusToast.asStateFlow()
+
+    private val _activeRoomId = MutableStateFlow<String?>(null)
+    private val _activeRoom = MutableStateFlow<CoopRoom?>(null)
+    val activeRoom: StateFlow<CoopRoom?> = _activeRoom.asStateFlow()
+
+    private val _onlineTeammates = MutableStateFlow<Map<String, CoopPlayerState>>(emptyMap())
+    private var activeRoomJob: Job? = null
+    private val teammateJobs = HashMap<String, Job>()
+    private var wroteCoopPlayerDocOnce = false
+    private var playedCoopInSession = false
+
+    val profileState: StateFlow<UiState<UserProfile>> = repository.observeProfile(currentUserId)
+        .map<UserProfile?, UiState<UserProfile>> { profile ->
+            if (profile != null) UiState.Success(profile) else UiState.Loading
+        }
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            val rootError = firestoreError ?: error
+            Log.w(TAG, "Profile stream error", rootError)
+            emit(UiState.Error(rootError.message ?: "无法读取云端档案"))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val leaderboardState: StateFlow<UiState<List<LeaderboardEntry>>> = repository.observeLeaderboard()
+        .map<List<LeaderboardEntry>, UiState<List<LeaderboardEntry>>> { UiState.Success(it) }
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            val rootError = firestoreError ?: error
+            Log.w(TAG, "Leaderboard stream error", rootError)
+            emit(UiState.Error(rootError.message ?: "排行榜加载失败"))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val openRoomsState: StateFlow<UiState<List<CoopRoom>>> = repository.observeOpenRooms()
+        .map<List<CoopRoom>, UiState<List<CoopRoom>>> { UiState.Success(it) }
+        .catch { error ->
+            val firestoreError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (firestoreError == null && error is CancellationException) throw error
+            val rootError = firestoreError ?: error
+            Log.w(TAG, "Open rooms stream error", rootError)
+            emit(UiState.Error(rootError.message ?: "联机房间加载失败"))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+
+    val lanRooms: StateFlow<List<LanRoomBeacon>> = lanManager.discoveredRooms
+    val lanStatus: StateFlow<String> = lanManager.lanStatus
+    val isLanActive: StateFlow<Boolean> = lanManager.isLanActive
+    val localIp: StateFlow<String> = lanManager.localIp
+
+    val mergedTeammates: StateFlow<List<RemoteTeammateRender>> = combine(
+        _onlineTeammates,
+        lanManager.remotePeers
+    ) { online, lan ->
+        val out = ArrayList<RemoteTeammateRender>()
+        for ((uid, st) in online) {
+            if (uid == currentUserId) continue
+            out.add(
+                RemoteTeammateRender(
+                    uid = uid,
+                    name = st.playerName,
+                    heroId = st.heroId,
+                    skinId = st.skinId,
+                    x = st.x.toFloat(),
+                    y = st.y.toFloat(),
+                    aimAngle = st.aimAngle.toFloat(),
+                    hp = st.hp.toInt(),
+                    maxHp = st.maxHp.toInt(),
+                    weaponName = st.weaponName,
+                    firing = st.firing,
+                    skillActive = st.skillActive,
+                    kills = st.kills.toInt(),
+                    alive = st.alive
+                )
+            )
+        }
+        for ((peerId, p) in lan) {
+            if (peerId == currentUserId) continue
+            out.add(
+                RemoteTeammateRender(
+                    uid = peerId,
+                    name = p.playerName,
+                    heroId = p.heroId,
+                    skinId = p.skinId,
+                    x = p.x,
+                    y = p.y,
+                    aimAngle = p.aimAngle,
+                    hp = p.hp,
+                    maxHp = p.maxHp,
+                    weaponName = p.weaponName,
+                    firing = p.firing,
+                    skillActive = p.skillActive,
+                    kills = p.kills,
+                    alive = p.alive
+                )
+            )
+        }
+        out
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    init {
+        viewModelScope.launch {
+            val res = repository.ensureProfileExists(currentUserId, initialDisplayName)
+            res.onFailure { _statusToast.value = "初始化档案失败：${it.localizedMessage}" }
+        }
+        lanManager.startDiscovery()
+    }
+
+    fun currentProfileOrDefault(): UserProfile =
+        (profileState.value as? UiState.Success)?.data
+            ?: UserProfile(id = currentUserId, userId = currentUserId, displayName = initialDisplayName)
+
+    fun computeMetaBonuses(profile: UserProfile): MetaBonuses = MetaBonuses(
+        atkMultiplier = 1f + profile.atkLevel * 0.08f,
+        bonusMaxHp = (profile.hpLevel * 15).toInt(),
+        bonusMaxShield = (profile.hpLevel * 8).toInt(),
+        bonusCritRate = profile.critLevel * 0.025f,
+        moveSpeedMult = 1f + profile.critLevel * 0.02f,
+        energyRegenMult = 1f + profile.energyLevel * 0.12f,
+        skillCdrMult = (1f - profile.energyLevel * 0.025f).coerceAtLeast(0.5f),
+        shardBonusMult = 1f + profile.greedLevel * 0.15f,
+        luckBonus = profile.greedLevel * 0.04f
+    )
+
+    fun clearToast() {
+        _statusToast.value = null
+    }
+
+    fun talentCost(currentLevel: Long): Long = 50L + currentLevel * 45L
+
+    fun upgradeTalent(kind: TalentKind) {
+        val profile = currentProfileOrDefault()
+        val level = when (kind) {
+            TalentKind.ATK -> profile.atkLevel
+            TalentKind.HP -> profile.hpLevel
+            TalentKind.CRIT -> profile.critLevel
+            TalentKind.ENERGY -> profile.energyLevel
+            TalentKind.GREED -> profile.greedLevel
+        }
+        if (level >= kind.maxLevel) {
+            _statusToast.value = "${kind.title}已达最高等级"
+            return
+        }
+        val cost = talentCost(level)
+        if (profile.soulShards < cost) {
+            _statusToast.value = "魂晶不足（需要 $cost 魂晶）"
+            return
+        }
+        val nextLevel = level + 1
+        val remainingShards = profile.soulShards - cost
+        val maxTalent = maxOf(
+            if (kind == TalentKind.ATK) nextLevel else profile.atkLevel,
+            if (kind == TalentKind.HP) nextLevel else profile.hpLevel,
+            if (kind == TalentKind.CRIT) nextLevel else profile.critLevel,
+            if (kind == TalentKind.ENERGY) nextLevel else profile.energyLevel,
+            if (kind == TalentKind.GREED) nextLevel else profile.greedLevel
+        )
+        val (newAch, bonusShards) = evaluateAchievements(
+            profile = profile.copy(soulShards = remainingShards),
+            maxTalentOverride = maxTalent
+        )
+        viewModelScope.launch {
+            val updates = mutableMapOf<String, Any>(
+                kind.fieldKey to nextLevel,
+                "soulShards" to (remainingShards + bonusShards)
+            )
+            if (newAch != profile.unlockedAchievementIds) {
+                updates["unlockedAchievementIds"] = newAch
+            }
+            repository.updateProfileFields(currentUserId, updates)
+                .onSuccess {
+                    _statusToast.value = "${kind.title} 升级至 Lv.$nextLevel" +
+                        if (bonusShards > 0) "（达成成就 +$bonusShards 魂晶）" else ""
+                }
+                .onFailure { _statusToast.value = "升级失败：${it.localizedMessage}" }
+        }
+    }
+
+    fun selectOrUnlockHero(heroId: String) {
+        val profile = currentProfileOrDefault()
+        val hero = HeroCatalog.heroById(heroId)
+        val defaultSkin = HeroCatalog.defaultSkinForHero(heroId)
+
+        if (heroId in profile.unlockedHeroIds) {
+            val skinToUse = if (HeroCatalog.skinById(profile.selectedSkinId).heroId == heroId) {
+                profile.selectedSkinId
+            } else defaultSkin.id
+            viewModelScope.launch {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf("selectedHeroId" to heroId, "selectedSkinId" to skinToUse)
+                )
+            }
+            return
+        }
+
+        if (profile.soulShards < hero.unlockCostShards) {
+            _statusToast.value = "解锁 ${hero.name} 需要 ${hero.unlockCostShards} 魂晶"
+            return
+        }
+
+        val updatedHeroes = (profile.unlockedHeroIds + heroId).distinct()
+        val updatedSkins = (profile.unlockedSkinIds + defaultSkin.id).distinct()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "soulShards" to (profile.soulShards - hero.unlockCostShards),
+                    "unlockedHeroIds" to updatedHeroes,
+                    "unlockedSkinIds" to updatedSkins,
+                    "selectedHeroId" to heroId,
+                    "selectedSkinId" to defaultSkin.id
+                )
+            ).onSuccess {
+                _statusToast.value = "已招募新少女角色：${hero.name}！"
+            }.onFailure {
+                _statusToast.value = "解锁失败：${it.localizedMessage}"
+            }
+        }
+    }
+
+    fun selectOrUnlockSkin(skinId: String) {
+        val profile = currentProfileOrDefault()
+        val skin = HeroCatalog.skinById(skinId)
+        if (skin.heroId !in profile.unlockedHeroIds) {
+            _statusToast.value = "请先解锁角色 ${HeroCatalog.heroById(skin.heroId).name}"
+            return
+        }
+        if (skinId in profile.unlockedSkinIds) {
+            viewModelScope.launch {
+                repository.updateProfileFields(
+                    currentUserId,
+                    mapOf("selectedHeroId" to skin.heroId, "selectedSkinId" to skinId)
+                )
+            }
+            return
+        }
+        if (profile.soulShards < skin.costShards) {
+            _statusToast.value = "解锁皮肤需要 ${skin.costShards} 魂晶"
+            return
+        }
+        val updatedSkins = (profile.unlockedSkinIds + skinId).distinct()
+        val remShards = profile.soulShards - skin.costShards
+        val (achIds, bonus) = evaluateAchievements(profile.copy(unlockedSkinIds = updatedSkins))
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "soulShards" to (remShards + bonus),
+                    "unlockedSkinIds" to updatedSkins,
+                    "selectedHeroId" to skin.heroId,
+                    "selectedSkinId" to skinId,
+                    "unlockedAchievementIds" to achIds
+                )
+            ).onSuccess {
+                _statusToast.value = "已穿戴皮肤：${skin.name}"
+            }
+        }
+    }
+
+    fun selectOrUnlockPet(petId: String) {
+        val profile = currentProfileOrDefault()
+        val pet = HeroCatalog.petById(petId)
+        if (petId in profile.unlockedPetIds) {
+            viewModelScope.launch {
+                repository.updateProfileFields(currentUserId, mapOf("selectedPetId" to petId))
+            }
+            return
+        }
+        if (profile.soulShards < pet.unlockCostShards) {
+            _statusToast.value = "契约宠物需要 ${pet.unlockCostShards} 魂晶"
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "soulShards" to (profile.soulShards - pet.unlockCostShards),
+                    "unlockedPetIds" to (profile.unlockedPetIds + petId).distinct(),
+                    "selectedPetId" to petId
+                )
+            ).onSuccess {
+                _statusToast.value = "已契约伙伴：${pet.name}！"
+            }
+        }
+    }
+
+    fun updateTargetFps(fps: Int) {
+        val safeFps = fps.coerceIn(60, 240).toLong()
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("targetFps" to safeFps))
+                .onSuccess { _statusToast.value = "目标帧率已设为 ${safeFps}Hz" }
+        }
+    }
+
+    fun updateDisplayName(newName: String) {
+        val trimmed = newName.trim().take(30)
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("displayName" to trimmed))
+                .onSuccess { _statusToast.value = "指挥官昵称已更新" }
+        }
+    }
+
+    fun recordRunCompleted(summary: RunSummary) {
+        val profile = currentProfileOrDefault()
+        val newBestFloor = maxOf(profile.bestEndlessFloor, summary.floorReached.toLong())
+        val newBestScore = maxOf(profile.bestScore, summary.score)
+        val newTotalKills = profile.totalKills + summary.kills
+        val newTotalRuns = profile.totalRuns + 1L
+        val newTotalSynth = profile.totalSyntheses + summary.synthesesPerformed.toLong()
+        val updatedPreview = profile.copy(
+            bestEndlessFloor = newBestFloor,
+            bestScore = newBestScore,
+            totalKills = newTotalKills,
+            totalRuns = newTotalRuns,
+            totalSyntheses = newTotalSynth
+        )
+        val (newAch, achShards) = evaluateAchievements(updatedPreview)
+        val totalShards = profile.soulShards + summary.shardsEarned + achShards
+
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "soulShards" to totalShards,
+                    "bestEndlessFloor" to newBestFloor,
+                    "bestScore" to newBestScore,
+                    "totalKills" to newTotalKills,
+                    "totalRuns" to newTotalRuns,
+                    "totalSyntheses" to newTotalSynth,
+                    "unlockedAchievementIds" to newAch
+                )
+            )
+            repository.submitLeaderboardRecord(
+                playerName = profile.displayName,
+                heroId = summary.heroId,
+                skinId = summary.skinId,
+                mode = summary.mode.cloudValue,
+                endlessFloor = summary.floorReached.toLong(),
+                score = summary.score,
+                kills = summary.kills
+            )
+            if (achShards > 0L) {
+                _statusToast.value = "解锁新成就！额外奖励 +$achShards 魂晶"
+            }
+        }
+    }
+
+    private fun evaluateAchievements(
+        profile: UserProfile,
+        maxTalentOverride: Long? = null
+    ): Pair<List<String>, Long> {
+        val maxTalent = maxTalentOverride ?: maxOf(
+            profile.atkLevel, profile.hpLevel, profile.critLevel, profile.energyLevel, profile.greedLevel
+        )
+        val owned = profile.unlockedAchievementIds.toMutableList()
+        var bonusShards = 0L
+        for (ach in EventAndAchievementCatalog.achievements) {
+            if (ach.id in owned) continue
+            val unlocked = ach.checkUnlocked(
+                profile.bestEndlessFloor,
+                profile.bestScore,
+                profile.totalKills,
+                profile.totalRuns,
+                profile.totalSyntheses,
+                profile.unlockedSkinIds.size,
+                playedCoopInSession,
+                maxTalent
+            )
+            if (unlocked) {
+                owned.add(ach.id)
+                bonusShards += ach.rewardShards
+            }
+        }
+        return owned to bonusShards
+    }
+
+    // --- ONLINE CO-OP ---
+    fun createOnlineRoom(mode: GameMode) {
+        val profile = currentProfileOrDefault()
+        playedCoopInSession = true
+        viewModelScope.launch {
+            repository.createCoopRoom(profile.displayName, mode.cloudValue)
+                .onSuccess { room ->
+                    attachToOnlineRoom(room.id)
+                    _statusToast.value = "在线房间已创建 · 房间码 ${room.roomCode}"
+                }
+                .onFailure { _statusToast.value = "创建房间失败：${it.localizedMessage}" }
+        }
+    }
+
+    fun joinOnlineRoom(room: CoopRoom) {
+        playedCoopInSession = true
+        viewModelScope.launch {
+            repository.joinCoopRoom(room)
+                .onSuccess {
+                    attachToOnlineRoom(room.id)
+                    _statusToast.value = "已加入 ${room.hostName} 的房间"
+                }
+                .onFailure { _statusToast.value = "加入房间失败：${it.localizedMessage}" }
+        }
+    }
+
+    fun startOnlineRoomMatch() {
+        val room = _activeRoom.value ?: return
+        if (room.hostUid != currentUserId) return
+        viewModelScope.launch {
+            repository.updateRoomState(room.id, "PLAYING", room.floor, room.seed)
+                .onFailure { _statusToast.value = "启动联机失败：${it.localizedMessage}" }
+        }
+    }
+
+    fun leaveOnlineRoom() {
+        val room = _activeRoom.value
+        detachOnlineRoomListeners()
+        if (room != null) {
+            viewModelScope.launch {
+                repository.leaveCoopRoom(room)
+            }
+        }
+    }
+
+    private fun attachToOnlineRoom(roomId: String) {
+        detachOnlineRoomListeners()
+        _activeRoomId.value = roomId
+        wroteCoopPlayerDocOnce = false
+        activeRoomJob = viewModelScope.launch {
+            repository.observeRoom(roomId)
+                .catch { error ->
+                    val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fe == null && error is CancellationException) throw error
+                    Log.w(TAG, "Active room error", fe ?: error)
+                }
+                .collect { room ->
+                    _activeRoom.value = room
+                    if (room == null) {
+                        clearTeammateJobs()
+                    } else {
+                        syncTeammateListeners(room.id, room.memberUids)
+                    }
+                }
+        }
+    }
+
+    private fun syncTeammateListeners(roomId: String, members: List<String>) {
+        val others = members.filter { it != currentUserId }.toSet()
+        val toRemove = teammateJobs.keys - others
+        for (uid in toRemove) {
+            teammateJobs.remove(uid)?.cancel()
+            _onlineTeammates.value = _onlineTeammates.value - uid
+        }
+        for (uid in others) {
+            if (uid !in teammateJobs) {
+                teammateJobs[uid] = viewModelScope.launch {
+                    repository.observeTeammateState(roomId, uid)
+                        .catch { error ->
+                            val fe = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                            if (fe == null && error is CancellationException) throw error
+                        }
+                        .collect { st ->
+                            if (st != null) {
+                                _onlineTeammates.value = _onlineTeammates.value + (uid to st)
+                            }
+                        }
+                }
+            }
+        }
+    }
+
+    private fun detachOnlineRoomListeners() {
+        activeRoomJob?.cancel()
+        activeRoomJob = null
+        clearTeammateJobs()
+        _activeRoomId.value = null
+        _activeRoom.value = null
+        wroteCoopPlayerDocOnce = false
+    }
+
+    private fun clearTeammateJobs() {
+        teammateJobs.values.forEach { it.cancel() }
+        teammateJobs.clear()
+        _onlineTeammates.value = emptyMap()
+    }
+
+    fun syncLiveCombatTelemetry(
+        x: Float,
+        y: Float,
+        aimAngle: Float,
+        hp: Int,
+        maxHp: Int,
+        weaponName: String,
+        firing: Boolean,
+        skillActive: Boolean,
+        kills: Int
+    ) {
+        val profile = currentProfileOrDefault()
+        // LAN sync (low latency TCP)
+        if (lanManager.isLanActive.value) {
+            lanManager.sendLocalState(
+                RemotePeerPacket(
+                    peerId = currentUserId,
+                    playerName = profile.displayName,
+                    heroId = profile.selectedHeroId,
+                    skinId = profile.selectedSkinId,
+                    x = x,
+                    y = y,
+                    aimAngle = aimAngle,
+                    hp = hp,
+                    maxHp = maxHp,
+                    weaponName = weaponName,
+                    firing = firing,
+                    skillActive = skillActive,
+                    kills = kills,
+                    alive = hp > 0
+                )
+            )
+        }
+        // Online Firestore sync
+        val roomId = _activeRoomId.value ?: return
+        val firstWrite = !wroteCoopPlayerDocOnce
+        wroteCoopPlayerDocOnce = true
+        viewModelScope.launch {
+            repository.upsertPlayerState(
+                roomId = roomId,
+                state = CoopPlayerState(
+                    userId = currentUserId,
+                    playerName = profile.displayName,
+                    heroId = profile.selectedHeroId,
+                    skinId = profile.selectedSkinId,
+                    x = x.toDouble(),
+                    y = y.toDouble(),
+                    aimAngle = aimAngle.toDouble(),
+                    hp = hp.toLong(),
+                    maxHp = maxHp.toLong(),
+                    weaponName = weaponName,
+                    firing = firing,
+                    skillActive = skillActive,
+                    kills = kills.toLong(),
+                    alive = hp > 0
+                ),
+                isFirstWrite = firstWrite
+            )
+        }
+    }
+
+    // --- LAN CO-OP ---
+    fun hostLanRoom(mode: GameMode) {
+        val profile = currentProfileOrDefault()
+        playedCoopInSession = true
+        val seed = System.currentTimeMillis() % 1000000L
+        lanManager.startHost(profile.displayName, "LAN${seed % 900 + 100}", mode.cloudValue, seed)
+        _statusToast.value = "局域网房间已开启"
+    }
+
+    fun joinLanRoom(ip: String, onJoined: () -> Unit) {
+        playedCoopInSession = true
+        lanManager.joinHost(
+            hostIp = ip.trim(),
+            onConnected = {
+                _statusToast.value = "已连接局域网主机 $ip"
+                onJoined()
+            },
+            onError = { msg -> _statusToast.value = msg }
+        )
+    }
+
+    fun stopLanSession() {
+        lanManager.stopSession()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        detachOnlineRoomListeners()
+        lanManager.shutdown()
+    }
+
+    private companion object {
+        const val TAG = "MainVM"
+    }
+}

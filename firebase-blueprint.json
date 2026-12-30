@@ -1,0 +1,131 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Permanent player save data, meta-progression talents, unlocked female heroines, skins, pets, achievements, and high-FPS preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "displayName": { "type": "string", "description": "Player display alias (1-30 chars)." },
+        "soulShards": { "type": "integer", "description": "Permanent meta currency." },
+        "selectedHeroId": { "type": "string", "enum": ["iceya", "lumina", "nova", "lilith"] },
+        "selectedSkinId": { "type": "string", "description": "Active heroine skin ID." },
+        "selectedPetId": { "type": "string", "description": "Active companion pet ID." },
+        "atkLevel": { "type": "integer", "description": "Permanent attack talent level (0-50)." },
+        "hpLevel": { "type": "integer", "description": "Permanent vitality talent level (0-50)." },
+        "critLevel": { "type": "integer", "description": "Permanent crit & haste talent level (0-50)." },
+        "energyLevel": { "type": "integer", "description": "Permanent energy & skill CDR talent level (0-50)." },
+        "greedLevel": { "type": "integer", "description": "Permanent loot & shard bonus talent level (0-50)." },
+        "unlockedHeroIds": { "type": "array", "description": "Unlocked female heroine IDs (max 10)." },
+        "unlockedSkinIds": { "type": "array", "description": "Unlocked heroine skin IDs (max 30)." },
+        "unlockedPetIds": { "type": "array", "description": "Unlocked pet IDs (max 15)." },
+        "unlockedAchievementIds": { "type": "array", "description": "Unlocked achievement IDs (max 40)." },
+        "bestEndlessFloor": { "type": "integer", "description": "Highest Endless Abyss floor reached." },
+        "bestScore": { "type": "integer", "description": "Highest run score achieved." },
+        "totalKills": { "type": "integer", "description": "Cumulative enemies defeated." },
+        "totalRuns": { "type": "integer", "description": "Cumulative runs played." },
+        "totalSyntheses": { "type": "integer", "description": "Cumulative weapon fusions performed." },
+        "targetFps": { "type": "integer", "description": "Preferred frame rate cap (60-240)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on last update." }
+      },
+      "required": [
+        "userId", "displayName", "soulShards", "selectedHeroId", "selectedSkinId", "selectedPetId",
+        "atkLevel", "hpLevel", "critLevel", "energyLevel", "greedLevel",
+        "unlockedHeroIds", "unlockedSkinIds", "unlockedPetIds", "unlockedAchievementIds",
+        "bestEndlessFloor", "bestScore", "totalKills", "totalRuns", "totalSyntheses", "targetFps",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public high-score record for a player (one document per UID, zero PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner UID matching document ID." },
+        "playerName": { "type": "string", "description": "Public display alias (1-30 chars)." },
+        "heroId": { "type": "string", "enum": ["iceya", "lumina", "nova", "lilith"] },
+        "skinId": { "type": "string", "description": "Skin used during record run." },
+        "mode": { "type": "string", "enum": ["CAMPAIGN", "ENDLESS", "COOP"] },
+        "endlessFloor": { "type": "integer", "description": "Best floor reached." },
+        "score": { "type": "integer", "description": "Best score." },
+        "kills": { "type": "integer", "description": "Run kills." },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId", "playerName", "heroId", "skinId", "mode",
+        "endlessFloor", "score", "kills", "visibility", "createdAt", "updatedAt"
+      ]
+    },
+    "CoopRoom": {
+      "title": "CoopRoom",
+      "description": "Online co-op multiplayer dungeon lobby and active run session.",
+      "type": "object",
+      "properties": {
+        "hostUid": { "type": "string", "description": "Room creator UID." },
+        "hostName": { "type": "string", "description": "Host display alias." },
+        "roomCode": { "type": "string", "description": "Join code (4-12 uppercase alphanumeric chars)." },
+        "status": { "type": "string", "enum": ["WAITING", "PLAYING", "FINISHED"] },
+        "mode": { "type": "string", "enum": ["CAMPAIGN", "ENDLESS"] },
+        "floor": { "type": "integer", "description": "Current shared dungeon floor." },
+        "seed": { "type": "integer", "description": "Deterministic dungeon generation seed." },
+        "memberUids": { "type": "array", "description": "Participating player UIDs (1-4)." },
+        "maxPlayers": { "type": "integer", "description": "Room capacity (2-4)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "hostUid", "hostName", "roomCode", "status", "mode",
+        "floor", "seed", "memberUids", "maxPlayers", "createdAt", "updatedAt"
+      ]
+    },
+    "CoopPlayerState": {
+      "title": "CoopPlayerState",
+      "description": "Real-time teammate position, heroine appearance, HP, and combat telemetry inside a co-op room.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Player UID matching document ID." },
+        "playerName": { "type": "string", "description": "Player alias." },
+        "heroId": { "type": "string", "enum": ["iceya", "lumina", "nova", "lilith"] },
+        "skinId": { "type": "string", "description": "Active skin ID." },
+        "x": { "type": "number", "description": "World X coordinate." },
+        "y": { "type": "number", "description": "World Y coordinate." },
+        "aimAngle": { "type": "number", "description": "Aiming angle in radians." },
+        "hp": { "type": "integer", "description": "Current HP." },
+        "maxHp": { "type": "integer", "description": "Max HP." },
+        "weaponName": { "type": "string", "description": "Equipped weapon name." },
+        "firing": { "type": "boolean", "description": "Whether currently firing." },
+        "skillActive": { "type": "boolean", "description": "Whether skill is active." },
+        "kills": { "type": "integer", "description": "Kills in current co-op run." },
+        "alive": { "type": "boolean", "description": "Whether player is alive." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on join." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on sync." }
+      },
+      "required": [
+        "userId", "playerName", "heroId", "skinId", "x", "y", "aimAngle",
+        "hp", "maxHp", "weaponName", "firing", "skillActive", "kills", "alive",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private player meta-progression, unlocks, and settings."
+    },
+    "/leaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Global leaderboard records keyed by player UID."
+    },
+    "/coop_rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/CoopRoom" },
+      "description": "Online co-op multiplayer rooms."
+    },
+    "/coop_rooms/{roomId}/players/{playerUid}": {
+      "schema": { "$ref": "#/entities/CoopPlayerState" },
+      "description": "Live teammate combat telemetry within a co-op room."
+    }
+  }
+}

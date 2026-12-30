@@ -1,0 +1,6 @@
+{
+  "name": "尖塔幻刃",
+  "description": "横屏2D像素二次元娘化肉鸽弹幕动作手游，支持双摇杆、武器词缀合成、无尽深渊、联机合作、宠物与皮肤系统及原生高刷",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
