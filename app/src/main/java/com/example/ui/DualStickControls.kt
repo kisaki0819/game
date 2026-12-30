@@ -6,8 +6,9 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -31,12 +32,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.example.data.PlayerControlSettings
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ArcaneViolet
 import com.example.ui.theme.CrimsonMoon
@@ -68,7 +72,7 @@ fun VirtualJoystick(
         modifier = modifier
             .size(outerSize)
             .testTag(testTagName)
-            .pointerInput(Unit) {
+            .pointerInput(outerSize) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val center = Offset(radiusPx, radiusPx)
@@ -115,14 +119,12 @@ fun VirtualJoystick(
                 center = c,
                 style = Stroke(width = if (active) 3.5f else 2f)
             )
-            // Inner crosshair guides
             drawCircle(
                 color = accentColor.copy(alpha = 0.22f),
                 radius = size.minDimension * 0.24f,
                 center = c,
                 style = Stroke(width = 1.5f)
             )
-            // Movable thumb knob
             val knobCenter = c + knobOffset
             drawCircle(
                 color = accentColor.copy(alpha = if (active) 0.4f else 0.22f),
@@ -146,100 +148,161 @@ fun VirtualJoystick(
     }
 }
 
+/**
+ * Full customizable dual-stick & action button overlay.
+ * Matches exact coordinates of KeybindEditorModal so player drag layouts apply 1:1 in battle.
+ */
 @Composable
-fun CombatActionCluster(
+fun BoxScope.CustomizableCombatControls(
+    settings: PlayerControlSettings,
     skillName: String,
     skillCooldownRemaining: Float,
     skillCooldownTotal: Float,
     dashCooldownRemaining: Float,
     weaponCount: Int,
+    maxBagSlots: Int,
     nearbyPrompt: String?,
+    onMoveStickChanged: (Float, Float, Boolean) -> Unit,
     onAimStickChanged: (Float, Float, Boolean) -> Unit,
     onSkillClick: () -> Unit,
     onDashClick: () -> Unit,
     onSwapWeaponClick: () -> Unit,
     onInteractClick: () -> Unit,
-    onOpenForgeClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onOpenForgeClick: () -> Unit
 ) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (nearbyPrompt != null) {
-            Surface(
-                onClick = onInteractClick,
-                color = AmberGold.copy(alpha = 0.92f),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.testTag("interact_button")
-            ) {
-                Text(
-                    text = nearbyPrompt,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color(0xFF0A0814),
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                )
-            }
-        }
+    val density = LocalDensity.current
+    val scale = settings.controlScale.coerceIn(0.8f, 1.3f)
+    val stickSize = (132f * scale).dp
+    val skillSize = (64f * scale).coerceAtLeast(48f).dp
+    val actionSize = (54f * scale).coerceAtLeast(48f).dp
 
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+    val moveAnchor = if (settings.leftHandedMode) Alignment.BottomEnd else Alignment.BottomStart
+    val combatAnchor = if (settings.leftHandedMode) Alignment.BottomStart else Alignment.BottomEnd
+    val sideSign = if (settings.leftHandedMode) 1f else -1f
+
+    fun dpOffset(xDp: Float, yDp: Float): IntOffset = IntOffset(
+        x = with(density) { xDp.dp.roundToPx() },
+        y = with(density) { yDp.dp.roundToPx() }
+    )
+
+    // Contextual interact / pickup prompt above combat controls
+    if (nearbyPrompt != null) {
+        Surface(
+            onClick = onInteractClick,
+            color = AmberGold.copy(alpha = 0.94f),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 14.dp)
+                .testTag("interact_button")
         ) {
-            // Secondary combat column: Swap, Forge, Dash
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ActionRoundButton(
-                        label = "锻造",
-                        accent = AmberGold,
-                        cooldownText = null,
-                        icon = Icons.Default.Handyman,
-                        tag = "open_forge_button",
-                        onClick = onOpenForgeClick
-                    )
-                    ActionRoundButton(
-                        label = "切武器($weaponCount)",
-                        accent = CyberCyan,
-                        cooldownText = null,
-                        icon = Icons.Default.SwapHoriz,
-                        tag = "swap_weapon_button",
-                        onClick = onSwapWeaponClick
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ActionRoundButton(
-                        label = "闪避",
-                        accent = Color(0xFF2EE59D),
-                        cooldownText = if (dashCooldownRemaining > 0.05f) String.format("%.1f", dashCooldownRemaining) else null,
-                        icon = Icons.Default.Bolt,
-                        tag = "dash_button",
-                        onClick = onDashClick
-                    )
-                    SkillRingButton(
-                        skillName = skillName,
-                        cooldownRemaining = skillCooldownRemaining,
-                        cooldownTotal = skillCooldownTotal,
-                        onClick = onSkillClick
-                    )
-                }
-            }
-
-            // Right Aim + Fire Virtual Stick
-            VirtualJoystick(
-                label = "攻击",
-                accentColor = CrimsonMoon,
-                outerSize = 132.dp,
-                testTagName = "right_aim_joystick",
-                onVectorChanged = onAimStickChanged
+            Text(
+                text = nearbyPrompt,
+                style = MaterialTheme.typography.labelLarge,
+                color = Color(0xFF0A0814),
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             )
         }
     }
+
+    // Move Virtual Joystick
+    VirtualJoystick(
+        label = "移动",
+        accentColor = CyberCyan,
+        outerSize = stickSize,
+        testTagName = "left_move_joystick",
+        onVectorChanged = onMoveStickChanged,
+        modifier = Modifier
+            .align(moveAnchor)
+            .offset { dpOffset(settings.moveStickOffsetX, settings.moveStickOffsetY) }
+    )
+
+    // Aim + Fire Virtual Joystick
+    VirtualJoystick(
+        label = "攻击",
+        accentColor = CrimsonMoon,
+        outerSize = stickSize,
+        testTagName = "right_aim_joystick",
+        onVectorChanged = onAimStickChanged,
+        modifier = Modifier
+            .align(combatAnchor)
+            .offset { dpOffset(settings.aimStickOffsetX, settings.aimStickOffsetY) }
+    )
+
+    // Active Hero Skill Ring Button
+    SkillRingButton(
+        skillName = skillName,
+        cooldownRemaining = skillCooldownRemaining,
+        cooldownTotal = skillCooldownTotal,
+        size = skillSize,
+        onClick = onSkillClick,
+        modifier = Modifier
+            .align(combatAnchor)
+            .offset {
+                dpOffset(
+                    sideSign * (146f * scale) + settings.skillBtnOffsetX,
+                    -4f + settings.skillBtnOffsetY
+                )
+            }
+    )
+
+    // Dash Button
+    ActionRoundButton(
+        label = "闪避",
+        accent = Color(0xFF2EE59D),
+        cooldownText = if (dashCooldownRemaining > 0.05f) String.format("%.1f", dashCooldownRemaining) else null,
+        icon = Icons.Default.Bolt,
+        size = actionSize,
+        tag = "dash_button",
+        onClick = onDashClick,
+        modifier = Modifier
+            .align(combatAnchor)
+            .offset {
+                dpOffset(
+                    sideSign * (216f * scale) + settings.dashBtnOffsetX,
+                    -6f + settings.dashBtnOffsetY
+                )
+            }
+    )
+
+    // Swap Weapon Button
+    ActionRoundButton(
+        label = "切换($weaponCount)",
+        accent = CyberCyan,
+        cooldownText = null,
+        icon = Icons.Default.SwapHoriz,
+        size = actionSize,
+        tag = "swap_weapon_button",
+        onClick = onSwapWeaponClick,
+        modifier = Modifier
+            .align(combatAnchor)
+            .offset {
+                dpOffset(
+                    sideSign * (146f * scale) + settings.swapBtnOffsetX,
+                    -(76f * scale) + settings.swapBtnOffsetY
+                )
+            }
+    )
+
+    // Backpack & Forge Button
+    ActionRoundButton(
+        label = "背包$weaponCount/$maxBagSlots",
+        accent = AmberGold,
+        cooldownText = null,
+        icon = Icons.Default.Handyman,
+        size = actionSize,
+        tag = "open_forge_button",
+        onClick = onOpenForgeClick,
+        modifier = Modifier
+            .align(combatAnchor)
+            .offset {
+                dpOffset(
+                    sideSign * (212f * scale) + settings.bagBtnOffsetX,
+                    -(76f * scale) + settings.bagBtnOffsetY
+                )
+            }
+    )
 }
 
 @Composable
@@ -247,17 +310,19 @@ private fun ActionRoundButton(
     label: String,
     accent: Color,
     cooldownText: String?,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
+    size: Dp,
     tag: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
         color = SpireSurface.copy(alpha = 0.85f),
         border = BorderStroke(1.5.dp, if (cooldownText == null) accent else Color.Gray),
-        modifier = Modifier
-            .size(54.dp)
+        modifier = modifier
+            .size(size)
             .testTag(tag)
     ) {
         Column(
@@ -267,8 +332,8 @@ private fun ActionRoundButton(
             if (cooldownText != null) {
                 Text(cooldownText, style = MaterialTheme.typography.labelLarge, color = TextPrimary)
             } else {
-                Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(20.dp))
-                Text(label, style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(19.dp))
+                Text(label, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1)
             }
         }
     }
@@ -279,7 +344,9 @@ private fun SkillRingButton(
     skillName: String,
     cooldownRemaining: Float,
     cooldownTotal: Float,
-    onClick: () -> Unit
+    size: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val ready = cooldownRemaining <= 0.05f
     val progress = if (cooldownTotal > 0f) (1f - cooldownRemaining / cooldownTotal).coerceIn(0f, 1f) else 1f
@@ -288,12 +355,12 @@ private fun SkillRingButton(
         shape = CircleShape,
         color = if (ready) CyberCyan.copy(alpha = 0.24f) else SpireSurface.copy(alpha = 0.82f),
         border = BorderStroke(2.dp, if (ready) CyberCyan else ArcaneViolet.copy(alpha = 0.5f)),
-        modifier = Modifier
-            .size(64.dp)
+        modifier = modifier
+            .size(size)
             .testTag("skill_button")
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(64.dp)) {
+            Canvas(modifier = Modifier.size(size)) {
                 drawArc(
                     color = CyberCyan,
                     startAngle = -90f,

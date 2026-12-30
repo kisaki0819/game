@@ -32,10 +32,13 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Handyman
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +47,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,7 +77,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.PlayerControlSettings
+import com.example.data.SavedRunState
 import com.example.data.UserProfile
 import com.example.game.audio.CombatFeedbackManager
 import com.example.game.catalog.HeroCatalog
@@ -106,33 +116,47 @@ fun GameplayScreen(
     metaBonuses: MetaBonuses,
     mode: GameMode,
     seed: Long,
+    savedRun: SavedRunState? = null,
     viewModel: MainViewModel,
     onExitToLobby: () -> Unit,
     onRestartRun: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     remember(context) { PixelSpriteAtlas.init(context) }
 
+    val controlSettings by viewModel.controlSettings.collectAsStateWithLifecycle()
     val feedbackManager = remember(context) { CombatFeedbackManager(context) }
-    DisposableEffect(feedbackManager) {
-        onDispose { feedbackManager.release() }
+    var sfxMutedQuick by remember { mutableStateOf(false) }
+
+    LaunchedEffect(controlSettings, sfxMutedQuick) {
+        feedbackManager.masterVolume = controlSettings.masterVolume
+        feedbackManager.sfxVolume = controlSettings.sfxVolume
+        feedbackManager.sfxEnabled = !sfxMutedQuick && controlSettings.masterVolume > 0.01f && controlSettings.sfxVolume > 0.01f
+        feedbackManager.hapticsEnabled = controlSettings.hapticsEnabled
+        if (!feedbackManager.sfxEnabled) {
+            feedbackManager.stopAll()
+        }
     }
-    var sfxEnabled by remember { mutableStateOf(true) }
-    var hapticsEnabled by remember { mutableStateOf(true) }
 
     val teammates by viewModel.mergedTeammates.collectAsStateWithLifecycle()
-    val hero = remember(profile.selectedHeroId) { HeroCatalog.heroById(profile.selectedHeroId) }
-    val pet = remember(profile.selectedPetId) { HeroCatalog.petById(profile.selectedPetId) }
+    val effectiveHeroId = savedRun?.heroId ?: profile.selectedHeroId
+    val effectiveSkinId = savedRun?.skinId ?: profile.selectedSkinId
+    val effectivePetId = savedRun?.petId ?: profile.selectedPetId
+    val hero = remember(effectiveHeroId) { HeroCatalog.heroById(effectiveHeroId) }
+    val pet = remember(effectivePetId) { HeroCatalog.petById(effectivePetId) }
 
-    val engine = remember(seed, hero.id, profile.selectedSkinId, pet.id, mode) {
+    val engine = remember(seed, hero.id, effectiveSkinId, pet.id, mode, savedRun?.savedAtMillis) {
         RoguelikeEngine(
             hero = hero,
-            skinId = profile.selectedSkinId,
+            skinId = effectiveSkinId,
             petSpec = pet,
             mode = mode,
             meta = metaBonuses,
             seed = seed,
-            feedback = feedbackManager
+            feedback = feedbackManager,
+            savedState = savedRun,
+            onAutoSave = { state -> viewModel.saveMidRun(state) }
         )
     }
 
@@ -140,16 +164,50 @@ fun GameplayScreen(
     var measuredFps by remember { mutableIntStateOf(profile.targetFps.toInt()) }
     var hud by remember { mutableStateOf(engine.snapshotHud(measuredFps)) }
     var showForgeModal by remember { mutableStateOf(false) }
+    var showKeybindEditor by remember { mutableStateOf(false) }
     var summarySubmitted by remember { mutableStateOf(false) }
 
+    // Auto-save mid-run and stop all active attack voices whenever app backgrounds or screen disposes!
+    DisposableEffect(lifecycleOwner, engine, feedbackManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                feedbackManager.stopAll()
+                engine.isFiringInput = false
+                engine.aimInputX = 0f
+                engine.aimInputY = 0f
+                engine.moveInputX = 0f
+                engine.moveInputY = 0f
+                if (engine.runSummary == null) {
+                    engine.isPaused = true
+                    engine.triggerAutoSave()
+                    hud = engine.snapshotHud(measuredFps)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            if (engine.runSummary == null) {
+                engine.triggerAutoSave()
+            }
+            feedbackManager.release()
+        }
+    }
+
     BackHandler {
-        if (showForgeModal) {
+        if (showKeybindEditor) {
+            showKeybindEditor = false
+        } else if (showForgeModal) {
             showForgeModal = false
             engine.isPaused = false
         } else if (hud.runSummary != null) {
             onExitToLobby()
         } else {
             engine.isPaused = !engine.isPaused
+            if (engine.isPaused) {
+                feedbackManager.stopAll()
+                engine.triggerAutoSave()
+            }
             hud = engine.snapshotHud(measuredFps)
         }
     }
@@ -162,6 +220,8 @@ fun GameplayScreen(
         val summary = hud.runSummary
         if (summary != null && !summarySubmitted) {
             summarySubmitted = true
+            feedbackManager.stopAll()
+            viewModel.clearSavedRun()
             viewModel.recordRunCompleted(summary)
         }
     }
@@ -228,14 +288,68 @@ fun GameplayScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            // Top-Left: Soul-Knight style RPG status box with custom-skin avatar + HP/Shield/MP bars
-            TopVitalHud(
-                hud = hud,
-                skinId = profile.selectedSkinId,
-                modifier = Modifier.align(Alignment.TopStart)
-            )
+            // Top-Left: Soul-Knight style RPG status box + Active Weapon Chip directly below
+            Column(
+                modifier = Modifier.align(Alignment.TopStart),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TopVitalHud(
+                    hud = hud,
+                    skinId = effectiveSkinId
+                )
+                val activeWpn = hud.weapons.getOrNull(hud.activeWeaponIndex)
+                if (activeWpn != null) {
+                    val wpnBmp = remember(activeWpn.template.id) { PixelSpriteAtlas.weaponSprite(activeWpn.template) }
+                    Surface(
+                        onClick = {
+                            engine.isPaused = true
+                            feedbackManager.stopAll()
+                            showForgeModal = true
+                        },
+                        color = Color(0xDC141024),
+                        border = BorderStroke(1.3.dp, activeWpn.rarity.color),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.testTag("active_weapon_hud_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(activeWpn.rarity.color.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    bitmap = wpnBmp,
+                                    contentDescription = activeWpn.displayName,
+                                    contentScale = ContentScale.Fit,
+                                    filterQuality = FilterQuality.None,
+                                    modifier = Modifier.fillMaxSize().padding(2.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "[${activeWpn.rarity.label}] ${activeWpn.displayName}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = activeWpn.rarity.color,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "攻${activeWpn.effectiveDamage} · 背包${hud.weapons.size}/${hud.maxBagSlots}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
-            // Top-Center: Minimal Floor Pill + Boss Bar + Banner + Combo Badge
+            // Top-Center: Minimal Floor & Layout Pill + Boss Bar + Banner
             Column(
                 modifier = Modifier.align(Alignment.TopCenter),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -248,11 +362,11 @@ fun GameplayScreen(
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "F${hud.floor} · ${hud.biomeName}",
+                            text = "F${hud.floor} · ${hud.biomeName} · ${hud.roomLayoutName}",
                             style = MaterialTheme.typography.labelLarge,
                             color = AmberGold,
                             fontWeight = FontWeight.Bold
@@ -345,22 +459,23 @@ fun GameplayScreen(
                             Text("魂 +${hud.runShards}", style = MaterialTheme.typography.labelMedium, color = Color(0xFFD8B4FE), fontWeight = FontWeight.Bold)
                         }
                     }
+                    val isAudioActive = !sfxMutedQuick && controlSettings.masterVolume > 0.01f && controlSettings.sfxVolume > 0.01f
                     Surface(
                         color = Color(0xD8120F22),
-                        border = BorderStroke(1.dp, if (sfxEnabled) CyberCyan.copy(alpha = 0.6f) else SpireBorder),
+                        border = BorderStroke(1.dp, if (isAudioActive) CyberCyan.copy(alpha = 0.6f) else SpireBorder),
                         shape = RoundedCornerShape(9.dp)
                     ) {
                         IconButton(
                             onClick = {
-                                sfxEnabled = !sfxEnabled
-                                feedbackManager.sfxEnabled = sfxEnabled
+                                sfxMutedQuick = !sfxMutedQuick
+                                if (sfxMutedQuick) feedbackManager.stopAll()
                             },
                             modifier = Modifier.testTag("toggle_sfx_button")
                         ) {
                             Icon(
-                                imageVector = if (sfxEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                                contentDescription = if (sfxEnabled) "关闭音效" else "开启音效",
-                                tint = if (sfxEnabled) CyberCyan else TextSecondary
+                                imageVector = if (isAudioActive) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = if (isAudioActive) "静音" else "恢复音效",
+                                tint = if (isAudioActive) CyberCyan else TextSecondary
                             )
                         }
                     }
@@ -372,6 +487,10 @@ fun GameplayScreen(
                         IconButton(
                             onClick = {
                                 engine.isPaused = !engine.isPaused
+                                if (engine.isPaused) {
+                                    feedbackManager.stopAll()
+                                    engine.triggerAutoSave()
+                                }
                                 hud = engine.snapshotHud(measuredFps)
                             },
                             modifier = Modifier.testTag("pause_game_button")
@@ -394,86 +513,27 @@ fun GameplayScreen(
                 }
             }
 
-            // Bottom-Left: Weapon Chip + Movement Stick
-            Column(
-                modifier = Modifier.align(Alignment.BottomStart),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.Start
-            ) {
-                val activeWpn = hud.weapons.getOrNull(hud.activeWeaponIndex)
-                if (activeWpn != null) {
-                    val wpnBmp = remember(activeWpn.template.id) { PixelSpriteAtlas.weaponSprite(activeWpn.template) }
-                    Surface(
-                        onClick = {
-                            engine.isPaused = true
-                            showForgeModal = true
-                        },
-                        color = Color(0xE0141024),
-                        border = BorderStroke(1.4.dp, activeWpn.rarity.color),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.testTag("active_weapon_hud_chip")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(activeWpn.rarity.color.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    bitmap = wpnBmp,
-                                    contentDescription = activeWpn.displayName,
-                                    contentScale = ContentScale.Fit,
-                                    filterQuality = FilterQuality.None,
-                                    modifier = Modifier.fillMaxSize().padding(3.dp)
-                                )
-                            }
-                            Column {
-                                Text(
-                                    text = "[${activeWpn.rarity.label}] ${activeWpn.displayName}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = activeWpn.rarity.color,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "攻${activeWpn.effectiveDamage} · ${activeWpn.affixes.joinToString("/") { it.label }}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-
-                VirtualJoystick(
-                    label = "移动",
-                    accentColor = CyberCyan,
-                    outerSize = 132.dp,
-                    testTagName = "left_move_joystick",
-                    onVectorChanged = { x, y, _ ->
-                        engine.moveInputX = x
-                        engine.moveInputY = y
-                    }
-                )
-            }
-
-            // Bottom-Right: Aim/Attack Stick + Skill + Dash + Swap + Forge
-            CombatActionCluster(
+            // Customizable Dual-Stick & Action Buttons honoring drag layout, scale, and left-handed mode
+            CustomizableCombatControls(
+                settings = controlSettings,
                 skillName = hud.hero.skillName,
                 skillCooldownRemaining = hud.skillCooldownRemaining,
                 skillCooldownTotal = hud.skillCooldownTotal,
                 dashCooldownRemaining = hud.dashCooldownRemaining,
                 weaponCount = hud.weapons.size,
+                maxBagSlots = hud.maxBagSlots,
                 nearbyPrompt = hud.nearbyPrompt,
+                onMoveStickChanged = { x, y, _ ->
+                    engine.moveInputX = x
+                    engine.moveInputY = y
+                },
                 onAimStickChanged = { x, y, active ->
                     engine.aimInputX = x
                     engine.aimInputY = y
                     engine.isFiringInput = active
+                    if (!active) {
+                        feedbackManager.onStopAttacking()
+                    }
                 },
                 onSkillClick = { engine.triggerSkill() },
                 onDashClick = { engine.triggerDash() },
@@ -482,6 +542,7 @@ fun GameplayScreen(
                     val prop = engine.findNearbyProp()
                     if (prop?.kind == "anvil") {
                         engine.isPaused = true
+                        feedbackManager.stopAll()
                         showForgeModal = true
                     } else {
                         engine.interactNearby()
@@ -490,9 +551,9 @@ fun GameplayScreen(
                 },
                 onOpenForgeClick = {
                     engine.isPaused = true
+                    feedbackManager.stopAll()
                     showForgeModal = true
-                },
-                modifier = Modifier.align(Alignment.BottomEnd)
+                }
             )
         }
 
@@ -501,8 +562,14 @@ fun GameplayScreen(
             WeaponSynthesisModal(
                 weapons = hud.weapons,
                 activeIndex = hud.activeWeaponIndex,
+                maxBagSlots = hud.maxBagSlots,
+                ownedRelics = hud.relicsOwned,
                 onSelectWeapon = {
                     engine.selectWeapon(it)
+                    hud = engine.snapshotHud(measuredFps)
+                },
+                onDropWeapon = {
+                    engine.dropWeaponFromBag(it)
                     hud = engine.snapshotHud(measuredFps)
                 },
                 onSynthesize = { a, b ->
@@ -537,28 +604,36 @@ fun GameplayScreen(
             )
         }
 
-        if (hud.isPaused && !showForgeModal && hud.activeEvent == null && hud.relicChoices.isEmpty() && hud.runSummary == null) {
+        if (hud.isPaused && !showForgeModal && !showKeybindEditor && hud.activeEvent == null && hud.relicChoices.isEmpty() && hud.runSummary == null) {
             PauseOverlayModal(
                 hud = hud,
-                sfxEnabled = sfxEnabled,
-                hapticsEnabled = hapticsEnabled,
-                onToggleSfx = {
-                    sfxEnabled = !sfxEnabled
-                    feedbackManager.sfxEnabled = sfxEnabled
-                },
-                onToggleHaptics = {
-                    hapticsEnabled = !hapticsEnabled
-                    feedbackManager.hapticsEnabled = hapticsEnabled
-                },
+                controlSettings = controlSettings,
+                onUpdateControlSettings = { viewModel.updateControlSettings(it) },
+                onOpenKeybindEditor = { showKeybindEditor = true },
                 onResume = {
                     engine.isPaused = false
                     hud = engine.snapshotHud(measuredFps)
                 },
+                onSaveAndExit = {
+                    feedbackManager.stopAll()
+                    engine.triggerAutoSave()
+                    onExitToLobby()
+                },
                 onSettleAndExit = {
+                    feedbackManager.stopAll()
                     engine.isPaused = false
                     engine.abortAndSummarize()
                     hud = engine.snapshotHud(measuredFps)
                 }
+            )
+        }
+
+        if (showKeybindEditor) {
+            KeybindEditorModal(
+                settings = controlSettings,
+                onUpdateSettings = { viewModel.updateControlSettings(it) },
+                onResetKeybinds = { viewModel.resetKeybinds() },
+                onDismiss = { showKeybindEditor = false }
             )
         }
 
@@ -774,159 +849,239 @@ private fun VitalBar(label: String, value: Int, maxVal: Int, color: Color) {
 private fun WeaponSynthesisModal(
     weapons: List<WeaponInstance>,
     activeIndex: Int,
+    maxBagSlots: Int,
+    ownedRelics: List<RoguelikeRelic>,
     onSelectWeapon: (Int) -> Unit,
+    onDropWeapon: (Int) -> Unit,
     onSynthesize: (Int, Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var selectedA by remember { mutableStateOf<Int?>(if (weapons.isNotEmpty()) 0 else null) }
-    var selectedB by remember { mutableStateOf<Int?>(if (weapons.size >= 2) 1 else null) }
+    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedA by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.isNotEmpty()) 0 else null) }
+    var selectedB by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.size >= 2) 1 else null) }
 
     Box(
         modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.84f).widthIn(max = 680.dp),
+            modifier = Modifier.fillMaxWidth(0.86f).widthIn(max = 700.dp),
             color = SpireSurface,
             border = BorderStroke(1.5.dp, AmberGold),
             shape = RoundedCornerShape(14.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Handyman, contentDescription = "锻造台", tint = AmberGold)
-                        Text("武器背包 · 星炉锻造", style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.Handyman, contentDescription = "背包与熔炉", tint = AmberGold)
+                        Text(
+                            text = "次元背包 (${weapons.size}/$maxBagSlots) · 星炉",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AmberGold,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Button(
+                            onClick = { selectedTab = 0 },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selectedTab == 0) AmberGold else SpireSurfaceElevated,
+                                contentColor = if (selectedTab == 0) SpireVoid else TextPrimary
+                            ),
+                            modifier = Modifier.height(48.dp).testTag("bag_tab_weapons")
+                        ) {
+                            Text("武器与锻造", fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = { selectedTab = 1 },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selectedTab == 1) CyberCyan else SpireSurfaceElevated,
+                                contentColor = if (selectedTab == 1) SpireVoid else TextPrimary
+                            ),
+                            modifier = Modifier.height(48.dp).testTag("bag_tab_buffs")
+                        ) {
+                            Text("已获Buff (${ownedRelics.size})", fontWeight = FontWeight.Bold)
+                        }
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_forge_button")) {
                         Icon(Icons.Default.Close, contentDescription = "关闭", tint = TextSecondary)
                     }
                 }
 
-                Text(
-                    text = "任选两把武器融合升阶并继承词缀；凑齐隐藏配方可直接锻出【神话】神兵。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
+                if (selectedTab == 0) {
+                    Text(
+                        text = "点击武器可立即装备或选中融合；大厅「天赋」页可用魂晶扩充背包至最多 8 格。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LazyColumn(
-                        modifier = Modifier.weight(1.3f).height(185.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        itemsIndexed(weapons) { idx, wpn ->
-                            val isChosen = idx == selectedA || idx == selectedB
-                            val wpnBmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
-                            Surface(
-                                color = if (isChosen) ArcaneViolet.copy(alpha = 0.24f) else SpireSurfaceElevated,
-                                border = BorderStroke(1.2.dp, if (isChosen) AmberGold else wpn.rarity.color.copy(alpha = 0.65f)),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onSelectWeapon(idx)
-                                        when {
-                                            selectedA == idx -> selectedA = null
-                                            selectedB == idx -> selectedB = null
-                                            selectedA == null -> selectedA = idx
-                                            selectedB == null -> selectedB = idx
-                                            else -> {
-                                                selectedA = selectedB
-                                                selectedB = idx
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        LazyColumn(
+                            modifier = Modifier.weight(1.38f).height(195.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            itemsIndexed(weapons) { idx, wpn ->
+                                val isChosen = idx == selectedA || idx == selectedB
+                                val wpnBmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
+                                Surface(
+                                    color = if (isChosen) ArcaneViolet.copy(alpha = 0.24f) else SpireSurfaceElevated,
+                                    border = BorderStroke(1.2.dp, if (isChosen) AmberGold else wpn.rarity.color.copy(alpha = 0.65f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onSelectWeapon(idx)
+                                            when {
+                                                selectedA == idx -> selectedA = null
+                                                selectedB == idx -> selectedB = null
+                                                selectedA == null -> selectedA = idx
+                                                selectedB == null -> selectedB = idx
+                                                else -> {
+                                                    selectedA = selectedB
+                                                    selectedB = idx
+                                                }
+                                            }
+                                        }
+                                        .testTag("bag_weapon_$idx")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(wpn.rarity.color.copy(alpha = 0.18f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Image(
+                                                bitmap = wpnBmp,
+                                                contentDescription = wpn.displayName,
+                                                contentScale = ContentScale.Fit,
+                                                filterQuality = FilterQuality.None,
+                                                modifier = Modifier.fillMaxSize().padding(3.dp)
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "[${wpn.rarity.label}] ${wpn.displayName} ${if (idx == activeIndex) "·装备中" else ""}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = wpn.rarity.color,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "攻${wpn.effectiveDamage} · 弹${wpn.effectiveProjectileCount} · 耗蓝${wpn.effectiveEnergyCost} · ${wpn.affixes.joinToString("/") { it.label }}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = TextSecondary
+                                            )
+                                        }
+                                        if (isChosen) {
+                                            Text("已选", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                                        }
+                                        if (weapons.size > 1) {
+                                            IconButton(
+                                                onClick = { onDropWeapon(idx) },
+                                                modifier = Modifier.testTag("drop_weapon_$idx")
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.DeleteOutline,
+                                                    contentDescription = "丢弃武器",
+                                                    tint = CrimsonMoon.copy(alpha = 0.85f)
+                                                )
                                             }
                                         }
                                     }
-                                    .testTag("bag_weapon_$idx")
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(0.88f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val wA = selectedA?.let { weapons.getOrNull(it) }
+                            val wB = selectedB?.let { weapons.getOrNull(it) }
+                            val matchedRecipe = if (wA != null && wB != null) WeaponCatalog.findRecipe(wA, wB) else null
+
+                            Surface(
+                                color = SpireVoid,
+                                border = BorderStroke(1.dp, SpireBorder),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(wpn.rarity.color.copy(alpha = 0.18f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Image(
-                                            bitmap = wpnBmp,
-                                            contentDescription = wpn.displayName,
-                                            contentScale = ContentScale.Fit,
-                                            filterQuality = FilterQuality.None,
-                                            modifier = Modifier.fillMaxSize().padding(3.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "[${wpn.rarity.label}] ${wpn.displayName} ${if (idx == activeIndex) "·装备中" else ""}",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = wpn.rarity.color,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = "攻${wpn.effectiveDamage} · 弹${wpn.effectiveProjectileCount} · ${wpn.affixes.joinToString(" / ") { "${it.label}(${it.shortDesc})" }}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextSecondary
-                                        )
-                                    }
-                                    if (isChosen) {
-                                        Text("已选", style = MaterialTheme.typography.labelLarge, color = AmberGold, fontWeight = FontWeight.Bold)
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("星炉锻造预览", style = MaterialTheme.typography.labelLarge, color = AmberGold, fontWeight = FontWeight.Bold)
+                                    if (matchedRecipe != null) {
+                                        Text("★ 触发隐藏神话配方！", style = MaterialTheme.typography.labelLarge, color = CrimsonMoon, fontWeight = FontWeight.Bold)
+                                        Text(matchedRecipe.recipeName, style = MaterialTheme.typography.bodyMedium, color = CyberCyan)
+                                    } else if (wA != null && wB != null) {
+                                        Text("升阶融合", style = MaterialTheme.typography.labelMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
+                                        Text("稀有度 +1 阶，叠加词缀并腾出 1 格背包。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                    } else {
+                                        Text("选中背包中任意 2 把武器即可融合成更强神兵。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                                     }
                                 }
+                            }
+
+                            Button(
+                                onClick = {
+                                    val a = selectedA
+                                    val b = selectedB
+                                    if (a != null && b != null && a != b) {
+                                        onSynthesize(a, b)
+                                        selectedA = 0
+                                        selectedB = null
+                                    }
+                                },
+                                enabled = selectedA != null && selectedB != null && selectedA != selectedB,
+                                colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("confirm_synthesize_button")
+                            ) {
+                                Icon(Icons.Default.AutoAwesome, contentDescription = "开炉锻造", modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("开炉锻造", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
-
-                    Column(
-                        modifier = Modifier.weight(0.9f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val wA = selectedA?.let { weapons.getOrNull(it) }
-                        val wB = selectedB?.let { weapons.getOrNull(it) }
-                        val matchedRecipe = if (wA != null && wB != null) WeaponCatalog.findRecipe(wA, wB) else null
-
-                        Surface(
-                            color = SpireVoid,
-                            border = BorderStroke(1.dp, SpireBorder),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                } else {
+                    if (ownedRelics.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(190.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("锻造预览", style = MaterialTheme.typography.labelLarge, color = AmberGold, fontWeight = FontWeight.Bold)
-                                if (matchedRecipe != null) {
-                                    Text("★ 触发隐藏神话配方！", style = MaterialTheme.typography.labelLarge, color = CrimsonMoon, fontWeight = FontWeight.Bold)
-                                    Text(matchedRecipe.recipeName, style = MaterialTheme.typography.bodyMedium, color = CyberCyan)
-                                } else if (wA != null && wB != null) {
-                                    Text("星炉升阶融合", style = MaterialTheme.typography.labelMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
-                                    Text("稀有度 +1 阶，保留并叠加双方词缀。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                                } else {
-                                    Text("开宝箱或击杀精英拿到第 2 把武器即可开炉锻造。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            Text("暂未获得增益 Buff，通关每层传送门即可三选一获取！", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().height(195.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            itemsIndexed(ownedRelics) { idx, relic ->
+                                Surface(
+                                    color = SpireSurfaceElevated,
+                                    border = BorderStroke(1.dp, relic.accentColor.copy(alpha = 0.65f)),
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier.fillMaxWidth().testTag("owned_buff_$idx")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Surface(color = relic.accentColor.copy(alpha = 0.2f), shape = RoundedCornerShape(5.dp)) {
+                                                Text(relic.category, style = MaterialTheme.typography.labelSmall, color = relic.accentColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                            }
+                                            Text(relic.name, style = MaterialTheme.typography.titleSmall, color = relic.accentColor, fontWeight = FontWeight.Bold)
+                                        }
+                                        Text(relic.desc, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                                    }
                                 }
                             }
-                        }
-
-                        Button(
-                            onClick = {
-                                val a = selectedA
-                                val b = selectedB
-                                if (a != null && b != null && a != b) {
-                                    onSynthesize(a, b)
-                                    selectedA = 0
-                                    selectedB = null
-                                }
-                            },
-                            enabled = selectedA != null && selectedB != null && selectedA != selectedB,
-                            colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("confirm_synthesize_button")
-                        ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = "开炉锻造", modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("开炉锻造", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1000,7 +1155,7 @@ private fun RelicPickModal(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("遗物三选一 · 前往第 $floorNext 层", style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Bold)
+                Text("战利增益三选一 · 前往第 $floorNext 层", style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Bold)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     relics.forEachIndexed { idx, relic ->
                         Surface(
@@ -1008,15 +1163,30 @@ private fun RelicPickModal(
                             color = SpireSurfaceElevated,
                             border = BorderStroke(1.5.dp, relic.accentColor),
                             shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).height(136.dp).testTag("relic_pick_$idx")
+                            modifier = Modifier.weight(1f).height(148.dp).testTag("relic_pick_$idx")
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(relic.name, style = MaterialTheme.typography.titleMedium, color = relic.accentColor, fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(relic.name, style = MaterialTheme.typography.titleMedium, color = relic.accentColor, fontWeight = FontWeight.Bold)
+                                    Surface(color = relic.accentColor.copy(alpha = 0.22f), shape = RoundedCornerShape(5.dp)) {
+                                        Text(
+                                            text = relic.category,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = relic.accentColor,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 Text(relic.desc, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
-                                Text("拿走它 →", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                                Text("选择增益 →", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -1029,60 +1199,99 @@ private fun RelicPickModal(
 @Composable
 private fun PauseOverlayModal(
     hud: HudSnapshot,
-    sfxEnabled: Boolean,
-    hapticsEnabled: Boolean,
-    onToggleSfx: () -> Unit,
-    onToggleHaptics: () -> Unit,
+    controlSettings: PlayerControlSettings,
+    onUpdateControlSettings: ((PlayerControlSettings) -> PlayerControlSettings) -> Unit,
+    onOpenKeybindEditor: () -> Unit,
     onResume: () -> Unit,
+    onSaveAndExit: () -> Unit,
     onSettleAndExit: () -> Unit
 ) {
     Box(
-        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.82f)),
+        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.width(356.dp),
+            modifier = Modifier.width(440.dp),
             color = SpireSurface,
-            border = BorderStroke(1.5.dp, AmberGold.copy(alpha = 0.8f)),
+            border = BorderStroke(1.5.dp, AmberGold.copy(alpha = 0.85f)),
             shape = RoundedCornerShape(14.dp)
         ) {
             Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("暂停中", style = MaterialTheme.typography.headlineMedium, color = AmberGold, fontWeight = FontWeight.Bold)
-                Text("F${hud.floor} · 击杀 ${hud.kills} · 遗物 ${hud.relicsOwned.size}", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("暂停菜单", style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Bold)
+                    Text(
+                        "F${hud.floor} · 击杀 ${hud.kills} · Buff ${hud.relicsOwned.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = TextSecondary
+                    )
+                }
+
+                // Inline Master & SFX Volume Sliders
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("总音量", style = MaterialTheme.typography.labelLarge, color = TextPrimary, modifier = Modifier.width(52.dp))
+                    Slider(
+                        value = controlSettings.masterVolume,
+                        onValueChange = { v -> onUpdateControlSettings { it.copy(masterVolume = v.coerceIn(0f, 1f)) } },
+                        valueRange = 0f..1f,
+                        colors = SliderDefaults.colors(thumbColor = AmberGold, activeTrackColor = AmberGold),
+                        modifier = Modifier.weight(1f).testTag("pause_master_volume_slider")
+                    )
+                    Text("${(controlSettings.masterVolume * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = AmberGold, modifier = Modifier.width(36.dp))
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("音效", style = MaterialTheme.typography.labelLarge, color = TextPrimary, modifier = Modifier.width(52.dp))
+                    Slider(
+                        value = controlSettings.sfxVolume,
+                        onValueChange = { v -> onUpdateControlSettings { it.copy(sfxVolume = v.coerceIn(0f, 1f)) } },
+                        valueRange = 0f..1f,
+                        colors = SliderDefaults.colors(thumbColor = CyberCyan, activeTrackColor = CyberCyan),
+                        modifier = Modifier.weight(1f).testTag("pause_sfx_volume_slider")
+                    )
+                    Text("${(controlSettings.sfxVolume * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = CyberCyan, modifier = Modifier.width(36.dp))
+                }
+
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = onToggleSfx,
-                        border = BorderStroke(1.dp, if (sfxEnabled) CyberCyan else SpireBorder),
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Icon(
-                            if (sfxEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = "音效",
-                            tint = if (sfxEnabled) CyberCyan else TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (sfxEnabled) "音效开" else "音效关", color = if (sfxEnabled) CyberCyan else TextSecondary)
-                    }
-                    OutlinedButton(
-                        onClick = onToggleHaptics,
-                        border = BorderStroke(1.dp, if (hapticsEnabled) EmeraldVital else SpireBorder),
+                        onClick = { onUpdateControlSettings { it.copy(hapticsEnabled = !it.hapticsEnabled) } },
+                        border = BorderStroke(1.dp, if (controlSettings.hapticsEnabled) EmeraldVital else SpireBorder),
                         modifier = Modifier.weight(1f).height(48.dp)
                     ) {
                         Icon(
                             Icons.Default.Vibration,
                             contentDescription = "震动",
-                            tint = if (hapticsEnabled) EmeraldVital else TextSecondary,
+                            tint = if (controlSettings.hapticsEnabled) EmeraldVital else TextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text(if (hapticsEnabled) "震动开" else "震动关", color = if (hapticsEnabled) EmeraldVital else TextSecondary)
+                        Text(if (controlSettings.hapticsEnabled) "震动开" else "震动关", color = if (controlSettings.hapticsEnabled) EmeraldVital else TextSecondary)
+                    }
+                    OutlinedButton(
+                        onClick = onOpenKeybindEditor,
+                        border = BorderStroke(1.dp, CyberCyan),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("pause_keybind_button")
+                    ) {
+                        Icon(Icons.Default.OpenWith, contentDescription = "自定义键位", tint = CyberCyan, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("自定义键位", color = CyberCyan)
                     }
                 }
+
                 Button(
                     onClick = onResume,
                     colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
@@ -1090,12 +1299,24 @@ private fun PauseOverlayModal(
                 ) {
                     Text("继续战斗", fontWeight = FontWeight.Bold)
                 }
-                OutlinedButton(
-                    onClick = onSettleAndExit,
-                    border = BorderStroke(1.dp, CrimsonMoon),
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settle_exit_button")
-                ) {
-                    Text("结算并回营地", color = CrimsonMoon)
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onSaveAndExit,
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldVital, contentColor = SpireVoid),
+                        modifier = Modifier.weight(1.25f).height(48.dp).testTag("save_and_exit_button")
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = "保存并返回", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("保存进度回营地", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = onSettleAndExit,
+                        border = BorderStroke(1.dp, CrimsonMoon),
+                        modifier = Modifier.weight(0.9f).height(48.dp).testTag("settle_exit_button")
+                    ) {
+                        Text("提前结算", color = CrimsonMoon)
+                    }
                 }
             }
         }

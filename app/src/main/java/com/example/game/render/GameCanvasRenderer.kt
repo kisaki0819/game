@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.example.game.catalog.HeroCatalog
+import com.example.game.engine.HazardTileKind
 import com.example.game.engine.PickupKind
 import com.example.game.engine.PlayerActionState
 import com.example.game.engine.RoguelikeEngine
@@ -84,6 +85,7 @@ fun GameCanvasRenderer(
             scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
         }) {
             drawDungeonFloorAndWalls(engine)
+            drawHazardZones(engine)
             drawFloorDecals(engine)
             drawObstacles(engine)
             drawInteractiveProps(engine)
@@ -228,6 +230,40 @@ private fun DrawScope.drawDungeonFloorAndWalls(engine: RoguelikeEngine) {
         )
         drawCircle(color = Color(0xFF1A1426), radius = 10f, center = pos)
         drawCircle(color = accent.copy(alpha = 0.9f), radius = 5f * flicker, center = pos)
+    }
+}
+
+private fun DrawScope.drawHazardZones(engine: RoguelikeEngine) {
+    if (engine.hazardZones.isEmpty()) return
+    val pulse = 0.72f + 0.28f * sin(engine.elapsedTime * 5.2f)
+    for (hz in engine.hazardZones) {
+        val center = Offset(hz.x, hz.y)
+        val (coreColor, rimColor) = when (hz.kind) {
+            HazardTileKind.LAVA -> Color(0xFFFF5722) to Color(0xFFFFB830)
+            HazardTileKind.FROST -> Color(0xFF38BDF8) to Color(0xFFA5F3FC)
+            HazardTileKind.BOOST -> Color(0xFF00F0FF) to Color(0xFF2EE59D)
+        }
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(coreColor.copy(alpha = 0.36f * pulse), coreColor.copy(alpha = 0.14f), Color.Transparent),
+                center = center,
+                radius = hz.radius * 1.15f
+            ),
+            radius = hz.radius * 1.15f,
+            center = center
+        )
+        drawCircle(
+            color = rimColor.copy(alpha = 0.55f * pulse),
+            radius = hz.radius,
+            center = center,
+            style = Stroke(width = 2.5f)
+        )
+        drawCircle(
+            color = rimColor.copy(alpha = 0.32f),
+            radius = hz.radius * 0.55f * pulse,
+            center = center,
+            style = Stroke(width = 2f)
+        )
     }
 }
 
@@ -824,11 +860,17 @@ private fun DrawScope.drawProjectiles(engine: RoguelikeEngine) {
             val tailY = p.y - p.vy * 0.045f
             drawLine(color = c.copy(alpha = 0.52f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 2.5f, cap = StrokeCap.Round)
             drawLine(color = Color.White, start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 0.9f, cap = StrokeCap.Round)
+        } else if (!p.fromPlayer && p.radius >= 11.5f) {
+            // Giant heavy enemy plasma/frost orbs with distinct dark outer rim & pulsing inner core
+            drawCircle(color = c.copy(alpha = 0.34f), radius = p.radius * 1.75f, center = Offset(p.x, p.y))
+            drawCircle(color = Color(0xFF14091E), radius = p.radius + 2.2f, center = Offset(p.x, p.y))
+            drawCircle(color = c, radius = p.radius, center = Offset(p.x, p.y))
+            drawCircle(color = Color.White.copy(alpha = 0.92f), radius = p.radius * 0.45f, center = Offset(p.x, p.y))
         } else {
-            // Subtle velocity trail on player shots for snappy punch
-            if (p.fromPlayer) {
-                val tailX = p.x - p.vx * 0.022f
-                val tailY = p.y - p.vy * 0.022f
+            // Velocity streak on fast shots (both player bullets and fast enemy sniper/kunai darts!)
+            if (p.fromPlayer || (abs(p.vx) + abs(p.vy)) > 360f) {
+                val tailX = p.x - p.vx * 0.024f
+                val tailY = p.y - p.vy * 0.024f
                 drawLine(color = c.copy(alpha = 0.45f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 1.4f, cap = StrokeCap.Round)
             }
             drawCircle(color = c.copy(alpha = 0.40f), radius = p.radius * 1.85f, center = Offset(p.x, p.y))

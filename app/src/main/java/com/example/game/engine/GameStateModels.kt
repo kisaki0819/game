@@ -31,6 +31,25 @@ data class AfterimageGhost(
     val maxLife: Float
 )
 
+enum class MapLayoutKind(val label: String) {
+    FOUR_PILLARS("四柱殿堂"),
+    CROSS_FORTRESS("十字要塞"),
+    TWIN_CORRIDORS("双廊回廊"),
+    DIAMOND_ARENA("菱形角斗场"),
+    MAZE_BLOCKS("残垣迷阵"),
+    BRIDGE_CHAMBER("星桥大厅"),
+    RING_SANCTUM("环状祭坛")
+}
+
+enum class HazardTileKind { LAVA, FROST, BOOST }
+
+data class FloorHazardZone(
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    val kind: HazardTileKind
+)
+
 data class MetaBonuses(
     val atkMultiplier: Float = 1f,
     val bonusMaxHp: Int = 0,
@@ -40,7 +59,8 @@ data class MetaBonuses(
     val energyRegenMult: Float = 1f,
     val skillCdrMult: Float = 1f,
     val shardBonusMult: Float = 1f,
-    val luckBonus: Float = 0f
+    val luckBonus: Float = 0f,
+    val maxBagSlots: Int = 3
 )
 
 data class ObstacleRect(
@@ -187,7 +207,10 @@ data class EnemyEntity(
     var burnTimer: Float = 0f,
     var burnTickTimer: Float = 0f,
     var hitFlashTimer: Float = 0f,
-    var hitSquashTimer: Float = 0f
+    var hitSquashTimer: Float = 0f,
+    var specialTimer: Float = 1.8f,
+    var dashBurstTimer: Float = 0f,
+    var strafeSign: Float = 1f
 )
 
 data class PetRuntime(
@@ -248,6 +271,7 @@ data class HudSnapshot(
     val wave: Int = 1,
     val totalWaves: Int = 2,
     val biomeName: String = "霓虹废墟",
+    val roomLayoutName: String = "四柱殿堂",
     val mode: GameMode = GameMode.ENDLESS,
     val score: Long = 0L,
     val kills: Int = 0,
@@ -257,6 +281,7 @@ data class HudSnapshot(
     val comboTimerRatio: Float = 0f,
     val weapons: List<WeaponInstance> = emptyList(),
     val activeWeaponIndex: Int = 0,
+    val maxBagSlots: Int = 3,
     val skillCooldownRemaining: Float = 0f,
     val skillCooldownTotal: Float = 4.5f,
     val skillActiveTimer: Float = 0f,

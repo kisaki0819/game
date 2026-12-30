@@ -43,18 +43,31 @@ data class SpireRandomEvent(
 enum class RelicEffectType {
     ATK_UP,
     CRIT_UP,
+    CRIT_DMG_UP,
     FIRE_RATE_UP,
     MAX_HP_UP,
     SHIELD_REGEN_UP,
+    MOVE_SPEED_UP,
     SKILL_CDR_UP,
-    EXTRA_BULLET,
-    VAMP_KILL
+    ENERGY_POOL_UP,
+    DASH_CDR_UP,
+    FROST_PROC,
+    BURN_PROC,
+    LIGHTNING_CRIT_PROC,
+    VAMP_KILL,
+    FIRST_STRIKE_DMG,
+    EXECUTE_DMG,
+    BULLET_VELOCITY_UP,
+    GOLD_MAGNET,
+    SHIELD_SHOCKWAVE,
+    PERIODIC_HOMING_MISSILE
 }
 
 data class RoguelikeRelic(
     val id: String,
     val name: String,
     val desc: String,
+    val category: String,
     val effect: RelicEffectType,
     val value: Float,
     val accentColor: Color
@@ -73,7 +86,7 @@ object EventAndAchievementCatalog {
         BiomeTheme(
             id = "neon_ruins",
             name = "霓虹废墟",
-            subtitle = "1-X · 断电街区",
+            subtitle = "断电街区",
             floorBgHex = 0xFF0B0A18,
             tileDarkHex = 0xFF121126,
             tileLightHex = 0xFF1A1836,
@@ -84,7 +97,7 @@ object EventAndAchievementCatalog {
         BiomeTheme(
             id = "crimson_spire",
             name = "猩红回廊",
-            subtitle = "2-X · 血月地牢",
+            subtitle = "血月地牢",
             floorBgHex = 0xFF140912,
             tileDarkHex = 0xFF1F0E1B,
             tileLightHex = 0xFF2B1325,
@@ -95,7 +108,7 @@ object EventAndAchievementCatalog {
         BiomeTheme(
             id = "void_foundry",
             name = "熔炉工坊",
-            subtitle = "3-X · 失控锻炉",
+            subtitle = "失控锻炉",
             floorBgHex = 0xFF120F0A,
             tileDarkHex = 0xFF1D1811,
             tileLightHex = 0xFF292117,
@@ -104,9 +117,31 @@ object EventAndAchievementCatalog {
             hazardLabel = "超频电弧"
         ),
         BiomeTheme(
+            id = "frost_sanctum",
+            name = "霜冻密室",
+            subtitle = "寒晶遗迹",
+            floorBgHex = 0xFF07131C,
+            tileDarkHex = 0xFF0D202F,
+            tileLightHex = 0xFF142E42,
+            wallHex = 0xFF1D435E,
+            accentHex = 0xFF67E8F9,
+            hazardLabel = "寒霜裂隙"
+        ),
+        BiomeTheme(
+            id = "venom_crypt",
+            name = "翠毒地穴",
+            subtitle = "幽蚀巢窟",
+            floorBgHex = 0xFF08140E,
+            tileDarkHex = 0xFF0F241A,
+            tileLightHex = 0xFF173325,
+            wallHex = 0xFF224B36,
+            accentHex = 0xFF2EE59D,
+            hazardLabel = "腐毒沼泽"
+        ),
+        BiomeTheme(
             id = "astral_core",
             name = "星界王座",
-            subtitle = "4-X · 尖塔之巅",
+            subtitle = "尖塔之巅",
             floorBgHex = 0xFF0E081F,
             tileDarkHex = 0xFF170E33,
             tileLightHex = 0xFF221547,
@@ -116,8 +151,8 @@ object EventAndAchievementCatalog {
         )
     )
 
-    fun biomeForFloor(floor: Int): BiomeTheme {
-        val index = ((floor - 1) / 2) % biomes.size
+    fun biomeForFloor(floor: Int, biomeOffset: Int = 0): BiomeTheme {
+        val index = ((floor - 1).coerceAtLeast(0) + biomeOffset.coerceAtLeast(0)) % biomes.size
         return biomes[index]
     }
 
@@ -128,7 +163,7 @@ object EventAndAchievementCatalog {
             tag = "奇遇",
             narrative = "「请沿着箭头走，别碰那台快炸了的终端。」\n耳机里传来极其嫌弃的催促声——但屏幕里好像卡着一堆极品代码。",
             options = listOf(
-                EventOption("[砸开终端]", "暴击 +15%、攻速 +18%、魂晶 +35", Color(0xFF00F0FF), EventOutcomeType.GLITCH_OVERCLOCK),
+                EventOption("[砸开终端]", "暴击 +7%、攻速 +8%、魂晶 +30", Color(0xFF00F0FF), EventOutcomeType.GLITCH_OVERCLOCK),
                 EventOption("[乖乖听话]", "生命、护盾、蓝量全回满", Color(0xFF2EE59D), EventOutcomeType.HEAL_FULL)
             )
         ),
@@ -138,8 +173,8 @@ object EventAndAchievementCatalog {
             tag = "献祭",
             narrative = "石台上刻着一行斑驳的小字：「想要好家伙？拿点血来换，别小气。」",
             options = listOf(
-                EventOption("[割破掌心] 失去 25% 生命", "随机掉落一把橙色传说双词缀武器", Color(0xFFFF2E63), EventOutcomeType.SACRIFICE_FOR_LEGENDARY),
-                EventOption("[拜一拜就走]", "回血 +30、金币 +90、魂晶 +30", Color(0xFFFFB830), EventOutcomeType.GAIN_GOLD_AND_SHARDS)
+                EventOption("[割破掌心] 失去 25% 生命", "随机掉落一把橙色传说武器", Color(0xFFFF2E63), EventOutcomeType.SACRIFICE_FOR_LEGENDARY),
+                EventOption("[拜一拜就走]", "回血 +25、金币 +80、魂晶 +25", Color(0xFFFFB830), EventOutcomeType.GAIN_GOLD_AND_SHARDS)
             )
         ),
         SpireRandomEvent(
@@ -148,8 +183,8 @@ object EventAndAchievementCatalog {
             tag = "工坊",
             narrative = "一个戴着歪铁桶头盔的怪人正对着火星发呆：「把手里的家伙递过来，我给你敲两锤。」",
             options = listOf(
-                EventOption("[给他敲两锤]", "主武器强化 +2，额外觉醒一条词缀", Color(0xFFB366FF), EventOutcomeType.REFORGE_WEAPON),
-                EventOption("[只要补给]", "金币 +90、魂晶 +30", Color(0xFFFFB830), EventOutcomeType.GAIN_GOLD_AND_SHARDS)
+                EventOption("[给他敲两锤]", "主武器强化 +1，额外觉醒一条词缀", Color(0xFFB366FF), EventOutcomeType.REFORGE_WEAPON),
+                EventOption("[只要补给]", "金币 +80、魂晶 +25", Color(0xFFFFB830), EventOutcomeType.GAIN_GOLD_AND_SHARDS)
             )
         ),
         SpireRandomEvent(
@@ -158,27 +193,53 @@ object EventAndAchievementCatalog {
             tag = "高危",
             narrative = "缝隙里透出刺眼的橙光，但里面明显有东西在挠棺材板。",
             options = listOf(
-                EventOption("[一脚踹开]", "掉落传说武器 + 50 魂晶，惊动 2 名精英怪", Color(0xFFFF2E63), EventOutcomeType.CURSED_TREASURE),
+                EventOption("[一脚踹开]", "掉落传说武器 + 45 魂晶，惊动 2 名精英怪", Color(0xFFFF2E63), EventOutcomeType.CURSED_TREASURE),
                 EventOption("[接下悬赏]", "召唤悬赏精英，击败赚双倍积分与武器", Color(0xFF00F0FF), EventOutcomeType.SPAWN_ELITE_BOUNTY),
-                EventOption("[稳妥离开]", "攻击 +12%、生命上限 +15", Color(0xFF2EE59D), EventOutcomeType.BUY_RELIC_BOOST)
+                EventOption("[稳妥离开]", "攻击 +8%、生命上限 +12", Color(0xFF2EE59D), EventOutcomeType.BUY_RELIC_BOOST)
             )
         )
     )
 
+    /**
+     * 20 balanced, tactical Roguelike buffs across 4 archetypes (攻击 / 生存 / 机动 / 元素).
+     * Individual gains are intentionally disciplined so players assemble synergies over multiple floors
+     * rather than becoming invincible on Floor 2.
+     */
     val relics: List<RoguelikeRelic> = listOf(
-        RoguelikeRelic("rel_atk", "染血战徽", "全武器伤害 +22%", RelicEffectType.ATK_UP, 0.22f, Color(0xFFFF2E63)),
-        RoguelikeRelic("rel_crit", "红眼瞄准镜", "暴击率 +14%，刀刀见血", RelicEffectType.CRIT_UP, 0.14f, Color(0xFFFFB830)),
-        RoguelikeRelic("rel_rate", "咖啡因注射器", "攻速 +20%，停不下来", RelicEffectType.FIRE_RATE_UP, 0.20f, Color(0xFF00F0FF)),
-        RoguelikeRelic("rel_hp", "鲜血圣杯", "生命上限 +35，立回 40 HP", RelicEffectType.MAX_HP_UP, 35f, Color(0xFF2EE59D)),
-        RoguelikeRelic("rel_shield", "折光盾核", "护盾 +30，回盾大幅加速", RelicEffectType.SHIELD_REGEN_UP, 30f, Color(0xFF38BDF8)),
-        RoguelikeRelic("rel_cdr", "裂纹怀表", "主动技能冷却 -22%", RelicEffectType.SKILL_CDR_UP, 0.22f, Color(0xFFB366FF)),
-        RoguelikeRelic("rel_bullet", "分裂棱镜", "所有攻击额外 +1 发弹体", RelicEffectType.EXTRA_BULLET, 1f, Color(0xFFFF7A45)),
-        RoguelikeRelic("rel_vamp", "夜姬虎牙", "每斩 4 敌回 5 血与 15 蓝", RelicEffectType.VAMP_KILL, 5f, Color(0xFFFF4D6D))
+        // 攻击类 (Offense)
+        RoguelikeRelic("rel_atk", "磨刃油石", "全武器基础伤害 +9%", "攻击", RelicEffectType.ATK_UP, 0.09f, Color(0xFFFF2E63)),
+        RoguelikeRelic("rel_crit", "精准准星", "暴击率 +6%", "攻击", RelicEffectType.CRIT_UP, 0.06f, Color(0xFFFFB830)),
+        RoguelikeRelic("rel_crit_dmg", "致命弱点", "暴击倍率 +22%", "攻击", RelicEffectType.CRIT_DMG_UP, 0.22f, Color(0xFFFF7A45)),
+        RoguelikeRelic("rel_rate", "轻量化扳机", "攻击速度 +9%", "攻击", RelicEffectType.FIRE_RATE_UP, 0.09f, Color(0xFF00F0FF)),
+        RoguelikeRelic("rel_first_strike", "破甲尖刺", "对满血目标首击伤害 +24%", "攻击", RelicEffectType.FIRST_STRIKE_DMG, 0.24f, Color(0xFFF43F5E)),
+        RoguelikeRelic("rel_execute", "处决本能", "对低血量(<35%)敌人伤害 +22%", "攻击", RelicEffectType.EXECUTE_DMG, 0.22f, Color(0xFFFB7185)),
+
+        // 生存类 (Defense)
+        RoguelikeRelic("rel_hp", "生命嫩芽", "生命上限 +18，回复 20 生命", "生存", RelicEffectType.MAX_HP_UP, 18f, Color(0xFF2EE59D)),
+        RoguelikeRelic("rel_shield", "稳固力场", "护盾上限 +14，回盾速度略增", "生存", RelicEffectType.SHIELD_REGEN_UP, 14f, Color(0xFF38BDF8)),
+        RoguelikeRelic("rel_vamp", "嗜血獠牙", "每击杀 6 名敌人回复 4 生命", "生存", RelicEffectType.VAMP_KILL, 4f, Color(0xFFFF4D6D)),
+        RoguelikeRelic("rel_shockwave", "反震护甲", "破盾时震退周围敌人，受伤无敌 +0.2s", "生存", RelicEffectType.SHIELD_SHOCKWAVE, 0.20f, Color(0xFF60A5FA)),
+
+        // 机动与功能类 (Utility & Mobility)
+        RoguelikeRelic("rel_speed", "疾风护腿", "移动速度 +10%", "机动", RelicEffectType.MOVE_SPEED_UP, 0.10f, Color(0xFF34D399)),
+        RoguelikeRelic("rel_cdr", "精密发条", "主动技能冷却 -10%", "机动", RelicEffectType.SKILL_CDR_UP, 0.10f, Color(0xFFB366FF)),
+        RoguelikeRelic("rel_energy", "蓄能电池", "能量上限 +25，回蓝效率 +18%", "机动", RelicEffectType.ENERGY_POOL_UP, 25f, Color(0xFFFBBF24)),
+        RoguelikeRelic("rel_dash", "幻影推进器", "闪避冷却 -18%", "机动", RelicEffectType.DASH_CDR_UP, 0.18f, Color(0xFF2DD4BF)),
+        RoguelikeRelic("rel_velocity", "磁轨加速管", "弹道速度与射程 +18%", "机动", RelicEffectType.BULLET_VELOCITY_UP, 0.18f, Color(0xFF22D3EE)),
+        RoguelikeRelic("rel_magnet", "战利品磁铁", "金币收益 +25%，自动拾取范围扩大", "机动", RelicEffectType.GOLD_MAGNET, 0.25f, Color(0xFFFFD166)),
+
+        // 元素与触发类 (Elemental & Procs)
+        RoguelikeRelic("rel_frost", "寒霜附魔", "普攻 22% 概率减速敌人", "元素", RelicEffectType.FROST_PROC, 0.22f, Color(0xFF67E8F9)),
+        RoguelikeRelic("rel_burn", "余烬火种", "普攻 22% 概率附加灼烧", "元素", RelicEffectType.BURN_PROC, 0.22f, Color(0xFFFF8C42)),
+        RoguelikeRelic("rel_lightning", "静电线圈", "暴击时 35% 概率触发雷电链", "元素", RelicEffectType.LIGHTNING_CRIT_PROC, 0.35f, Color(0xFFC084FC)),
+        RoguelikeRelic("rel_homing", "微型追踪匣", "每 3 次攻击额外发射 1 发追踪微弹", "元素", RelicEffectType.PERIODIC_HOMING_MISSILE, 1f, Color(0xFFE879F9))
     )
+
+    fun relicById(id: String): RoguelikeRelic? = relics.firstOrNull { it.id == id }
 
     val achievements: List<AchievementSpec> = listOf(
         AchievementSpec("ach_first_run", "初入地牢", "完成首场尖塔冒险", 80L) { _, _, _, runs, _, _, _, _ -> runs >= 1 },
-        AchievementSpec("ach_floor_3", "血月破门", "杀入第 3 层猩红回廊", 120L) { floor, _, _, _, _, _, _, _ -> floor >= 3 },
+        AchievementSpec("ach_floor_3", "血月破门", "杀入第 3 层", 120L) { floor, _, _, _, _, _, _, _ -> floor >= 3 },
         AchievementSpec("ach_floor_8", "尖塔登顶", "通关第 8 层星界王座", 250L) { floor, _, _, _, _, _, _, _ -> floor >= 8 },
         AchievementSpec("ach_endless_15", "深渊常客", "无尽模式抵达第 15 层", 400L) { floor, _, _, _, _, _, _, _ -> floor >= 15 },
         AchievementSpec("ach_kills_50", "热身完毕", "累计击败 50 只怪物", 100L) { _, _, kills, _, _, _, _, _ -> kills >= 50 },

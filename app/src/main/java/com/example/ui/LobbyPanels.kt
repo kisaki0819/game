@@ -21,10 +21,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Upgrade
@@ -36,7 +39,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -59,6 +66,7 @@ import com.example.BuildConfig
 import com.example.data.CoopRoom
 import com.example.data.LanRoomBeacon
 import com.example.data.LeaderboardEntry
+import com.example.data.PlayerControlSettings
 import com.example.data.UserProfile
 import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
@@ -332,8 +340,13 @@ fun HeroAndSkinPanel(
 @Composable
 fun MetaTalentPanel(
     profile: UserProfile,
+    controlSettings: PlayerControlSettings,
     viewModel: MainViewModel
 ) {
+    val bagLv = controlSettings.bagLevel
+    val bagMaxLv = PlayerControlSettings.MAX_BAG_LEVEL
+    val bagCost = viewModel.backpackUpgradeCost(bagLv)
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -344,8 +357,53 @@ fun MetaTalentPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("尖塔圣殿 · 永久天赋", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                Text("尖塔圣殿 · 永久天赋与行囊", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
                 Text("对所有角色生效", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            }
+        }
+        // Featured Expandable Weapon Backpack Talent Card
+        item {
+            Surface(
+                color = EmeraldVital.copy(alpha = 0.12f),
+                border = BorderStroke(1.5.dp, EmeraldVital.copy(alpha = 0.78f)),
+                shape = RoundedCornerShape(11.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Inventory2, contentDescription = "次元行囊", tint = EmeraldVital, modifier = Modifier.size(18.dp))
+                            Text("次元行囊 (背包格数)", style = MaterialTheme.typography.titleMedium, color = EmeraldVital, fontWeight = FontWeight.Bold)
+                            Text("${controlSettings.maxBagSlots} / ${PlayerControlSettings.BASE_BAG_SLOTS + bagMaxLv} 格", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                        }
+                        Text("局内可额外拾取并携带更多武器，随时切换或锻造合成。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        LinearProgressIndicator(
+                            progress = { (bagLv.toFloat() / bagMaxLv.toFloat()).coerceIn(0f, 1f) },
+                            color = EmeraldVital,
+                            trackColor = SpireVoid,
+                            modifier = Modifier.fillMaxWidth(0.75f).height(5.dp).clip(RoundedCornerShape(3.dp))
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        onClick = { viewModel.upgradeBackpack() },
+                        enabled = bagLv < bagMaxLv && profile.soulShards >= bagCost,
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldVital, contentColor = SpireVoid),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.height(48.dp).testTag("upgrade_backpack_button")
+                    ) {
+                        Icon(Icons.Default.Upgrade, contentDescription = "扩充背包", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (bagLv >= bagMaxLv) "已满格" else "$bagCost 魂晶", fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
         items(TalentKind.entries) { kind ->
@@ -820,7 +878,10 @@ fun AchievementAndLeaderboardPanel(
 fun SettingsPanel(
     profile: UserProfile,
     displayInfo: DisplayRefreshInfo,
+    controlSettings: PlayerControlSettings,
     onSelectTargetFps: (Int) -> Unit,
+    onUpdateControlSettings: ((PlayerControlSettings) -> PlayerControlSettings) -> Unit,
+    onOpenKeybindEditor: () -> Unit,
     onUpdateDisplayName: (String) -> Unit,
     onSignOut: (() -> Unit)? = null
 ) {
@@ -831,6 +892,127 @@ fun SettingsPanel(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // 1. Audio Volume & Haptics Card
+        item {
+            Surface(
+                color = SpireSurfaceElevated,
+                border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.65f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "音量设置", tint = AmberGold)
+                        Text("音量与震动", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("总音量", style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.width(64.dp))
+                        Slider(
+                            value = controlSettings.masterVolume,
+                            onValueChange = { v -> onUpdateControlSettings { it.copy(masterVolume = v.coerceIn(0f, 1f)) } },
+                            valueRange = 0f..1f,
+                            colors = SliderDefaults.colors(thumbColor = AmberGold, activeTrackColor = AmberGold),
+                            modifier = Modifier.weight(1f).testTag("master_volume_slider")
+                        )
+                        Text("${(controlSettings.masterVolume * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = AmberGold, fontWeight = FontWeight.Bold, modifier = Modifier.width(42.dp))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("战斗音效", style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.width(64.dp))
+                        Slider(
+                            value = controlSettings.sfxVolume,
+                            onValueChange = { v -> onUpdateControlSettings { it.copy(sfxVolume = v.coerceIn(0f, 1f)) } },
+                            valueRange = 0f..1f,
+                            colors = SliderDefaults.colors(thumbColor = CyberCyan, activeTrackColor = CyberCyan),
+                            modifier = Modifier.weight(1f).testTag("sfx_volume_slider")
+                        )
+                        Text("${(controlSettings.sfxVolume * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = CyberCyan, fontWeight = FontWeight.Bold, modifier = Modifier.width(42.dp))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("触觉震动反馈", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            Text("暴击、击杀与受击时的震动反馈", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        }
+                        Switch(
+                            checked = controlSettings.hapticsEnabled,
+                            onCheckedChange = { checked -> onUpdateControlSettings { it.copy(hapticsEnabled = checked) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = SpireVoid, checkedTrackColor = EmeraldVital),
+                            modifier = Modifier.testTag("haptics_switch")
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Custom Keybinds & Layout Card
+        item {
+            Surface(
+                color = SpireSurfaceElevated,
+                border = BorderStroke(1.dp, EmeraldVital.copy(alpha = 0.65f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.OpenWith, contentDescription = "自定义键位", tint = EmeraldVital)
+                        Text("操作与自定义键位", style = MaterialTheme.typography.titleMedium, color = EmeraldVital, fontWeight = FontWeight.Bold)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("按键缩放", style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.width(64.dp))
+                        Slider(
+                            value = controlSettings.controlScale,
+                            onValueChange = { v -> onUpdateControlSettings { it.copy(controlScale = v.coerceIn(0.8f, 1.3f)) } },
+                            valueRange = 0.8f..1.3f,
+                            colors = SliderDefaults.colors(thumbColor = EmeraldVital, activeTrackColor = EmeraldVital),
+                            modifier = Modifier.weight(1f).testTag("settings_scale_slider")
+                        )
+                        Text("${(controlSettings.controlScale * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = EmeraldVital, fontWeight = FontWeight.Bold, modifier = Modifier.width(46.dp))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("左手镜像模式", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            Text("对调移动摇杆与攻击技能区位置", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                        }
+                        Switch(
+                            checked = controlSettings.leftHandedMode,
+                            onCheckedChange = { checked -> onUpdateControlSettings { it.copy(leftHandedMode = checked) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = SpireVoid, checkedTrackColor = EmeraldVital),
+                            modifier = Modifier.testTag("settings_lefthand_switch")
+                        )
+                    }
+                    Button(
+                        onClick = onOpenKeybindEditor,
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldVital, contentColor = SpireVoid),
+                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("open_keybind_editor_button")
+                    ) {
+                        Icon(Icons.Default.OpenWith, contentDescription = "打开键位编辑器", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("拖动自定义按键位置", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // 3. Refresh Rate Card
         item {
             Surface(
                 color = SpireSurfaceElevated,

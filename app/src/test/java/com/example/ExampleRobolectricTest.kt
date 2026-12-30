@@ -197,4 +197,61 @@ class ExampleRobolectricTest {
             }
         }
     }
+
+    @Test
+    fun `settings and mid run auto save persist across store restarts`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = com.example.data.LocalSettingsAndSaveStore(context, "test_commander")
+        store.updateSettings {
+            it.copy(
+                masterVolume = 0.45f,
+                sfxVolume = 0.60f,
+                hapticsEnabled = false,
+                controlScale = 1.2f,
+                leftHandedMode = true,
+                skillBtnOffsetX = -18f,
+                skillBtnOffsetY = 24f,
+                bagLevel = 3
+            )
+        }
+        val engine = com.example.game.engine.RoguelikeEngine(
+            hero = com.example.game.catalog.HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = com.example.game.catalog.HeroCatalog.petById("pet_wisp"),
+            mode = com.example.game.engine.GameMode.CAMPAIGN,
+            meta = com.example.game.engine.MetaBonuses(maxBagSlots = store.settings.value.maxBagSlots),
+            seed = 123L
+        )
+        engine.floor = 3
+        engine.gold = 155
+        engine.ownedRelics.add(com.example.game.catalog.EventAndAchievementCatalog.relics[0])
+        store.saveRun(engine.exportSaveState())
+
+        // Recreate store to confirm SharedPreferences persistence
+        val reloaded = com.example.data.LocalSettingsAndSaveStore(context, "test_commander")
+        val s = reloaded.settings.value
+        assertEquals(0.45f, s.masterVolume, 0.001f)
+        assertEquals(0.60f, s.sfxVolume, 0.001f)
+        assertEquals(false, s.hapticsEnabled)
+        assertEquals(true, s.leftHandedMode)
+        assertEquals(-18f, s.skillBtnOffsetX, 0.01f)
+        assertEquals(6, s.maxBagSlots)
+
+        val saved = reloaded.savedRun.value
+        assertNotNull(saved)
+        assertEquals(3, saved?.floor)
+        assertEquals(155, saved?.gold)
+        assertEquals(listOf("rel_atk"), saved?.ownedRelicIds)
+
+        reloaded.resetKeybinds()
+        assertEquals(0f, reloaded.settings.value.skillBtnOffsetX, 0.01f)
+        assertEquals(false, reloaded.settings.value.leftHandedMode)
+        // Resetting keybinds must NOT wipe bagLevel or volume settings
+        assertEquals(6, reloaded.settings.value.maxBagSlots)
+        assertEquals(0.45f, reloaded.settings.value.masterVolume, 0.001f)
+
+        reloaded.clearSavedRun()
+        assertEquals(null, reloaded.savedRun.value)
+    }
 }
+

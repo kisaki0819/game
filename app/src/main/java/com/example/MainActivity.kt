@@ -25,6 +25,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.data.GameRepository
 import com.example.data.LocalGameStore
+import com.example.data.LocalSettingsAndSaveStore
+import com.example.data.SavedRunState
 import com.example.game.engine.GameMode
 import com.example.game.render.DisplayRefreshInfo
 import com.example.game.render.HighRefreshRateHelper
@@ -79,7 +81,11 @@ class MainActivity : ComponentActivity() {
 
 private sealed interface ActiveScreen {
     data object Lobby : ActiveScreen
-    data class Playing(val mode: GameMode, val seed: Long) : ActiveScreen
+    data class Playing(
+        val mode: GameMode,
+        val seed: Long,
+        val resumeSave: SavedRunState? = null
+    ) : ActiveScreen
 }
 
 private fun isFirebaseAvailable(context: Context): Boolean {
@@ -177,7 +183,8 @@ private fun GameRoot(
                 } else {
                     LocalGameStore(app)
                 }
-                MainViewModel(store, currentUserId, initialDisplayName)
+                val settingsStore = LocalSettingsAndSaveStore(app, currentUserId)
+                MainViewModel(store, currentUserId, initialDisplayName, settingsStore)
             }
         }
     )
@@ -192,7 +199,10 @@ private fun GameRoot(
                 displayInfo = displayInfo,
                 onApplyFps = onApplyFps,
                 onStartGame = { mode, seed ->
-                    activeScreen = ActiveScreen.Playing(mode, seed)
+                    activeScreen = ActiveScreen.Playing(mode, seed, resumeSave = null)
+                },
+                onResumeGame = { saved ->
+                    activeScreen = ActiveScreen.Playing(saved.gameMode, saved.seed, resumeSave = saved)
                 },
                 onSignOut = if (useCloudFirestore && credentialManager != null) {
                     {
@@ -206,19 +216,21 @@ private fun GameRoot(
         is ActiveScreen.Playing -> {
             val profile = viewModel.currentProfileOrDefault()
             val meta = viewModel.computeMetaBonuses(profile)
-            key(restartNonce, screen.seed, screen.mode) {
+            key(restartNonce, screen.seed, screen.mode, screen.resumeSave?.savedAtMillis) {
                 GameplayScreen(
                     profile = profile,
                     metaBonuses = meta,
                     mode = screen.mode,
                     seed = screen.seed,
+                    savedRun = screen.resumeSave,
                     viewModel = viewModel,
                     onExitToLobby = {
                         activeScreen = ActiveScreen.Lobby
                     },
                     onRestartRun = {
+                        viewModel.clearSavedRun()
                         restartNonce++
-                        activeScreen = ActiveScreen.Playing(screen.mode, System.currentTimeMillis())
+                        activeScreen = ActiveScreen.Playing(screen.mode, System.currentTimeMillis(), resumeSave = null)
                     }
                 )
             }

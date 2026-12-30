@@ -22,6 +22,10 @@ enum class EnemyKind {
     CRIMSON_SLIME,
     RAIL_SNIPER,
     VOID_KNIGHT,
+    FROST_ELEMENTAL,
+    VENOM_SPIDER,
+    MECHA_TURRET,
+    SHADOW_ASSASSIN,
     ELITE_VALKYRIE,
     BOSS_OVERLORD
 }
@@ -133,6 +137,10 @@ object PixelSpriteAtlas {
             EnemyKind.SPIRE_CULTIST -> R.drawable.sprite_enemy_cultist
             EnemyKind.CYBER_DRONE, EnemyKind.CRIMSON_SLIME -> R.drawable.sprite_enemy_wraith
             EnemyKind.RAIL_SNIPER, EnemyKind.VOID_KNIGHT -> R.drawable.sprite_enemy_knight
+            EnemyKind.FROST_ELEMENTAL -> R.drawable.sprite_enemy_frost
+            EnemyKind.VENOM_SPIDER -> R.drawable.sprite_enemy_spider
+            EnemyKind.MECHA_TURRET -> R.drawable.sprite_enemy_turret
+            EnemyKind.SHADOW_ASSASSIN -> R.drawable.sprite_enemy_assassin
             EnemyKind.ELITE_VALKYRIE, EnemyKind.BOSS_OVERLORD -> R.drawable.sprite_enemy_boss
         }
         return loadDrawable(resId)

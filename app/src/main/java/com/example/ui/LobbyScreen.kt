@@ -21,16 +21,19 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.SavedRunState
 import com.example.data.UserProfile
 import com.example.game.catalog.HeroCatalog
 import com.example.game.engine.GameMode
@@ -91,6 +95,7 @@ fun LobbyScreen(
     displayInfo: DisplayRefreshInfo,
     onApplyFps: (Int) -> Unit,
     onStartGame: (mode: GameMode, seed: Long) -> Unit,
+    onResumeGame: (SavedRunState) -> Unit,
     onSignOut: (() -> Unit)? = null
 ) {
     val profileState by viewModel.profileState.collectAsStateWithLifecycle()
@@ -102,9 +107,12 @@ fun LobbyScreen(
     val isLanActive by viewModel.isLanActive.collectAsStateWithLifecycle()
     val localIp by viewModel.localIp.collectAsStateWithLifecycle()
     val toast by viewModel.statusToast.collectAsStateWithLifecycle()
+    val controlSettings by viewModel.controlSettings.collectAsStateWithLifecycle()
+    val savedRun by viewModel.savedRun.collectAsStateWithLifecycle()
 
     var activeTab by remember { mutableStateOf(LobbyTab.HEROES) }
     var selectedMode by remember { mutableStateOf(GameMode.ENDLESS) }
+    var showKeybindEditor by remember { mutableStateOf(false) }
 
     LaunchedEffect(toast) {
         if (toast != null) {
@@ -184,11 +192,18 @@ fun LobbyScreen(
                         LeftHeroLaunchCard(
                             profile = profile,
                             selectedMode = selectedMode,
+                            savedRun = savedRun,
                             onSelectMode = { selectedMode = it },
                             onLaunch = {
                                 onStartGame(selectedMode, System.currentTimeMillis())
                             },
-                            modifier = Modifier.width(278.dp).fillMaxHeight()
+                            onResumeRun = { saved ->
+                                onResumeGame(saved)
+                            },
+                            onDiscardSave = {
+                                viewModel.clearSavedRun()
+                            },
+                            modifier = Modifier.width(284.dp).fillMaxHeight()
                         )
 
                         // Right Panel: Dungeon-trimmed dark obsidian container
@@ -207,6 +222,7 @@ fun LobbyScreen(
                                     )
                                     LobbyTab.TALENTS -> MetaTalentPanel(
                                         profile = profile,
+                                        controlSettings = controlSettings,
                                         viewModel = viewModel
                                     )
                                     LobbyTab.PETS -> PetSanctuaryPanel(
@@ -248,10 +264,13 @@ fun LobbyScreen(
                                     LobbyTab.SETTINGS -> SettingsPanel(
                                         profile = profile,
                                         displayInfo = displayInfo,
+                                        controlSettings = controlSettings,
                                         onSelectTargetFps = { fps ->
                                             onApplyFps(fps)
                                             viewModel.updateTargetFps(fps)
                                         },
+                                        onUpdateControlSettings = { viewModel.updateControlSettings(it) },
+                                        onOpenKeybindEditor = { showKeybindEditor = true },
                                         onUpdateDisplayName = { viewModel.updateDisplayName(it) },
                                         onSignOut = onSignOut
                                     )
@@ -261,6 +280,15 @@ fun LobbyScreen(
                     }
                 }
             }
+        }
+
+        if (showKeybindEditor) {
+            KeybindEditorModal(
+                settings = controlSettings,
+                onUpdateSettings = { viewModel.updateControlSettings(it) },
+                onResetKeybinds = { viewModel.resetKeybinds() },
+                onDismiss = { showKeybindEditor = false }
+            )
         }
 
         if (toast != null) {
@@ -375,8 +403,11 @@ private fun LobbyTopBar(
 private fun LeftHeroLaunchCard(
     profile: UserProfile,
     selectedMode: GameMode,
+    savedRun: SavedRunState?,
     onSelectMode: (GameMode) -> Unit,
     onLaunch: () -> Unit,
+    onResumeRun: (SavedRunState) -> Unit,
+    onDiscardSave: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -487,8 +518,49 @@ private fun LeftHeroLaunchCard(
                 }
             }
 
-            // Bottom mode select + bold launch button
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            // Bottom resume save + mode select + bold launch button
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (savedRun != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = { onResumeRun(savedRun) },
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldVital, contentColor = SpireVoid),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("resume_saved_run_button")
+                        ) {
+                            Icon(Icons.Default.Restore, contentDescription = "继续存档", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "继续 F${savedRun.floor} · ${savedRun.ownedRelicIds.size}Buff",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            color = SpireVoid,
+                            border = BorderStroke(1.dp, CrimsonMoon.copy(alpha = 0.7f)),
+                            shape = RoundedCornerShape(9.dp)
+                        ) {
+                            IconButton(
+                                onClick = onDiscardSave,
+                                modifier = Modifier.testTag("discard_saved_run_button")
+                            ) {
+                                Icon(
+                                    Icons.Default.DeleteOutline,
+                                    contentDescription = "删除存档",
+                                    tint = CrimsonMoon
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ModeChip(
                         label = "无尽深渊",
@@ -513,7 +585,7 @@ private fun LeftHeroLaunchCard(
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonMoon, contentColor = TextPrimary),
                     border = BorderStroke(1.5.dp, Color(0xFFFF8FAB)),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().height(50.dp).testTag("start_game_button")
+                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("start_game_button")
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = "出发", modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(4.dp))

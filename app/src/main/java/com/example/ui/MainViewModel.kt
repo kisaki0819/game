@@ -9,7 +9,10 @@ import com.example.data.GameStore
 import com.example.data.LanCoopManager
 import com.example.data.LanRoomBeacon
 import com.example.data.LeaderboardEntry
+import com.example.data.LocalSettingsAndSaveStore
+import com.example.data.PlayerControlSettings
 import com.example.data.RemotePeerPacket
+import com.example.data.SavedRunState
 import com.example.data.UserProfile
 import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
@@ -47,10 +50,19 @@ enum class TalentKind(val fieldKey: String, val title: String, val desc: String,
 class MainViewModel(
     private val repository: GameStore,
     val currentUserId: String,
-    private val initialDisplayName: String
+    private val initialDisplayName: String,
+    private val settingsStore: LocalSettingsAndSaveStore? = null
 ) : ViewModel() {
 
     val lanManager = LanCoopManager()
+
+    private val _fallbackSettings = MutableStateFlow(PlayerControlSettings())
+    val controlSettings: StateFlow<PlayerControlSettings> =
+        settingsStore?.settings ?: _fallbackSettings.asStateFlow()
+
+    private val _fallbackSavedRun = MutableStateFlow<SavedRunState?>(null)
+    val savedRun: StateFlow<SavedRunState?> =
+        settingsStore?.savedRun ?: _fallbackSavedRun.asStateFlow()
 
     private val _statusToast = MutableStateFlow<String?>(null)
     val statusToast: StateFlow<String?> = _statusToast.asStateFlow()
@@ -182,11 +194,89 @@ class MainViewModel(
         energyRegenMult = 1f + profile.energyLevel * 0.12f,
         skillCdrMult = (1f - profile.energyLevel * 0.025f).coerceAtLeast(0.5f),
         shardBonusMult = 1f + profile.greedLevel * 0.15f,
-        luckBonus = profile.greedLevel * 0.04f
+        luckBonus = profile.greedLevel * 0.04f,
+        maxBagSlots = controlSettings.value.maxBagSlots
     )
 
     fun clearToast() {
         _statusToast.value = null
+    }
+
+    fun updateControlSettings(transform: (PlayerControlSettings) -> PlayerControlSettings) {
+        if (settingsStore != null) {
+            settingsStore.updateSettings(transform)
+        } else {
+            _fallbackSettings.value = transform(_fallbackSettings.value)
+        }
+    }
+
+    fun resetKeybinds() {
+        if (settingsStore != null) {
+            settingsStore.resetKeybinds()
+        } else {
+            _fallbackSettings.value = _fallbackSettings.value.copy(
+                controlScale = 1.0f,
+                leftHandedMode = false,
+                moveStickOffsetX = 0f,
+                moveStickOffsetY = 0f,
+                aimStickOffsetX = 0f,
+                aimStickOffsetY = 0f,
+                skillBtnOffsetX = 0f,
+                skillBtnOffsetY = 0f,
+                dashBtnOffsetX = 0f,
+                dashBtnOffsetY = 0f,
+                swapBtnOffsetX = 0f,
+                swapBtnOffsetY = 0f,
+                bagBtnOffsetX = 0f,
+                bagBtnOffsetY = 0f
+            )
+        }
+        _statusToast.value = "按键布局已恢复默认"
+    }
+
+    fun saveMidRun(state: SavedRunState) {
+        if (settingsStore != null) {
+            settingsStore.saveRun(state)
+        } else {
+            _fallbackSavedRun.value = state
+        }
+    }
+
+    fun clearSavedRun() {
+        if (settingsStore != null) {
+            settingsStore.clearSavedRun()
+        } else {
+            _fallbackSavedRun.value = null
+        }
+    }
+
+    fun backpackUpgradeCost(bagLevel: Int): Long = 90L + bagLevel * 75L
+
+    fun upgradeBackpack() {
+        val current = controlSettings.value
+        if (current.bagLevel >= PlayerControlSettings.MAX_BAG_LEVEL) {
+            _statusToast.value = "次元行囊已扩充至最大容量 (${current.maxBagSlots}格)"
+            return
+        }
+        val profile = currentProfileOrDefault()
+        val cost = backpackUpgradeCost(current.bagLevel)
+        if (profile.soulShards < cost) {
+            _statusToast.value = "魂晶不足（扩充背包需要 $cost 魂晶）"
+            return
+        }
+        val nextLevel = current.bagLevel + 1
+        val nextSlots = PlayerControlSettings.BASE_BAG_SLOTS + nextLevel
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("soulShards" to (profile.soulShards - cost))
+            ).onSuccess {
+                updateControlSettings { it.copy(bagLevel = nextLevel) }
+                _statusToast.value = "次元行囊扩充成功！当前上限 $nextSlots 格"
+            }.onFailure {
+                _statusToast.value = "背包扩充失败：${it.localizedMessage}"
+            }
+        }
     }
 
     fun talentCost(currentLevel: Long): Long = 50L + currentLevel * 45L
