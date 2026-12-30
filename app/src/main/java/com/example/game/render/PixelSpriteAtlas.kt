@@ -1,11 +1,19 @@
 package com.example.game.render
 
+import android.content.Context
+import android.content.res.Resources
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.annotation.DrawableRes
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.example.R
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.PetSpec
-import com.example.game.catalog.SkinPalette
+import com.example.game.catalog.WeaponTemplate
 
 enum class EnemyKind {
     CYBER_DRONE,
@@ -18,38 +26,125 @@ enum class EnemyKind {
 }
 
 /**
- * Generates crisp nearest-neighbor 16x16 & 24x24 2D pixel-art sprites for female heroines,
- * all 12 skins, pets, enemies, bosses, chests, and shrines. Cached in memory for zero GC churn at 120Hz+.
+ * Loads and caches high-detail transparent pixel-art PNG sprites (256px heroines, 224px anime-girl pets,
+ * 160px pixel weapons, and 192px–224px gothic dungeon enemies & bosses) with nearest-neighbor clarity
+ * and zero per-frame allocations at 120Hz–240Hz.
  */
 object PixelSpriteAtlas {
-    private val heroineCache = HashMap<String, ImageBitmap>()
-    private val petCache = HashMap<String, ImageBitmap>()
-    private val enemyCache = HashMap<EnemyKind, ImageBitmap>()
-    private val propCache = HashMap<String, ImageBitmap>()
-    private var lilithPortraitCache: ImageBitmap? = null
+    @Volatile
+    private var appResources: Resources? = null
 
-    fun heroineSprite(heroId: String, skinId: String, frame: Int): ImageBitmap {
-        val key = "${heroId}_${skinId}_${frame % 2}"
-        return heroineCache.getOrPut(key) {
-            val palette = HeroCatalog.skinById(skinId).palette
-            buildHeroineSprite(heroId, palette, frame % 2)
+    private val drawableCache = HashMap<Int, ImageBitmap>()
+    private val propCache = HashMap<String, ImageBitmap>()
+    private val skinFilterCache = HashMap<String, ColorFilter?>()
+    private val enemyFilterCache = HashMap<EnemyKind, ColorFilter?>()
+
+    private val fallbackPixel: ImageBitmap by lazy {
+        Bitmap.createBitmap(intArrayOf(0x00000000), 1, 1, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+
+    fun init(context: Context) {
+        if (appResources == null) {
+            appResources = context.applicationContext.resources
         }
     }
 
-    fun lilithPixelPortrait(): ImageBitmap {
-        lilithPortraitCache?.let { return it }
-        val skin = HeroCatalog.defaultSkinForHero("lilith").palette
-        val bmp = buildLilithPortrait(skin)
-        lilithPortraitCache = bmp
-        return bmp
+    private fun loadDrawable(@DrawableRes resId: Int): ImageBitmap {
+        synchronized(drawableCache) {
+            drawableCache[resId]?.let { return it }
+            val res = appResources ?: return fallbackPixel
+            val opts = BitmapFactory.Options().apply {
+                inScaled = false
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = BitmapFactory.decodeResource(res, resId, opts) ?: return fallbackPixel
+            val img = decoded.asImageBitmap()
+            drawableCache[resId] = img
+            return img
+        }
     }
 
-    fun petSprite(pet: PetSpec): ImageBitmap {
-        return petCache.getOrPut(pet.id) { buildPetSprite(pet) }
+    fun heroineSprite(heroId: String, @Suppress("UNUSED_PARAMETER") skinId: String = "", @Suppress("UNUSED_PARAMETER") frame: Int = 0): ImageBitmap {
+        val hero = HeroCatalog.heroById(heroId)
+        return loadDrawable(hero.portraitRes)
     }
+
+    fun petSprite(pet: PetSpec): ImageBitmap = loadDrawable(pet.spriteRes)
+
+    fun weaponSprite(template: WeaponTemplate): ImageBitmap = loadDrawable(template.spriteRes)
 
     fun enemySprite(kind: EnemyKind): ImageBitmap {
-        return enemyCache.getOrPut(kind) { buildEnemySprite(kind) }
+        val resId = when (kind) {
+            EnemyKind.SPIRE_CULTIST -> R.drawable.sprite_enemy_cultist
+            EnemyKind.CYBER_DRONE, EnemyKind.CRIMSON_SLIME -> R.drawable.sprite_enemy_wraith
+            EnemyKind.RAIL_SNIPER, EnemyKind.VOID_KNIGHT -> R.drawable.sprite_enemy_knight
+            EnemyKind.ELITE_VALKYRIE, EnemyKind.BOSS_OVERLORD -> R.drawable.sprite_enemy_boss
+        }
+        return loadDrawable(resId)
+    }
+
+    /**
+     * Subtle palette tint for alternate heroine skins so all 12 skins look visibly distinct
+     * while preserving 100% of the crisp high-detail pixel-art shading and outlines.
+     */
+    fun skinColorFilter(skinId: String): ColorFilter? {
+        return skinFilterCache.getOrPut(skinId) {
+            val skin = HeroCatalog.skinById(skinId)
+            if (skin.isDefault) return@getOrPut null
+            val c = skin.accentColor
+            // Blend 28% skin hue tint while keeping contrast crisp
+            val r = 0.78f + c.red * 0.34f
+            val g = 0.78f + c.green * 0.34f
+            val b = 0.78f + c.blue * 0.34f
+            ColorFilter.colorMatrix(
+                ColorMatrix(
+                    floatArrayOf(
+                        r, 0f, 0f, 0f, c.red * 22f,
+                        0f, g, 0f, 0f, c.green * 22f,
+                        0f, 0f, b, 0f, c.blue * 22f,
+                        0f, 0f, 0f, 1f, 0f
+                    )
+                )
+            )
+        }
+    }
+
+    fun enemyColorFilter(kind: EnemyKind): ColorFilter? {
+        return enemyFilterCache.getOrPut(kind) {
+            when (kind) {
+                EnemyKind.CRIMSON_SLIME -> ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            1.35f, 0f, 0f, 0f, 36f,
+                            0f, 0.58f, 0f, 0f, 0f,
+                            0f, 0f, 0.85f, 0f, 14f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                )
+                EnemyKind.RAIL_SNIPER -> ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            0.72f, 0f, 0f, 0f, 0f,
+                            0f, 1.08f, 0f, 0f, 12f,
+                            0f, 0f, 1.32f, 0f, 28f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                )
+                EnemyKind.ELITE_VALKYRIE -> ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            1.18f, 0f, 0f, 0f, 22f,
+                            0f, 0.98f, 0f, 0f, 14f,
+                            0f, 0f, 0.72f, 0f, 0f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                )
+                else -> null
+            }
+        }
     }
 
     fun propSprite(propKey: String): ImageBitmap {
@@ -66,391 +161,68 @@ object PixelSpriteAtlas {
                 pixels[y * w + x] = colorMap[row[x]] ?: 0x00000000
             }
         }
-        val bitmap = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
-        return bitmap.asImageBitmap()
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
 
-    private fun buildHeroineSprite(heroId: String, p: SkinPalette, frame: Int): ImageBitmap {
-        val skin = 0xFFFFDFC4.toInt()
-        val blush = 0xFFFFA6B8.toInt()
+    private fun buildPropSprite(propKey: String): ImageBitmap {
         val outline = 0xFF0A0814.toInt()
-        val boot = 0xFF151226.toInt()
-
-        val rows = when (heroId) {
-            "lumina" -> listOf(
-                "....oooooooo....",
-                "..ooHHHHHHHHoo..",
-                ".oHHhHHHHHHhHHo.",
-                "oHHoHHHHHHHHoHHo",
-                "oHoHSSSSSSSSHoHo",
-                "oHoSEESSSSEESoHo",
-                ".o.SBSSSSSSBS.o.",
-                "...oTTTTTTTTTo..",
-                "..oOOTTTTTTTOOo.",
-                "..oOOOGGGGGOOOo.",
-                "...oOOTTTTOOOo..",
-                "...oOOoOOoOOo...",
-                if (frame == 0) "....oBo..oBo...." else "...oBo....oBo...",
-                if (frame == 0) "....oo....oo...." else "...oo......oo...",
-                "................",
-                "................"
-            )
-            "nova" -> listOf(
-                "......oooo......",
-                ".....oTTTTTo....",
-                "....oOOOOOOo....",
-                "..ooOOTTTTOOoo..",
-                ".oOOoHHHHHHoOOo.",
-                "..oHHSSSSSSHHo..",
-                "..oHSEESSEESHo..",
-                "..oHHSBSSBSHHo..",
-                "..oOOTGGGGTOOo..",
-                ".oOOOTTTTTTOOOo.",
-                ".oOOTOOOOOOTOOo.",
-                "..oOOTTTTTTOOo..",
-                if (frame == 0) "...oBo....oBo..." else "....oBo..oBo....",
-                "....oo....oo....",
-                "................",
-                "................"
-            )
-            "lilith" -> listOf(
-                "...oo......oo...",
-                "..oGGooooooGGo..",
-                "..oHHHHHHHHHHo..",
-                ".oHHhHHHHHHhHHo.",
-                ".oHHSSSSSSSSHHo.",
-                ".oHSEESSSSEESHo.",
-                "..oHSBSSSSBSHo..",
-                "..oOOTTTTTTOOo..",
-                ".oOOGOTTTTOGOOo.",
-                ".oOOOTTTTTTOOOo.",
-                ".oOOTOOOOOOTOOo.",
-                "..oOOoOOOOoOOo..",
-                if (frame == 0) "...oBo....oBo..." else "....oBo..oBo....",
-                "...oo......oo...",
-                "................",
-                "................"
-            )
-            else -> listOf( // Iceya - sleek bob cyber-blade heroine
-                "....oooooooo....",
-                "...oHHHHHHHHo...",
-                "..oHHhHHHHhHHo..",
-                "..oHHGGGGGGHHo..",
-                "..oHSSSSSSSSHo..",
-                "..oHSEESSEESHo..",
-                "..oHSBSSSSBSHo..",
-                "...oTTTTTTTTTo..",
-                "..oOOGTTTTGOOo..",
-                "..oOOOTTTTOOOo..",
-                "...oOOTTTTOOo...",
-                "...oOOo..oOOo...",
-                if (frame == 0) "...oBo....oBo..." else "....oBo..oBo....",
-                "...oo......oo...",
-                "................",
-                "................"
-            )
-        }
-
-        val fixedRows = rows.mapIndexed { idx, row ->
-            if (idx <= 7) row.replace('B', 'P') else row.replace('B', 'K')
-        }
-        return renderGrid(
-            fixedRows,
-            mapOf(
-                'o' to outline,
-                'H' to p.hair,
-                'h' to p.hairHighlight,
-                'S' to skin,
-                'P' to blush,
-                'E' to p.eye,
-                'O' to p.outfitMain,
-                'T' to p.outfitTrim,
-                'G' to p.glow,
-                'K' to boot
-            )
-        )
-    }
-
-    private fun buildLilithPortrait(p: SkinPalette): ImageBitmap {
-        val rows = listOf(
-            "........................",
-            "....oo............oo....",
-            "...oGGoo........ooGGo...",
-            "...oGGGGooooooooGGGGo...",
-            "....ooHHHHHHHHHHHHoo....",
-            "...oHHhHHHHHHHHHHhHHo...",
-            "..oHHHHhHHHHHHHHhHHHHo..",
-            "..oHHHHHHHHHHHHHHHHHHo..",
-            ".oHHHooSSSSSSSSSSooHHHo.",
-            ".oHHHoSSSSSSSSSSSSoHHHo.",
-            ".oHHoSSEEoSSSSoEESSHoHo.",
-            ".oHHoSSEGoSSSSoGESSHoHo.",
-            ".oHHoSSPPSSSSSSPPSSHoHo.",
-            "..oHHoSSSSSooSSSSSoHHo..",
-            "..oHHHoSSSSSSSSSSoHHHo..",
-            "...oHHooTTTTTTTTooHHo...",
-            "..oOOOOTGGGGGGGGTOOOOo..",
-            ".oOOOTTOOOOOOOOOOTTOOOo.",
-            ".oOOTTOOGGTTTTGGOOTTOOo.",
-            "oOOTTOOOOTTTTTTOOOOTTOOo",
-            "oOOTOOOOOTTTTTTOOOOOTOOo",
-            "oOOOOOOOOTTTTTTOOOOOOOOo",
-            "oOOOOOOOTTTTTTTTOOOOOOOo",
-            "........................"
-        )
-        return renderGrid(
-            rows,
-            mapOf(
-                'o' to 0xFF0A0814.toInt(),
-                'H' to p.hair,
-                'h' to p.hairHighlight,
-                'S' to 0xFFFFE2CC.toInt(),
-                'P' to 0xFFFF9BB0.toInt(),
-                'E' to p.eye,
-                'G' to p.glow,
-                'O' to p.outfitMain,
-                'T' to p.outfitTrim
-            )
-        )
-    }
-
-    private fun buildPetSprite(pet: PetSpec): ImageBitmap {
-        val rows = listOf(
-            "....oooo....",
-            "..ooGGGGoo..",
-            ".oGGPPPPGGoo",
-            "oGPPPWWPPPG.",
-            "oGPPEPPPEPG.",
-            "oGPPPPPPPPG.",
-            ".oGGPPPPGG..",
-            "..ooGGGGoo..",
-            "....oooo....",
-            "............",
-            "............",
-            "............"
-        )
-        return renderGrid(
-            rows,
-            mapOf(
-                'o' to 0xFF0A0814.toInt(),
-                'P' to pet.primaryColor,
-                'G' to pet.glowColor,
-                'W' to 0xFFFFFFFF.toInt(),
-                'E' to 0xFF0D0B1A.toInt()
-            )
-        )
-    }
-
-    private fun buildEnemySprite(kind: EnemyKind): ImageBitmap {
-        return when (kind) {
-            EnemyKind.CRIMSON_SLIME -> renderGrid(
-                listOf(
-                    "................",
-                    ".....oooooo.....",
-                    "...ooRRRRRRoo...",
-                    "..oRRhRRRRRRRo..",
-                    ".oRRhRRRRRRRRRo.",
-                    ".oRREERRRREERRo.",
-                    "oRRRERRRRRERRRRo",
-                    "oRRRRRRRRRRRRRRo",
-                    "oRRRRRRRRRRRRRRo",
-                    ".oDDDDDDDDDDDDo.",
-                    "..oooooooooooo..",
-                    "................"
-                ),
-                mapOf(
-                    'o' to 0xFF140812.toInt(),
-                    'R' to 0xFFFF2E63.toInt(),
-                    'h' to 0xFFFF94B2.toInt(),
-                    'D' to 0xFF99123B.toInt(),
-                    'E' to 0xFFFFE066.toInt()
-                )
-            )
-            EnemyKind.CYBER_DRONE -> renderGrid(
-                listOf(
-                    ".....oooooo.....",
-                    "...ooMMMMMMoo...",
-                    "..oMMCCCCCMMMo..",
-                    ".oMMCCWWWWCCMMo.",
-                    "oMMMCCWCCWCCMMMo",
-                    "oMMMMMMMMMMMMMMo",
-                    ".oMMoCCCCCCoMMo.",
-                    "..oo..oooo..oo..",
-                    "....oo....oo....",
-                    "................"
-                ),
-                mapOf(
-                    'o' to 0xFF090B14.toInt(),
-                    'M' to 0xFF3B4266.toInt(),
-                    'C' to 0xFF00F0FF.toInt(),
-                    'W' to 0xFFFFFFFF.toInt()
-                )
-            )
-            EnemyKind.SPIRE_CULTIST -> renderGrid(
-                listOf(
-                    "......oooo......",
-                    ".....oVVVVo.....",
-                    "....oVVVVVVo....",
-                    "...oVVooooVVo...",
-                    "...oVoGooGoVo...",
-                    "..oVVVooooVVVo..",
-                    "..oVVVVGGVVVVo..",
-                    ".oVVVVVGGVVVVVo.",
-                    ".oVVVVVVVVVVVVo.",
-                    "..oVVVVVVVVVVo..",
-                    "...ooVV..VVoo...",
-                    ".....oo..oo....."
-                ),
-                mapOf(
-                    'o' to 0xFF0D061A.toInt(),
-                    'V' to 0xFF5B21B6.toInt(),
-                    'G' to 0xFFFFB830.toInt()
-                )
-            )
-            EnemyKind.RAIL_SNIPER -> renderGrid(
-                listOf(
-                    "....oooooooo....",
-                    "...oDDDDDDDDo...",
-                    "..oDDAAAAAAADo..",
-                    "..oDAoRRRRoADo..",
-                    "..oDDDDDDDDDDo..",
-                    ".oDDDDGGGGDDDDoo",
-                    "oDDDDDGGGGDDDDDo",
-                    ".oDDDDDDDDDDDDo.",
-                    "..oDDo....oDDo..",
-                    "..ooo......ooo.."
-                ),
-                mapOf(
-                    'o' to 0xFF0A0814.toInt(),
-                    'D' to 0xFF2C2A4A.toInt(),
-                    'A' to 0xFF64748B.toInt(),
-                    'R' to 0xFFFF2E63.toInt(),
-                    'G' to 0xFFFFB830.toInt()
-                )
-            )
-            EnemyKind.VOID_KNIGHT -> renderGrid(
-                listOf(
-                    "..oo........oo..",
-                    ".oGGo..oo..oGGo.",
-                    "..oGGooMMooGGo..",
-                    "..oMMMMMMMMMMo..",
-                    "..oMMoGooGoMMo..",
-                    ".oMMMMMMMMMMMMo.",
-                    ".oMMGGMMMMGGMMo.",
-                    "oMMMMGGGGGGMMMMo",
-                    "oMMMMMMGGMMMMMMo",
-                    ".oMMMMMMMMMMMMo.",
-                    "..oMMMo..oMMMo..",
-                    "..oooo....oooo.."
-                ),
-                mapOf(
-                    'o' to 0xFF080512.toInt(),
-                    'M' to 0xFF332954.toInt(),
-                    'G' to 0xFFB366FF.toInt()
-                )
-            )
-            EnemyKind.ELITE_VALKYRIE -> renderGrid(
-                listOf(
-                    "oo............oo",
-                    "oGoo..oooo..ooGo",
-                    ".oGGooRRRRooGGo.",
-                    "..oRRRRRRRRRRo..",
-                    "..oRRoGooGoRRo..",
-                    ".oRRRRRRRRRRRRo.",
-                    "oGGGRRGGGGRRGGGo",
-                    ".oGGRRRRRRRRGGo.",
-                    "..oRRRRRRRRRRo..",
-                    "...oRRo..oRRo...",
-                    "...ooo....ooo...",
-                    "................"
-                ),
-                mapOf(
-                    'o' to 0xFF0A0814.toInt(),
-                    'R' to 0xFF881337.toInt(),
-                    'G' to 0xFFFFD166.toInt()
-                )
-            )
-            EnemyKind.BOSS_OVERLORD -> renderGrid(
-                listOf(
-                    "..oo....oo....oo..",
-                    ".oGGo..oGGo..oGGo.",
-                    "..oGGooGGGGooGGo..",
-                    ".oRRRRRRRRRRRRRRo.",
-                    "oRRRRGGGGGGGGRRRRo",
-                    "oRRRRoCCooCCoRRRRo",
-                    "oRRRRoCWooWCoRRRRo",
-                    "oRRRRRooooooRRRRRo",
-                    ".oRRGGRRRRRRGGRRo.",
-                    "oRRGGGRRGGGRRGGGRo",
-                    "oRRRRRGGGGGGGRRRRo",
-                    "oRRRRRRRRRRRRRRRRo",
-                    ".oRRRRRRRRRRRRRRo.",
-                    "..oRRRRooooRRRRo..",
-                    "...oooo....oooo..."
-                ),
-                mapOf(
-                    'o' to 0xFF08040E.toInt(),
-                    'R' to 0xFF7F1D1D.toInt(),
-                    'G' to 0xFFFFB830.toInt(),
-                    'C' to 0xFF00F0FF.toInt(),
-                    'W' to 0xFFFFFFFF.toInt()
-                )
-            )
-        }
-    }
-
-    private fun buildPropSprite(key: String): ImageBitmap {
-        return when (key) {
+        val gold = 0xFFFFB830.toInt()
+        val goldLight = 0xFFFFE58F.toInt()
+        val wood = 0xFF6B3E26.toInt()
+        val woodDark = 0xFF422416.toInt()
+        val cyan = 0xFF00F0FF.toInt()
+        val purple = 0xFFB366FF.toInt()
+        val stone = 0xFF46425E.toInt()
+        val stoneLight = 0xFF706B94.toInt()
+        return when (propKey) {
             "chest" -> renderGrid(
                 listOf(
-                    "..oooooooooo..",
-                    ".oGGGGGGGGGGoo",
-                    "oGYYYYYYYYYYGo",
-                    "oGooooooooooGo",
-                    "oGYYYYGGYYYYGo",
-                    "oGYYYYGGYYYYGo",
-                    "oGYYYYYYYYYYGo",
-                    ".oooooooooooo."
+                    "...oooooooooooooooo..",
+                    "..oGGGGGGGGGGGGGGGGoo",
+                    ".oGLLWWWWWWWWWWWWLLGo",
+                    ".oGWWGGGGGGGGGGGGWWGo",
+                    ".oGGGGGGGGLLGGGGGGGGo",
+                    ".oGDDDDGGCCCCGGDDDDGo",
+                    ".oGDDDDGGCCCCGGDDDDGo",
+                    ".oGDDDDGGGGGGGGDDDDGo",
+                    ".oGWWWWDDDDDDDDWWWWGo",
+                    ".oGDDDDDDDDDDDDDDDDGo",
+                    "..oGGGGGGGGGGGGGGGGo.",
+                    "...oooooooooooooooo.."
                 ),
-                mapOf(
-                    'o' to 0xFF140D05.toInt(),
-                    'G' to 0xFFFFB830.toInt(),
-                    'Y' to 0xFF78350F.toInt()
-                )
+                mapOf('o' to outline, 'G' to gold, 'L' to goldLight, 'W' to wood, 'D' to woodDark, 'C' to cyan)
             )
-            "shrine" -> renderGrid(
+            "anvil" -> renderGrid(
                 listOf(
-                    "....oooo....",
-                    "...oCCCCo...",
-                    "..oCCWWCCo..",
-                    "..oCCCCCCo..",
-                    "...oSSSSo...",
-                    "..oSSCCSSo..",
-                    ".oSSSSSSSSo.",
-                    "oooooooooooo"
+                    "..oooooooooooooooo..",
+                    ".oLLLLLLLLLLLLLLLLo.",
+                    ".oSSSSCCCCCCCCSSSSo.",
+                    "..ooSSSSSSSSSSSSoo..",
+                    "....ooSSSSSSSSoo....",
+                    ".....oSSSSSSSSo.....",
+                    "....oSSSSSSSSSSo....",
+                    "...oLLSSSSSSSSLLo...",
+                    "..oSSSSSSSSSSSSSSo..",
+                    "..oooooooooooooooo.."
                 ),
-                mapOf(
-                    'o' to 0xFF0B0818.toInt(),
-                    'C' to 0xFFB366FF.toInt(),
-                    'W' to 0xFFFFFFFF.toInt(),
-                    'S' to 0xFF475569.toInt()
-                )
+                mapOf('o' to outline, 'S' to stone, 'L' to stoneLight, 'C' to cyan)
             )
-            else -> renderGrid( // anvil / forge
+            else -> renderGrid( // gothic spire relic shrine
                 listOf(
-                    "oooooooooooo",
-                    "oMMMMMMMMMMo",
-                    ".ooMMMMMMoo.",
-                    "...oCCCCo...",
-                    "..oMMMMMMo..",
-                    ".oMMMMMMMMo.",
-                    "oooooooooooo"
+                    "......oooooo......",
+                    ".....oPPPPPPo.....",
+                    "....oPPCCCCPPo....",
+                    "....oPPCCCCPPo....",
+                    ".....oPPPPPPo.....",
+                    "...oooSSSSSSooo...",
+                    "..oLLSSSSSSSSLLo..",
+                    "..oSSPPCCCCPPSSo..",
+                    "..oSSSSSSSSSSSSo..",
+                    ".oLLSSSSSSSSSSLLo.",
+                    ".oSSSSSSSSSSSSSSo.",
+                    ".oooooooooooooooo."
                 ),
-                mapOf(
-                    'o' to 0xFF0A0814.toInt(),
-                    'M' to 0xFF64748B.toInt(),
-                    'C' to 0xFF00F0FF.toInt()
-                )
+                mapOf('o' to outline, 'S' to stone, 'L' to stoneLight, 'P' to purple, 'C' to cyan)
             )
         }
     }

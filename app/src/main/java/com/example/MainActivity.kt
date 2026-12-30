@@ -28,6 +28,7 @@ import com.example.data.LocalGameStore
 import com.example.game.engine.GameMode
 import com.example.game.render.DisplayRefreshInfo
 import com.example.game.render.HighRefreshRateHelper
+import com.example.game.render.PixelSpriteAtlas
 import com.example.ui.AuthScreen
 import com.example.ui.GameplayScreen
 import com.example.ui.LobbyScreen
@@ -43,6 +44,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PixelSpriteAtlas.init(applicationContext)
         enableEdgeToEdge()
         runCatching { configureImmersiveLandscapeBars() }
         val initialDisplayInfo = runCatching {

@@ -2,6 +2,8 @@ package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,17 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.data.CoopRoom
 import com.example.data.LanRoomBeacon
@@ -63,6 +62,7 @@ import com.example.data.UserProfile
 import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.HeroSpec
+import com.example.game.catalog.WeaponCatalog
 import com.example.game.engine.GameMode
 import com.example.game.render.DisplayRefreshInfo
 import com.example.game.render.PixelSpriteAtlas
@@ -79,52 +79,57 @@ import com.example.ui.theme.TextSecondary
 
 @Composable
 fun HeroPortraitBox(hero: HeroSpec, skinId: String, modifier: Modifier = Modifier) {
-    val previewPainter = if (LocalInspectionMode.current && hero.portraitRes != null) {
-        painterResource(hero.portraitRes)
-    } else null
+    val context = LocalContext.current
+    remember(context) { PixelSpriteAtlas.init(context) }
+    val skin = HeroCatalog.skinById(skinId)
+    val heroBitmap = remember(hero.id) { PixelSpriteAtlas.heroineSprite(hero.id) }
+    val skinFilter = remember(skinId) { PixelSpriteAtlas.skinColorFilter(skinId) }
+    val starterWeapon = remember(hero.startingWeaponId) { WeaponCatalog.templateById(hero.startingWeaponId) }
+    val weaponBitmap = remember(starterWeapon.id) { PixelSpriteAtlas.weaponSprite(starterWeapon) }
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp)),
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        skin.accentColor.copy(alpha = 0.28f),
+                        Color(0xFF151228),
+                        SpireVoid
+                    )
+                )
+            ),
         contentAlignment = Alignment.Center
     ) {
-        if (hero.portraitRes != null) {
-            AsyncImage(
-                model = hero.portraitRes,
-                contentDescription = hero.name,
-                placeholder = previewPainter,
-                error = previewPainter,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            val bmp = remember { PixelSpriteAtlas.lilithPixelPortrait() }
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                drawRect(Color(0xFF110D22))
-                drawImage(
-                    image = bmp,
-                    dstOffset = IntOffset.Zero,
-                    dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
-                    filterQuality = FilterQuality.None
-                )
-            }
-        }
-        // Live pixel sprite badge in bottom-right showing active skin tint!
-        val sprite = remember(hero.id, skinId) { PixelSpriteAtlas.heroineSprite(hero.id, skinId, 0) }
+        Image(
+            bitmap = heroBitmap,
+            contentDescription = hero.name,
+            contentScale = ContentScale.Fit,
+            filterQuality = FilterQuality.None,
+            colorFilter = skinFilter,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(4.dp)
+        )
+        // Signature pixel weapon badge in bottom-right corner
         Surface(
-            color = SpireVoid.copy(alpha = 0.82f),
-            border = BorderStroke(1.dp, HeroCatalog.skinById(skinId).accentColor),
+            color = SpireVoid.copy(alpha = 0.88f),
+            border = BorderStroke(1.dp, skin.accentColor.copy(alpha = 0.85f)),
             shape = RoundedCornerShape(8.dp),
-            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).size(42.dp)
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(4.dp)
+                .size(34.dp)
         ) {
-            Canvas(modifier = Modifier.fillMaxSize().padding(3.dp)) {
-                drawImage(
-                    image = sprite,
-                    dstOffset = IntOffset.Zero,
-                    dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
-                    filterQuality = FilterQuality.None
-                )
-            }
+            Image(
+                bitmap = weaponBitmap,
+                contentDescription = starterWeapon.name,
+                contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.None,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(3.dp)
+            )
         }
     }
 }
@@ -135,6 +140,8 @@ fun HeroAndSkinPanel(
     onSelectHero: (String) -> Unit,
     onSelectSkin: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    remember(context) { PixelSpriteAtlas.init(context) }
     val selectedHero = HeroCatalog.heroById(profile.selectedHeroId)
     val skins = HeroCatalog.skinsForHero(selectedHero.id)
 
@@ -143,41 +150,67 @@ fun HeroAndSkinPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Text("少女角色阵容（全女性角色）", style = MaterialTheme.typography.titleMedium, color = CyberCyan)
+            Text("少女角色阵容（高精像素全女性角色）", style = MaterialTheme.typography.titleMedium, color = CyberCyan)
             Spacer(Modifier.height(6.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(HeroCatalog.heroes, key = { it.id }) { hero ->
                     val unlocked = hero.id in profile.unlockedHeroIds
                     val isSelected = hero.id == profile.selectedHeroId
+                    val heroBitmap = remember(hero.id) { PixelSpriteAtlas.heroineSprite(hero.id) }
                     Surface(
                         onClick = { onSelectHero(hero.id) },
                         color = if (isSelected) hero.accentColor.copy(alpha = 0.2f) else SpireSurfaceElevated,
                         border = BorderStroke(1.5.dp, if (isSelected) hero.accentColor else SpireBorder),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.width(156.dp).testTag("hero_card_${hero.id}")
+                        modifier = Modifier.width(178.dp).testTag("hero_card_${hero.id}")
                     ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        Brush.radialGradient(
+                                            listOf(hero.accentColor.copy(alpha = 0.28f), SpireVoid)
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text(hero.name, style = MaterialTheme.typography.titleMedium, color = hero.accentColor)
-                                if (!unlocked) {
-                                    Icon(Icons.Default.Lock, contentDescription = "未解锁", tint = AmberGold, modifier = Modifier.size(16.dp))
-                                }
+                                Image(
+                                    bitmap = heroBitmap,
+                                    contentDescription = hero.name,
+                                    contentScale = ContentScale.Fit,
+                                    filterQuality = FilterQuality.None,
+                                    modifier = Modifier.fillMaxSize().padding(3.dp)
+                                )
                             }
-                            Text(hero.title, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                            Text("技能: ${hero.skillName}", style = MaterialTheme.typography.labelSmall, color = TextPrimary)
-                            Text(
-                                text = when {
-                                    isSelected -> "出战中"
-                                    unlocked -> "点击切换"
-                                    else -> "解锁 ${hero.unlockCostShards} 魂晶"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (unlocked) EmeraldVital else AmberGold
-                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(hero.name, style = MaterialTheme.typography.titleMedium, color = hero.accentColor)
+                                    if (!unlocked) {
+                                        Icon(Icons.Default.Lock, contentDescription = "未解锁", tint = AmberGold, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                                Text(hero.title, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                                Text(hero.skillName, style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                                Text(
+                                    text = when {
+                                        isSelected -> "出战中"
+                                        unlocked -> "切换"
+                                        else -> "${hero.unlockCostShards}魂晶"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (unlocked) EmeraldVital else AmberGold
+                                )
+                            }
                         }
                     }
                 }
@@ -191,7 +224,8 @@ fun HeroAndSkinPanel(
                 skins.forEach { skin ->
                     val owned = skin.id in profile.unlockedSkinIds
                     val equipped = skin.id == profile.selectedSkinId
-                    val sprite = remember(skin.id) { PixelSpriteAtlas.heroineSprite(skin.heroId, skin.id, 0) }
+                    val sprite = remember(skin.heroId) { PixelSpriteAtlas.heroineSprite(skin.heroId) }
+                    val skinFilter = remember(skin.id) { PixelSpriteAtlas.skinColorFilter(skin.id) }
                     Surface(
                         onClick = { onSelectSkin(skin.id) },
                         color = if (equipped) skin.accentColor.copy(alpha = 0.2f) else SpireSurfaceElevated,
@@ -204,12 +238,24 @@ fun HeroAndSkinPanel(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Canvas(modifier = Modifier.size(48.dp)) {
-                                drawImage(
-                                    image = sprite,
-                                    dstOffset = IntOffset.Zero,
-                                    dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
-                                    filterQuality = FilterQuality.None
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        Brush.radialGradient(
+                                            listOf(skin.accentColor.copy(alpha = 0.26f), SpireVoid)
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    bitmap = sprite,
+                                    contentDescription = skin.name,
+                                    contentScale = ContentScale.Fit,
+                                    filterQuality = FilterQuality.None,
+                                    colorFilter = skinFilter,
+                                    modifier = Modifier.fillMaxSize().padding(4.dp)
                                 )
                             }
                             Text(skin.name, style = MaterialTheme.typography.labelLarge, color = skin.accentColor)
@@ -289,12 +335,15 @@ fun PetSanctuaryPanel(
     profile: UserProfile,
     onSelectPet: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    remember(context) { PixelSpriteAtlas.init(context) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            Text("像素宠物伙伴（自动协同作战与被动增益）", style = MaterialTheme.typography.titleMedium, color = EmeraldVital)
+            Text("二次元娘化宠物伙伴（自动协同作战与被动增益）", style = MaterialTheme.typography.titleMedium, color = EmeraldVital)
         }
         items(HeroCatalog.pets, key = { it.id }) { pet ->
             val owned = pet.id in profile.unlockedPetIds
@@ -308,20 +357,31 @@ fun PetSanctuaryPanel(
                 modifier = Modifier.fillMaxWidth().testTag("pet_card_${pet.id}")
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Canvas(modifier = Modifier.size(44.dp)) {
-                        drawImage(
-                            image = sprite,
-                            dstOffset = IntOffset.Zero,
-                            dstSize = IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1)),
-                            filterQuality = FilterQuality.None
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.radialGradient(
+                                    listOf(pet.accentColor.copy(alpha = 0.3f), SpireVoid)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            bitmap = sprite,
+                            contentDescription = pet.name,
+                            contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier.fillMaxSize().padding(4.dp)
                         )
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(pet.name, style = MaterialTheme.typography.titleMedium, color = pet.accentColor)
                             Text("(${pet.passiveBonus})", style = MaterialTheme.typography.labelMedium, color = AmberGold)
                         }

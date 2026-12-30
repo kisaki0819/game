@@ -20,7 +20,8 @@ data class HeroSkin(
     val subtitle: String,
     val costShards: Long,
     val accentColor: Color,
-    val palette: SkinPalette
+    val palette: SkinPalette,
+    val isDefault: Boolean = false
 )
 
 data class HeroSpec(
@@ -39,7 +40,7 @@ data class HeroSpec(
     val startingWeaponId: String,
     val unlockCostShards: Long,
     val accentColor: Color,
-    @DrawableRes val portraitRes: Int? // null uses high-detail pixel portrait canvas
+    @DrawableRes val portraitRes: Int
 )
 
 enum class PetAbilityType {
@@ -61,7 +62,8 @@ data class PetSpec(
     val unlockCostShards: Long,
     val primaryColor: Int,
     val glowColor: Int,
-    val accentColor: Color
+    val accentColor: Color,
+    @DrawableRes val spriteRes: Int
 )
 
 object HeroCatalog {
@@ -70,7 +72,7 @@ object HeroCatalog {
             id = "iceya",
             name = "苍刃·艾希亚",
             title = "数据裂隙剑姬",
-            lore = "斩断旁白枷锁的银发赛博女剑士，擅长高速拔刀与幻影突袭。",
+            lore = "斩断旁白枷锁的银发赛博女剑士，身披薄荷裂隙斗篷，擅长高速拔刀与幻影突袭。",
             baseHp = 110,
             baseShield = 65,
             baseEnergy = 180,
@@ -82,13 +84,13 @@ object HeroCatalog {
             startingWeaponId = "wpn_pulse_katana",
             unlockCostShards = 0L,
             accentColor = Color(0xFF00F0FF),
-            portraitRes = R.drawable.img_hero_iceya_1798641223127
+            portraitRes = R.drawable.sprite_hero_iceya
         ),
         HeroSpec(
             id = "lumina",
             name = "绯枪·露米娜",
             title = "双枪火网少女",
-            lore = "红发双马尾重火器专家，操控自律浮游机炮编织密集弹幕。",
+            lore = "绯红双马尾哥特武装少女，操控双持脉冲手枪与自律浮游机炮编织密集弹幕。",
             baseHp = 95,
             baseShield = 60,
             baseEnergy = 220,
@@ -100,13 +102,13 @@ object HeroCatalog {
             startingWeaponId = "wpn_crimson_pistols",
             unlockCostShards = 180L,
             accentColor = Color(0xFFFF4D6D),
-            portraitRes = R.drawable.img_hero_lumina_1798641223456
+            portraitRes = R.drawable.sprite_hero_lumina
         ),
         HeroSpec(
             id = "nova",
             name = "星咏·诺瓦",
-            title = "尖塔秘术魔女",
-            lore = "手握禁忌星书的暗夜女巫，召唤尖塔符文链锁雷火毁灭敌群。",
+            title = "源流秘术魔女",
+            lore = "银紫长发配星蝶斗篷的尖塔魔女，挥动星辉法杖召唤符文链锁雷火毁灭敌群。",
             baseHp = 90,
             baseShield = 85,
             baseEnergy = 260,
@@ -118,13 +120,13 @@ object HeroCatalog {
             startingWeaponId = "wpn_astral_staff",
             unlockCostShards = 260L,
             accentColor = Color(0xFFB366FF),
-            portraitRes = R.drawable.img_hero_nova_1798641225734
+            portraitRes = R.drawable.sprite_hero_nova
         ),
         HeroSpec(
             id = "lilith",
             name = "铁壁·莉莉丝",
             title = "猩红巨镰女武神",
-            lore = "守望血月尖塔的暗影女武神，以巨镰横扫与血盾反震立于不败。",
+            lore = "守望血月尖塔的暗影蝙翼女武神，以巨镰横扫与血盾反震立于不败之地。",
             baseHp = 145,
             baseShield = 95,
             baseEnergy = 160,
@@ -136,16 +138,17 @@ object HeroCatalog {
             startingWeaponId = "wpn_shadow_scythe",
             unlockCostShards = 340L,
             accentColor = Color(0xFFFF2E63),
-            portraitRes = null
+            portraitRes = R.drawable.sprite_hero_lilith
         )
     )
 
     val skins: List<HeroSkin> = listOf(
         // Iceya skins
         HeroSkin(
-            id = "iceya_default", heroId = "iceya", name = "零号协议", subtitle = "经典冰蓝霓虹",
+            id = "iceya_default", heroId = "iceya", name = "零号协议", subtitle = "经典冰蓝斗篷",
             costShards = 0L, accentColor = Color(0xFF00F0FF),
-            palette = SkinPalette(0xFFE6F0FF.toInt(), 0xFFFFFFFF.toInt(), 0xFF00F0FF.toInt(), 0xFF1F243D.toInt(), 0xFF00C2D1.toInt(), 0xFF00F0FF.toInt())
+            palette = SkinPalette(0xFFE6F0FF.toInt(), 0xFFFFFFFF.toInt(), 0xFF00F0FF.toInt(), 0xFF1F243D.toInt(), 0xFF00C2D1.toInt(), 0xFF00F0FF.toInt()),
+            isDefault = true
         ),
         HeroSkin(
             id = "iceya_crimson", heroId = "iceya", name = "血月叛逆", subtitle = "猩红故障涂装",
@@ -159,9 +162,10 @@ object HeroCatalog {
         ),
         // Lumina skins
         HeroSkin(
-            id = "lumina_default", heroId = "lumina", name = "绯红火力", subtitle = "经典双马尾武装",
+            id = "lumina_default", heroId = "lumina", name = "绯红火力", subtitle = "经典双马尾礼装",
             costShards = 0L, accentColor = Color(0xFFFF4D6D),
-            palette = SkinPalette(0xFFE62E3D.toInt(), 0xFFFF7A6B.toInt(), 0xFFFFD166.toInt(), 0xFF24222E.toInt(), 0xFFFF9F1C.toInt(), 0xFFFF4D6D.toInt())
+            palette = SkinPalette(0xFFE62E3D.toInt(), 0xFFFF7A6B.toInt(), 0xFFFFD166.toInt(), 0xFF24222E.toInt(), 0xFFFF9F1C.toInt(), 0xFFFF4D6D.toInt()),
+            isDefault = true
         ),
         HeroSkin(
             id = "lumina_cyber", heroId = "lumina", name = "苍穹机娘", subtitle = "极光战术外壳",
@@ -175,9 +179,10 @@ object HeroCatalog {
         ),
         // Nova skins
         HeroSkin(
-            id = "nova_default", heroId = "nova", name = "星界秘典", subtitle = "经典尖塔魔女",
+            id = "nova_default", heroId = "nova", name = "源流蝶影", subtitle = "经典星蝶魔女",
             costShards = 0L, accentColor = Color(0xFFB366FF),
-            palette = SkinPalette(0xFFA855F7.toInt(), 0xFFE9D5FF.toInt(), 0xFF00F0FF.toInt(), 0xFF22143B.toInt(), 0xFFC084FC.toInt(), 0xFFB366FF.toInt())
+            palette = SkinPalette(0xFFA855F7.toInt(), 0xFFE9D5FF.toInt(), 0xFF00F0FF.toInt(), 0xFF22143B.toInt(), 0xFFC084FC.toInt(), 0xFFB366FF.toInt()),
+            isDefault = true
         ),
         HeroSkin(
             id = "nova_frost", heroId = "nova", name = "永冬星灵", subtitle = "冰晶圣咏长袍",
@@ -193,7 +198,8 @@ object HeroCatalog {
         HeroSkin(
             id = "lilith_default", heroId = "lilith", name = "血月铁壁", subtitle = "经典猩红女武神",
             costShards = 0L, accentColor = Color(0xFFFF2E63),
-            palette = SkinPalette(0xFF2D1B2E.toInt(), 0xFF6B2D5C.toInt(), 0xFFFF2E63.toInt(), 0xFF331424.toInt(), 0xFFFF2E63.toInt(), 0xFFFF4D6D.toInt())
+            palette = SkinPalette(0xFF2D1B2E.toInt(), 0xFF6B2D5C.toInt(), 0xFFFF2E63.toInt(), 0xFF331424.toInt(), 0xFFFF2E63.toInt(), 0xFFFF4D6D.toInt()),
+            isDefault = true
         ),
         HeroSkin(
             id = "lilith_valkyrie", heroId = "lilith", name = "白银圣裁", subtitle = "炽天使银甲",
@@ -210,9 +216,9 @@ object HeroCatalog {
     val pets: List<PetSpec> = listOf(
         PetSpec(
             id = "pet_wisp",
-            name = "星灵小幽",
-            title = "秘术浮灵",
-            desc = "发射追踪星尘光弹，并自动吸附更大范围的金币与能量球。",
+            name = "星灵少女·露娜",
+            title = "蝶翼提灯灵姬",
+            desc = "银蓝双丸子头蝶翼小仙女，发射追踪星尘光弹，并自动吸附更大范围的金币与能量球。",
             passiveBonus = "拾取范围 +45%",
             abilityType = PetAbilityType.ARCANE_BOLT,
             baseDamage = 14,
@@ -220,13 +226,14 @@ object HeroCatalog {
             unlockCostShards = 0L,
             primaryColor = 0xFF00F0FF.toInt(),
             glowColor = 0xFFA5F3FC.toInt(),
-            accentColor = Color(0xFF00F0FF)
+            accentColor = Color(0xFF00F0FF),
+            spriteRes = R.drawable.sprite_pet_wisp
         ),
         PetSpec(
             id = "pet_drone",
             name = "浮游机娘·零号",
-            title = "赛博拦截机",
-            desc = "高频脉冲激光点射，并周期性生成护盾脉冲拦截敌方弹幕。",
+            title = "武装女仆机娘",
+            desc = "天蓝短发赛博女仆小机娘，高频激光点射并周期性展开护盾脉冲拦截敌方弹幕。",
             passiveBonus = "每6秒抵挡1次弹幕",
             abilityType = PetAbilityType.INTERCEPT_LASER,
             baseDamage = 18,
@@ -234,13 +241,14 @@ object HeroCatalog {
             unlockCostShards = 150L,
             primaryColor = 0xFF38BDF8.toInt(),
             glowColor = 0xFFFFB830.toInt(),
-            accentColor = Color(0xFF38BDF8)
+            accentColor = Color(0xFF38BDF8),
+            spriteRes = R.drawable.sprite_pet_drone
         ),
         PetSpec(
             id = "pet_cat",
-            name = "暗影黑猫·夜瞳",
-            title = "尖塔灵猫",
-            desc = "高速突袭撕裂最近目标并施加流血印记，强化主角暴击率。",
+            name = "暗影猫娘·夜瞳",
+            title = "哥特黑猫少女",
+            desc = "戴着金色铃铛的哥特小猫娘，高速突袭挥出暗影猫爪撕裂敌人，强化主角暴击率。",
             passiveBonus = "暴击率 +8%",
             abilityType = PetAbilityType.SHADOW_CLAW,
             baseDamage = 26,
@@ -248,13 +256,14 @@ object HeroCatalog {
             unlockCostShards = 220L,
             primaryColor = 0xFFB366FF.toInt(),
             glowColor = 0xFFFF2E63.toInt(),
-            accentColor = Color(0xFFB366FF)
+            accentColor = Color(0xFFB366FF),
+            spriteRes = R.drawable.sprite_pet_cat
         ),
         PetSpec(
             id = "pet_dragon",
-            name = "绯红幼龙·伊格",
-            title = "炎息魔龙",
-            desc = "喷吐穿透炎弹焚烧整排敌人，永久提升本局武器基础攻击力。",
+            name = "绯红龙娘·伊格",
+            title = "炎翼幼龙少女",
+            desc = "红发龙角的小龙女伴侣，掌中凝聚贯穿炎球焚烧整排敌人，永久提升本局武器攻击力。",
             passiveBonus = "攻击力 +12%",
             abilityType = PetAbilityType.CRIMSON_BREATH,
             baseDamage = 32,
@@ -262,7 +271,8 @@ object HeroCatalog {
             unlockCostShards = 320L,
             primaryColor = 0xFFFF4D6D.toInt(),
             glowColor = 0xFFFFB830.toInt(),
-            accentColor = Color(0xFFFFB830)
+            accentColor = Color(0xFFFFB830),
+            spriteRes = R.drawable.sprite_pet_dragon
         )
     )
 

@@ -1,6 +1,8 @@
 package com.example.game.catalog
 
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
+import com.example.R
 import com.example.ui.theme.RarityCommon
 import com.example.ui.theme.RarityEpic
 import com.example.ui.theme.RarityLegendary
@@ -53,6 +55,7 @@ data class WeaponTemplate(
     val projectileSpeed: Float,
     val range: Float,
     val colorHex: Int,
+    @DrawableRes val spriteRes: Int,
     val isSynthesizedOnly: Boolean = false
 )
 
@@ -98,25 +101,25 @@ data class SynthesisRecipe(
 object WeaponCatalog {
     val templates: List<WeaponTemplate> = listOf(
         // Base & droppable weapons
-        WeaponTemplate("wpn_pulse_katana", "苍蓝脉冲刃", WeaponType.BLADE, WeaponRarity.COMMON, 26, 0.28f, 0, 1, 8f, 640f, 340f, 0xFF00F0FF.toInt()),
-        WeaponTemplate("wpn_crimson_pistols", "绯红双枪", WeaponType.PISTOL, WeaponRarity.COMMON, 15, 0.15f, 1, 2, 10f, 760f, 520f, 0xFFFF4D6D.toInt()),
-        WeaponTemplate("wpn_astral_staff", "星陨法杖", WeaponType.STAFF, WeaponRarity.COMMON, 22, 0.34f, 3, 3, 24f, 560f, 560f, 0xFFB366FF.toInt()),
-        WeaponTemplate("wpn_shadow_scythe", "暗影巨镰", WeaponType.SCYTHE, WeaponRarity.COMMON, 34, 0.42f, 0, 1, 0f, 520f, 290f, 0xFFFF2E63.toInt()),
-        WeaponTemplate("wpn_thermal_blade", "赤红热能刀", WeaponType.BLADE, WeaponRarity.RARE, 32, 0.26f, 1, 2, 14f, 660f, 360f, 0xFFFF7A45.toInt()),
-        WeaponTemplate("wpn_frost_shotgun", "霜蓝散弹枪", WeaponType.SHOTGUN, WeaponRarity.RARE, 14, 0.48f, 4, 6, 36f, 680f, 420f, 0xFF67E8F9.toInt()),
-        WeaponTemplate("wpn_thunder_scepter", "雷霆权杖", WeaponType.STAFF, WeaponRarity.RARE, 28, 0.32f, 4, 2, 16f, 720f, 580f, 0xFF38BDF8.toInt()),
-        WeaponTemplate("wpn_blood_greatsword", "血月大剑", WeaponType.BLADE, WeaponRarity.EPIC, 46, 0.46f, 2, 3, 28f, 580f, 350f, 0xFFFF2E63.toInt()),
-        WeaponTemplate("wpn_prism_railgun", "棱镜轨道炮", WeaponType.LASER, WeaponRarity.EPIC, 52, 0.52f, 6, 1, 0f, 1100f, 760f, 0xFF00F0FF.toInt()),
-        WeaponTemplate("wpn_void_smg", "虚空冲锋枪", WeaponType.PISTOL, WeaponRarity.RARE, 13, 0.10f, 1, 1, 14f, 820f, 520f, 0xFFC084FC.toInt()),
-        WeaponTemplate("wpn_neon_chakram", "霓虹星轮", WeaponType.SHOTGUN, WeaponRarity.EPIC, 24, 0.36f, 3, 4, 30f, 640f, 480f, 0xFF2EE59D.toInt()),
-        WeaponTemplate("wpn_valkyrie_lance", "女武神光枪", WeaponType.LASER, WeaponRarity.LEGENDARY, 62, 0.38f, 5, 2, 8f, 960f, 680f, 0xFFFFB830.toInt()),
+        WeaponTemplate("wpn_pulse_katana", "苍蓝脉冲刃", WeaponType.BLADE, WeaponRarity.COMMON, 26, 0.28f, 0, 1, 8f, 640f, 340f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_katana),
+        WeaponTemplate("wpn_crimson_pistols", "绯红双枪", WeaponType.PISTOL, WeaponRarity.COMMON, 15, 0.15f, 1, 2, 10f, 760f, 520f, 0xFFFF4D6D.toInt(), R.drawable.sprite_wpn_pistol),
+        WeaponTemplate("wpn_astral_staff", "星陨法杖", WeaponType.STAFF, WeaponRarity.COMMON, 22, 0.34f, 3, 3, 24f, 560f, 560f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_staff),
+        WeaponTemplate("wpn_shadow_scythe", "暗影巨镰", WeaponType.SCYTHE, WeaponRarity.COMMON, 34, 0.42f, 0, 1, 0f, 520f, 290f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_scythe),
+        WeaponTemplate("wpn_thermal_blade", "赤红热能刀", WeaponType.BLADE, WeaponRarity.RARE, 32, 0.26f, 1, 2, 14f, 660f, 360f, 0xFFFF7A45.toInt(), R.drawable.sprite_wpn_katana),
+        WeaponTemplate("wpn_frost_shotgun", "霜蓝晶弓", WeaponType.SHOTGUN, WeaponRarity.RARE, 14, 0.48f, 4, 6, 36f, 680f, 420f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_bow),
+        WeaponTemplate("wpn_thunder_scepter", "雷霆权杖", WeaponType.STAFF, WeaponRarity.RARE, 28, 0.32f, 4, 2, 16f, 720f, 580f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_staff),
+        WeaponTemplate("wpn_blood_greatsword", "血月大剑", WeaponType.BLADE, WeaponRarity.EPIC, 46, 0.46f, 2, 3, 28f, 580f, 350f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_scythe),
+        WeaponTemplate("wpn_prism_railgun", "棱镜轨道炮", WeaponType.LASER, WeaponRarity.EPIC, 52, 0.52f, 6, 1, 0f, 1100f, 760f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_railgun),
+        WeaponTemplate("wpn_void_smg", "虚空冲锋枪", WeaponType.PISTOL, WeaponRarity.RARE, 13, 0.10f, 1, 1, 14f, 820f, 520f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_pistol),
+        WeaponTemplate("wpn_neon_chakram", "霓虹霜晶弓", WeaponType.SHOTGUN, WeaponRarity.EPIC, 24, 0.36f, 3, 4, 30f, 640f, 480f, 0xFF2EE59D.toInt(), R.drawable.sprite_wpn_bow),
+        WeaponTemplate("wpn_valkyrie_lance", "女武神圣炮", WeaponType.LASER, WeaponRarity.LEGENDARY, 62, 0.38f, 5, 2, 8f, 960f, 680f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_cannon),
 
         // Synthesized Mythic Weapons (武器合成专属神话武器)
-        WeaponTemplate("wpn_mythic_twin_icey", "双生幻刃·艾希", WeaponType.BLADE, WeaponRarity.MYTHIC, 54, 0.18f, 1, 3, 18f, 820f, 460f, 0xFF00F0FF.toInt(), isSynthesizedOnly = true),
-        WeaponTemplate("wpn_mythic_frost_storm", "极寒弹幕风暴", WeaponType.SHOTGUN, WeaponRarity.MYTHIC, 24, 0.20f, 3, 7, 34f, 840f, 560f, 0xFF67E8F9.toInt(), isSynthesizedOnly = true),
-        WeaponTemplate("wpn_mythic_spire_tome", "尖塔灭世星书", WeaponType.STAFF, WeaponRarity.MYTHIC, 44, 0.24f, 4, 5, 40f, 720f, 650f, 0xFFB366FF.toInt(), isSynthesizedOnly = true),
-        WeaponTemplate("wpn_mythic_crimson_reaper", "猩红血月收割者", WeaponType.SCYTHE, WeaponRarity.MYTHIC, 68, 0.30f, 2, 4, 36f, 700f, 440f, 0xFFFF2E63.toInt(), isSynthesizedOnly = true),
-        WeaponTemplate("wpn_mythic_hyperion_beam", "终焉超频圣光炮", WeaponType.LASER, WeaponRarity.MYTHIC, 78, 0.32f, 5, 3, 12f, 1180f, 820f, 0xFFFFB830.toInt(), isSynthesizedOnly = true)
+        WeaponTemplate("wpn_mythic_twin_icey", "双生幻刃·艾希", WeaponType.BLADE, WeaponRarity.MYTHIC, 54, 0.18f, 1, 3, 18f, 820f, 460f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_katana, isSynthesizedOnly = true),
+        WeaponTemplate("wpn_mythic_frost_storm", "极寒弹幕风暴", WeaponType.SHOTGUN, WeaponRarity.MYTHIC, 24, 0.20f, 3, 7, 34f, 840f, 560f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_bow, isSynthesizedOnly = true),
+        WeaponTemplate("wpn_mythic_spire_tome", "尖塔灭世星书", WeaponType.STAFF, WeaponRarity.MYTHIC, 44, 0.24f, 4, 5, 40f, 720f, 650f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_grimoire, isSynthesizedOnly = true),
+        WeaponTemplate("wpn_mythic_crimson_reaper", "猩红血月收割者", WeaponType.SCYTHE, WeaponRarity.MYTHIC, 68, 0.30f, 2, 4, 36f, 700f, 440f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_scythe, isSynthesizedOnly = true),
+        WeaponTemplate("wpn_mythic_hyperion_beam", "终焉超频圣光炮", WeaponType.LASER, WeaponRarity.MYTHIC, 78, 0.32f, 5, 3, 12f, 1180f, 820f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_cannon, isSynthesizedOnly = true)
     )
 
     val recipes: List<SynthesisRecipe> = listOf(

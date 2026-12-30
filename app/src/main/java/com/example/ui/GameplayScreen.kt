@@ -2,6 +2,7 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +52,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -67,6 +71,7 @@ import com.example.game.engine.MetaBonuses
 import com.example.game.engine.RoguelikeEngine
 import com.example.game.engine.RunSummary
 import com.example.game.render.GameCanvasRenderer
+import com.example.game.render.PixelSpriteAtlas
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ArcaneViolet
 import com.example.ui.theme.CrimsonMoon
@@ -331,29 +336,53 @@ fun GameplayScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.Start
             ) {
+                val context = LocalContext.current
+                remember(context) { PixelSpriteAtlas.init(context) }
                 val activeWpn = hud.weapons.getOrNull(hud.activeWeaponIndex)
                 if (activeWpn != null) {
+                    val wpnBmp = remember(activeWpn.template.id) { PixelSpriteAtlas.weaponSprite(activeWpn.template) }
                     Surface(
                         onClick = {
                             engine.isPaused = true
                             showForgeModal = true
                         },
-                        color = SpireSurface.copy(alpha = 0.86f),
+                        color = SpireSurface.copy(alpha = 0.88f),
                         border = BorderStroke(1.dp, activeWpn.rarity.color),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.testTag("active_weapon_hud_chip")
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                            Text(
-                                text = "[${activeWpn.rarity.label}] ${activeWpn.displayName}",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = activeWpn.rarity.color
-                            )
-                            Text(
-                                text = "攻 ${activeWpn.effectiveDamage} · 词缀: ${activeWpn.affixes.joinToString("/") { it.label }}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary
-                            )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(activeWpn.rarity.color.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    bitmap = wpnBmp,
+                                    contentDescription = activeWpn.displayName,
+                                    contentScale = ContentScale.Fit,
+                                    filterQuality = FilterQuality.None,
+                                    modifier = Modifier.fillMaxSize().padding(3.dp)
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = "[${activeWpn.rarity.label}] ${activeWpn.displayName}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = activeWpn.rarity.color
+                                )
+                                Text(
+                                    text = "攻 ${activeWpn.effectiveDamage} · 词缀: ${activeWpn.affixes.joinToString("/") { it.label }}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary
+                                )
+                            }
                         }
                     }
                 }
@@ -553,6 +582,7 @@ private fun WeaponSynthesisModal(
                     ) {
                         itemsIndexed(weapons) { idx, wpn ->
                             val isChosen = idx == selectedA || idx == selectedB
+                            val wpnBmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
                             Surface(
                                 color = if (isChosen) ArcaneViolet.copy(alpha = 0.22f) else SpireSurfaceElevated,
                                 border = BorderStroke(1.dp, if (isChosen) CyberCyan else wpn.rarity.color.copy(alpha = 0.6f)),
@@ -576,9 +606,24 @@ private fun WeaponSynthesisModal(
                             ) {
                                 Row(
                                     modifier = Modifier.padding(10.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(wpn.rarity.color.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            bitmap = wpnBmp,
+                                            contentDescription = wpn.displayName,
+                                            contentScale = ContentScale.Fit,
+                                            filterQuality = FilterQuality.None,
+                                            modifier = Modifier.fillMaxSize().padding(3.dp)
+                                        )
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = "[${wpn.rarity.label}] ${wpn.displayName} ${if (idx == activeIndex) "·装备中" else ""}",

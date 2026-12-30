@@ -66,4 +66,27 @@ class ExampleRobolectricTest {
         assertNotNull(controller.get())
         controller.pause().stop().destroy()
     }
+
+    @Test
+    fun `pixel sprite atlas loads high-detail sprites for all heroines pets weapons and enemies`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        com.example.game.render.PixelSpriteAtlas.init(context)
+
+        for (hero in com.example.game.catalog.HeroCatalog.heroes) {
+            val bmp = com.example.game.render.PixelSpriteAtlas.heroineSprite(hero.id)
+            assertTrue("Hero ${hero.id} should be high-res (>64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
+        }
+        for (pet in com.example.game.catalog.HeroCatalog.pets) {
+            val bmp = com.example.game.render.PixelSpriteAtlas.petSprite(pet)
+            assertTrue("Pet ${pet.id} should be high-res (>64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
+        }
+        for (wpn in com.example.game.catalog.WeaponCatalog.templates) {
+            val bmp = com.example.game.render.PixelSpriteAtlas.weaponSprite(wpn)
+            assertTrue("Weapon ${wpn.id} should be high-res (>64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
+        }
+        for (kind in com.example.game.render.EnemyKind.entries) {
+            val bmp = com.example.game.render.PixelSpriteAtlas.enemySprite(kind)
+            assertTrue("Enemy $kind should be high-res (>64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
+        }
+    }
 }

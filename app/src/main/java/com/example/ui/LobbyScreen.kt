@@ -1,6 +1,7 @@
 package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,9 +42,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -56,6 +60,7 @@ import com.example.data.UserProfile
 import com.example.game.catalog.HeroCatalog
 import com.example.game.engine.GameMode
 import com.example.game.render.DisplayRefreshInfo
+import com.example.game.render.PixelSpriteAtlas
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ArcaneViolet
 import com.example.ui.theme.CrimsonMoon
@@ -346,9 +351,12 @@ private fun LeftHeroLaunchCard(
     onLaunch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    remember(context) { PixelSpriteAtlas.init(context) }
     val hero = HeroCatalog.heroById(profile.selectedHeroId)
     val skin = HeroCatalog.skinById(profile.selectedSkinId)
     val pet = HeroCatalog.petById(profile.selectedPetId)
+    val petBitmap = remember(pet.id) { PixelSpriteAtlas.petSprite(pet) }
 
     Surface(
         modifier = modifier,
@@ -364,13 +372,33 @@ private fun LeftHeroLaunchCard(
                 HeroPortraitBox(
                     hero = hero,
                     skinId = skin.id,
-                    modifier = Modifier.size(92.dp)
+                    modifier = Modifier.size(104.dp)
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(hero.name, style = MaterialTheme.typography.titleMedium, color = hero.accentColor)
                     Text("皮肤：${skin.name}", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
-                    Text("宠物：${pet.name}", style = MaterialTheme.typography.labelSmall, color = EmeraldVital)
                     Text("主动：${hero.skillName}", style = MaterialTheme.typography.labelSmall, color = AmberGold)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(pet.accentColor.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                bitmap = petBitmap,
+                                contentDescription = pet.name,
+                                contentScale = ContentScale.Fit,
+                                filterQuality = FilterQuality.None,
+                                modifier = Modifier.fillMaxSize().padding(2.dp)
+                            )
+                        }
+                        Text(pet.name, style = MaterialTheme.typography.labelSmall, color = EmeraldVital)
+                    }
                 }
             }
 
