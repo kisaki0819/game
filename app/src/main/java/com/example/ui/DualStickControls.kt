@@ -149,6 +149,139 @@ fun VirtualJoystick(
 }
 
 /**
+ * Brawl Stars-style Attack & Aim Thumbstick:
+ * - Quick Tap (< 210ms & small drag): triggers instant auto-aim shot (`onAutoAimTap`).
+ * - Drag beyond deadzone: shows live weapon trajectory preview on the Canvas and sends
+ *   normalized direction, magnitude (controls lobber throw range), and center cancel zone state.
+ */
+@Composable
+fun BrawlAimJoystick(
+    label: String,
+    accentColor: Color,
+    outerSize: Dp = 132.dp,
+    releaseToFireMode: Boolean = false,
+    testTagName: String,
+    onAutoAimTap: () -> Unit,
+    onManualAimChanged: (nx: Float, ny: Float, mag: Float, active: Boolean, inCancelZone: Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val radiusPx = with(density) { (outerSize / 2f).toPx() }
+    val knobMaxTravel = radiusPx * 0.64f
+    var knobOffset by remember { mutableStateOf(Offset.Zero) }
+    var active by remember { mutableStateOf(false) }
+    var inCancel by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .size(outerSize)
+            .testTag(testTagName)
+            .pointerInput(outerSize, releaseToFireMode) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val downTimeMs = System.currentTimeMillis()
+                    val center = Offset(radiusPx, radiusPx)
+                    var maxDragDist = 0f
+                    active = true
+                    inCancel = false
+
+                    fun update(pos: Offset) {
+                        val dx = pos.x - center.x
+                        val dy = pos.y - center.y
+                        val dist = hypot(dx, dy)
+                        if (dist > maxDragDist) maxDragDist = dist
+                        val clampedDist = dist.coerceAtMost(knobMaxTravel)
+                        val nx = if (dist > 0.001f) dx / dist else 0f
+                        val ny = if (dist > 0.001f) dy / dist else 0f
+                        knobOffset = Offset(nx * clampedDist, ny * clampedDist)
+                        val normMag = (clampedDist / knobMaxTravel).coerceIn(0f, 1f)
+                        val cancelNow = releaseToFireMode && normMag < 0.24f && maxDragDist > radiusPx * 0.28f
+                        inCancel = cancelNow
+                        onManualAimChanged(nx, ny, normMag, true, cancelNow)
+                    }
+
+                    update(down.position)
+                    val pointerId = down.id
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (!change.pressed) break
+                        update(change.position)
+                        change.consume()
+                    }
+                    val elapsedMs = System.currentTimeMillis() - downTimeMs
+                    val wasQuickTap = elapsedMs <= 220L && maxDragDist < radiusPx * 0.30f
+                    active = false
+                    inCancel = false
+                    knobOffset = Offset.Zero
+                    if (wasQuickTap) {
+                        onManualAimChanged(0f, 0f, 0f, false, true)
+                        onAutoAimTap()
+                    } else {
+                        onManualAimChanged(0f, 0f, 0f, false, false)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        val ringColor = if (inCancel) Color(0xFFFF4D6D) else accentColor
+        Canvas(modifier = Modifier.size(outerSize)) {
+            val c = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(
+                color = SpireSurface.copy(alpha = if (active) 0.72f else 0.44f),
+                radius = size.minDimension / 2f,
+                center = c
+            )
+            drawCircle(
+                color = ringColor.copy(alpha = if (active) 0.94f else 0.52f),
+                radius = size.minDimension / 2f - 2f,
+                center = c,
+                style = Stroke(width = if (active) 3.8f else 2f)
+            )
+            drawCircle(
+                color = if (inCancel) Color(0xFFFF4D6D).copy(alpha = 0.45f) else accentColor.copy(alpha = 0.24f),
+                radius = size.minDimension * 0.24f,
+                center = c,
+                style = Stroke(width = 1.8f)
+            )
+            val knobCenter = c + knobOffset
+            drawCircle(
+                color = ringColor.copy(alpha = if (active) 0.42f else 0.24f),
+                radius = size.minDimension * 0.24f,
+                center = knobCenter
+            )
+            drawCircle(
+                color = ringColor.copy(alpha = if (active) 0.96f else 0.75f),
+                radius = size.minDimension * 0.17f,
+                center = knobCenter
+            )
+        }
+        if (!active) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextPrimary.copy(alpha = 0.85f),
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (releaseToFireMode) "拖瞄/点射" else "点自瞄/拖手瞄",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor.copy(alpha = 0.85f)
+                )
+            }
+        } else if (inCancel) {
+            Text(
+                text = "取消",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFFF4D6D),
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+/**
  * Full customizable dual-stick & action button overlay.
  * Matches exact coordinates of KeybindEditorModal so player drag layouts apply 1:1 in battle.
  */
@@ -161,9 +294,11 @@ fun BoxScope.CustomizableCombatControls(
     dashCooldownRemaining: Float,
     weaponCount: Int,
     maxBagSlots: Int,
+    releaseToFireMode: Boolean = false,
     nearbyPrompt: String?,
     onMoveStickChanged: (Float, Float, Boolean) -> Unit,
-    onAimStickChanged: (Float, Float, Boolean) -> Unit,
+    onAutoAimTap: () -> Unit,
+    onManualAimChanged: (nx: Float, ny: Float, mag: Float, active: Boolean, inCancelZone: Boolean) -> Unit,
     onSkillClick: () -> Unit,
     onDashClick: () -> Unit,
     onSwapWeaponClick: () -> Unit,
@@ -218,13 +353,15 @@ fun BoxScope.CustomizableCombatControls(
             .offset { dpOffset(settings.moveStickOffsetX, settings.moveStickOffsetY) }
     )
 
-    // Aim + Fire Virtual Joystick
-    VirtualJoystick(
+    // Brawl Stars Aim + Attack Joystick (Tap = Auto-Aim, Drag = Live Trajectory Manual Aim)
+    BrawlAimJoystick(
         label = "攻击",
         accentColor = CrimsonMoon,
         outerSize = stickSize,
+        releaseToFireMode = releaseToFireMode,
         testTagName = "right_aim_joystick",
-        onVectorChanged = onAimStickChanged,
+        onAutoAimTap = onAutoAimTap,
+        onManualAimChanged = onManualAimChanged,
         modifier = Modifier
             .align(combatAnchor)
             .offset { dpOffset(settings.aimStickOffsetX, settings.aimStickOffsetY) }

@@ -21,13 +21,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.example.game.catalog.HeroCatalog
+import com.example.game.catalog.WeaponTrajectory
+import com.example.game.engine.BossTelegraphKind
 import com.example.game.engine.HazardTileKind
 import com.example.game.engine.PickupKind
 import com.example.game.engine.PlayerActionState
+import com.example.game.engine.ProjectileMotionKind
 import com.example.game.engine.RoguelikeEngine
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 private val floatingTextFillPaint = android.graphics.Paint().apply {
@@ -86,6 +91,8 @@ fun GameCanvasRenderer(
         }) {
             drawDungeonFloorAndWalls(engine)
             drawHazardZones(engine)
+            drawBossTelegraphs(engine)
+            drawAimTrajectoryPreview(engine)
             drawFloorDecals(engine)
             drawObstacles(engine)
             drawInteractiveProps(engine)
@@ -289,10 +296,231 @@ private fun DrawScope.drawFloorDecals(engine: RoguelikeEngine) {
     }
 }
 
+private fun DrawScope.drawBossTelegraphs(engine: RoguelikeEngine) {
+    if (engine.bossTelegraphs.isEmpty()) return
+    for (tg in engine.bossTelegraphs) {
+        val progress = (1f - tg.timer / tg.maxTimer.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+        val c = Color(tg.colorHex)
+        when (tg.kind) {
+            BossTelegraphKind.CIRCLE_BLAST -> {
+                val center = Offset(tg.x, tg.y)
+                drawCircle(color = c.copy(alpha = 0.16f + progress * 0.16f), radius = tg.radius, center = center)
+                drawCircle(color = c.copy(alpha = 0.34f), radius = tg.radius * progress, center = center)
+                drawCircle(color = c.copy(alpha = 0.85f), radius = tg.radius, center = center, style = Stroke(width = 3f))
+            }
+            BossTelegraphKind.LASER_BEAM -> {
+                val start = Offset(tg.x, tg.y)
+                val end = Offset(tg.endX, tg.endY)
+                drawLine(color = c.copy(alpha = 0.22f + progress * 0.32f), start = start, end = end, strokeWidth = tg.radius * 2f * (0.35f + progress * 0.65f), cap = StrokeCap.Round)
+                drawLine(color = Color.White.copy(alpha = 0.45f + progress * 0.5f), start = start, end = end, strokeWidth = 2.5f + progress * 4f, cap = StrokeCap.Round)
+            }
+            BossTelegraphKind.CHARGE_LANE -> {
+                val start = Offset(tg.x, tg.y)
+                val end = Offset(tg.endX, tg.endY)
+                drawLine(color = c.copy(alpha = 0.18f + progress * 0.22f), start = start, end = end, strokeWidth = tg.radius * 2f, cap = StrokeCap.Round)
+                drawLine(color = c.copy(alpha = 0.82f), start = start, end = end, strokeWidth = 3f, cap = StrokeCap.Round)
+                drawCircle(color = c.copy(alpha = 0.7f), radius = tg.radius * 0.45f, center = end, style = Stroke(width = 2.5f))
+            }
+        }
+    }
+}
+
+/**
+ * Brawl Stars-style live manual aiming trajectory telegraph drawn cleanly on the dungeon floor
+ * whenever the player drags the attack stick! Adapts dynamically to all 8 weapon trajectory kinds.
+ */
+private fun DrawScope.drawAimTrajectoryPreview(engine: RoguelikeEngine) {
+    if (!engine.isManualAiming) return
+    val wpn = engine.activeWeapon
+    val traj = wpn.template.trajectory
+    val px = engine.playerX
+    val py = engine.playerY
+    val angle = engine.playerAimAngle
+    val range = wpn.template.range
+    val cancelTint = engine.aimInCancelZone && traj.releaseToFire
+    val baseColor = if (cancelTint) Color(0xFFFF4D6D) else Color(wpn.template.colorHex)
+    val guideWhite = if (cancelTint) Color(0xFFFF99AA) else Color.White
+
+    when (traj) {
+        WeaponTrajectory.MELEE_CLEAVE -> {
+            val arcR = if (wpn.template.type == com.example.game.catalog.WeaponType.SCYTHE) 132f else 110f
+            val deg = Math.toDegrees(angle.toDouble()).toFloat()
+            drawArc(
+                color = baseColor.copy(alpha = 0.24f),
+                startAngle = deg - 65f,
+                sweepAngle = 130f,
+                useCenter = true,
+                topLeft = Offset(px - arcR, py - arcR),
+                size = Size(arcR * 2f, arcR * 2f)
+            )
+            drawArc(
+                color = guideWhite.copy(alpha = 0.82f),
+                startAngle = deg - 65f,
+                sweepAngle = 130f,
+                useCenter = false,
+                topLeft = Offset(px - arcR, py - arcR),
+                size = Size(arcR * 2f, arcR * 2f),
+                style = Stroke(width = 4f, cap = StrokeCap.Round)
+            )
+        }
+        WeaponTrajectory.SPREAD_FAN -> {
+            val spreadDeg = wpn.template.spreadDeg.coerceAtLeast(22f)
+            val deg = Math.toDegrees(angle.toDouble()).toFloat()
+            val previewR = range * 0.72f
+            drawArc(
+                color = baseColor.copy(alpha = 0.16f),
+                startAngle = deg - spreadDeg * 0.55f,
+                sweepAngle = spreadDeg * 1.1f,
+                useCenter = true,
+                topLeft = Offset(px - previewR, py - previewR),
+                size = Size(previewR * 2f, previewR * 2f)
+            )
+            val rays = wpn.effectiveProjectileCount.coerceIn(3, 7)
+            val spreadRad = Math.toRadians(spreadDeg.toDouble()).toFloat()
+            for (i in 0 until rays) {
+                val frac = i.toFloat() / (rays - 1) - 0.5f
+                val a = angle + frac * spreadRad
+                drawLine(
+                    color = guideWhite.copy(alpha = 0.55f),
+                    start = Offset(px + cos(a) * 28f, py + sin(a) * 28f),
+                    end = Offset(px + cos(a) * previewR, py + sin(a) * previewR),
+                    strokeWidth = 2.5f,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        WeaponTrajectory.LOB_THROW, WeaponTrajectory.TERRAIN_SHAPER -> {
+            val dist = (range * engine.aimStickDistance.coerceIn(0.28f, 1.0f)).coerceIn(120f, range)
+            val tx = (px + cos(angle) * dist).coerceIn(engine.wallThickness + 24f, engine.worldWidth - engine.wallThickness - 24f)
+            val ty = (py + sin(angle) * dist).coerceIn(engine.wallThickness + 24f, engine.worldHeight - engine.wallThickness - 24f)
+            val blastR = if (traj == WeaponTrajectory.LOB_THROW) 110f else 104f
+            // Dotted parabolic arc over walls!
+            val steps = 12
+            for (i in 1 until steps) {
+                val t = i.toFloat() / steps.toFloat()
+                val ax = px + (tx - px) * t
+                val ay = py + (ty - py) * t - sin(t * PI.toFloat()) * 78f
+                drawCircle(color = guideWhite.copy(alpha = 0.72f), radius = 4f, center = Offset(ax, ay))
+            }
+            // Landing target blast zone
+            drawCircle(color = baseColor.copy(alpha = 0.22f), radius = blastR, center = Offset(tx, ty))
+            drawCircle(color = guideWhite.copy(alpha = 0.85f), radius = blastR, center = Offset(tx, ty), style = Stroke(width = 3.5f))
+            drawCircle(color = baseColor.copy(alpha = 0.85f), radius = 10f, center = Offset(tx, ty))
+            if (traj == WeaponTrajectory.TERRAIN_SHAPER) {
+                // Show crystal barrier footprint preview
+                drawRect(
+                    color = Color(0xFF2EE59D).copy(alpha = 0.55f),
+                    topLeft = Offset(tx - 38f, ty - 20f),
+                    size = Size(76f, 40f),
+                    style = Stroke(width = 2.5f)
+                )
+            }
+        }
+        WeaponTrajectory.CHARGE_BEAM -> {
+            val ch = engine.chargeRatio.coerceIn(0f, 1f)
+            val beamLen = range * (0.68f + ch * 0.34f)
+            val ex = px + cos(angle) * beamLen
+            val ey = py + sin(angle) * beamLen
+            val outerW = (28f - ch * 14f).coerceAtLeast(10f)
+            drawLine(color = baseColor.copy(alpha = 0.20f + ch * 0.28f), start = Offset(px, py), end = Offset(ex, ey), strokeWidth = outerW, cap = StrokeCap.Round)
+            drawLine(color = guideWhite.copy(alpha = 0.55f + ch * 0.45f), start = Offset(px, py), end = Offset(ex, ey), strokeWidth = 3f + ch * 5f, cap = StrokeCap.Round)
+            // Charge progress ring right around player feet!
+            drawArc(
+                color = if (ch >= 0.92f) Color(0xFFFFD166) else baseColor,
+                startAngle = -90f,
+                sweepAngle = 360f * ch,
+                useCenter = false,
+                topLeft = Offset(px - 36f, py - 36f),
+                size = Size(72f, 72f),
+                style = Stroke(width = 4.5f, cap = StrokeCap.Round)
+            )
+        }
+        WeaponTrajectory.CURVED_WAVE -> {
+            val isBoomerang = wpn.template.id == "wpn_neon_chakram"
+            val previewLen = range * 0.78f
+            val perpX = -sin(angle)
+            val perpY = cos(angle)
+            val steps = 16
+            for (i in 1..steps) {
+                val t = i.toFloat() / steps.toFloat()
+                if (isBoomerang) {
+                    val bend = sin(t * PI.toFloat()) * 78f
+                    val ox = px + cos(angle) * (previewLen * t) + perpX * bend
+                    val oy = py + sin(angle) * (previewLen * t) + perpY * bend
+                    val rx = px + cos(angle) * (previewLen * t) - perpX * (bend * 0.55f)
+                    val ry = py + sin(angle) * (previewLen * t) - perpY * (bend * 0.55f)
+                    drawCircle(color = baseColor.copy(alpha = 0.72f), radius = 4.5f, center = Offset(ox, oy))
+                    drawCircle(color = guideWhite.copy(alpha = 0.45f), radius = 3.2f, center = Offset(rx, ry))
+                } else {
+                    val wave1 = sin(t * 10f) * 28f
+                    val wave2 = sin(t * 10f + PI.toFloat()) * 28f
+                    val x1 = px + cos(angle) * (previewLen * t) + perpX * wave1
+                    val y1 = py + sin(angle) * (previewLen * t) + perpY * wave1
+                    val x2 = px + cos(angle) * (previewLen * t) + perpX * wave2
+                    val y2 = py + sin(angle) * (previewLen * t) + perpY * wave2
+                    drawCircle(color = baseColor.copy(alpha = 0.75f), radius = 4f, center = Offset(x1, y1))
+                    drawCircle(color = guideWhite.copy(alpha = 0.55f), radius = 3.5f, center = Offset(x2, y2))
+                }
+            }
+        }
+        WeaponTrajectory.HOMING_SEEKER -> {
+            val previewLen = range * 0.68f
+            val ex = px + cos(angle) * previewLen
+            val ey = py + sin(angle) * previewLen
+            drawLine(color = baseColor.copy(alpha = 0.22f), start = Offset(px, py), end = Offset(ex, ey), strokeWidth = 26f, cap = StrokeCap.Round)
+            // Highlight nearest lock-on enemy within cone!
+            var lockedX = ex
+            var lockedY = ey
+            var bestScore = Float.MAX_VALUE
+            for (e in engine.enemies) {
+                val d = hypot(e.x - px, e.y - py)
+                if (d < range * 1.1f) {
+                    val a = atan2(e.y - py, e.x - px)
+                    var diff = a - angle
+                    while (diff > PI) diff -= (2 * PI).toFloat()
+                    while (diff < -PI) diff += (2 * PI).toFloat()
+                    if (abs(diff) < 0.75f && d < bestScore) {
+                        bestScore = d
+                        lockedX = e.x
+                        lockedY = e.y
+                    }
+                }
+            }
+            val steps = 10
+            val ctrlX = px + cos(angle) * (previewLen * 0.45f)
+            val ctrlY = py + sin(angle) * (previewLen * 0.45f)
+            for (i in 1..steps) {
+                val t = i.toFloat() / steps.toFloat()
+                val inv = 1f - t
+                val bx = inv * inv * px + 2 * inv * t * ctrlX + t * t * lockedX
+                val by = inv * inv * py + 2 * inv * t * ctrlY + t * t * lockedY
+                drawCircle(color = guideWhite.copy(alpha = 0.75f), radius = 3.8f, center = Offset(bx, by))
+            }
+            drawCircle(color = baseColor.copy(alpha = 0.85f), radius = 22f, center = Offset(lockedX, lockedY), style = Stroke(width = 3f))
+        }
+        WeaponTrajectory.STRAIGHT_RAPID -> {
+            val previewLen = range * 0.72f
+            val ex = px + cos(angle) * previewLen
+            val ey = py + sin(angle) * previewLen
+            drawLine(color = baseColor.copy(alpha = 0.22f), start = Offset(px + cos(angle) * 24f, py + sin(angle) * 24f), end = Offset(ex, ey), strokeWidth = 22f, cap = StrokeCap.Round)
+            drawLine(color = guideWhite.copy(alpha = 0.72f), start = Offset(px + cos(angle) * 24f, py + sin(angle) * 24f), end = Offset(ex, ey), strokeWidth = 3f, cap = StrokeCap.Round)
+            drawCircle(color = guideWhite.copy(alpha = 0.88f), radius = 7f, center = Offset(ex, ey))
+        }
+    }
+}
+
 private fun DrawScope.drawObstacles(engine: RoguelikeEngine) {
     val wallColor = Color(engine.biome.wallHex)
     val accent = Color(engine.biome.accentHex)
     for (o in engine.obstacles) {
+        if (o.isCrystalWall) {
+            // Player-constructed glowing cyan energy crystal barrier!
+            drawRect(color = Color(0xFF00F0FF).copy(alpha = 0.28f), topLeft = Offset(o.x - 4f, o.y - 4f), size = Size(o.w + 8f, o.h + 8f))
+            drawRect(color = Color(0xFF123B54), topLeft = Offset(o.x, o.y), size = Size(o.w, o.h))
+            drawRect(color = Color(0xFF67E8F9), topLeft = Offset(o.x, o.y), size = Size(o.w, o.h), style = Stroke(width = 3f))
+            drawLine(color = Color.White.copy(alpha = 0.75f), start = Offset(o.x + 6f, o.y + 6f), end = Offset(o.x + o.w - 6f, o.y + 6f), strokeWidth = 2.5f)
+            continue
+        }
         drawRect(
             color = Color.Black.copy(alpha = 0.52f),
             topLeft = Offset(o.x + 8f, o.y + 10f),
@@ -411,6 +639,24 @@ private fun DrawScope.drawGroundDrops(engine: RoguelikeEngine) {
             dstSize = IntSize(48, 48),
             filterQuality = FilterQuality.None
         )
+    }
+
+    // Ultra-rare persistent Equipment Drops: dramatic vertical rarity light-beam pillar!
+    for (eq in engine.groundEquipmentDrops) {
+        val rc = eq.equipment.rarity.color
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, rc.copy(alpha = 0.25f), rc.copy(alpha = 0.65f)),
+                startY = eq.y - 220f,
+                endY = eq.y + 12f
+            ),
+            topLeft = Offset(eq.x - 16f, eq.y - 220f),
+            size = Size(32f, 232f)
+        )
+        drawCircle(color = rc.copy(alpha = 0.45f), radius = 34f, center = Offset(eq.x, eq.y + bob))
+        drawCircle(color = Color.White, radius = 14f, center = Offset(eq.x, eq.y + bob))
+        drawCircle(color = rc, radius = 11f, center = Offset(eq.x, eq.y + bob))
+        drawCircle(color = rc.copy(alpha = 0.9f), radius = 24f, center = Offset(eq.x, eq.y + bob), style = Stroke(width = 3f))
     }
 }
 
@@ -558,6 +804,22 @@ private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
                 filterQuality = FilterQuality.None
             )
         }
+        if (e.shieldHp > 0) {
+            drawCircle(
+                color = Color(0xFF38BDF8).copy(alpha = 0.52f),
+                radius = drawSize * 0.46f,
+                center = Offset(e.x, e.y),
+                style = Stroke(width = 3.5f)
+            )
+        }
+        if (e.invulnTimer > 0f) {
+            drawCircle(
+                color = Color(0xFFFFD166).copy(alpha = 0.85f),
+                radius = drawSize * 0.52f,
+                center = Offset(e.x, e.y),
+                style = Stroke(width = 4.5f)
+            )
+        }
         if (e.slowTimer > 0f) {
             drawCircle(
                 color = Color(0xFF67E8F9).copy(alpha = 0.45f),
@@ -566,7 +828,7 @@ private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
                 style = Stroke(2.5f)
             )
         }
-        if (!e.isBoss && e.hp < e.maxHp) {
+        if (!e.isBoss && (e.hp < e.maxHp || e.shieldHp > 0)) {
             val ratio = (e.hp.toFloat() / e.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
             val bw = (drawSize * 0.65f).coerceAtLeast(42f)
             val barY = e.y - drawSize * 0.60f
@@ -576,6 +838,10 @@ private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
                 topLeft = Offset(e.x - bw / 2f, barY),
                 size = Size(bw * ratio, 5f)
             )
+            if (e.shieldHp > 0 && e.maxShieldHp > 0) {
+                val sr = (e.shieldHp.toFloat() / e.maxShieldHp).coerceIn(0f, 1f)
+                drawRect(color = Color(0xFF38BDF8), topLeft = Offset(e.x - bw / 2f, barY - 5f), size = Size(bw * sr, 3.5f))
+            }
         }
     }
 }
@@ -855,19 +1121,41 @@ private fun DrawScope.drawHitImpacts(engine: RoguelikeEngine) {
 private fun DrawScope.drawProjectiles(engine: RoguelikeEngine) {
     for (p in engine.projectiles) {
         val c = Color(p.colorHex)
+        if (p.motionKind == ProjectileMotionKind.LOB_ARC || p.motionKind == ProjectileMotionKind.TERRAIN_CRYSTAL) {
+            val progress = (1f - (p.life / p.maxLife.coerceAtLeast(0.05f))).coerceIn(0f, 1f)
+            val arcHeight = sin(progress * PI.toFloat()) * 92f
+            val blastR = if (p.explosionRadius > 10f) p.explosionRadius else 90f
+            // Target landing danger/impact ring on ground
+            drawCircle(color = c.copy(alpha = 0.16f + progress * 0.18f), radius = blastR, center = Offset(p.targetX, p.targetY))
+            drawCircle(color = c.copy(alpha = 0.78f), radius = blastR, center = Offset(p.targetX, p.targetY), style = Stroke(width = 2.5f))
+            // Ground shadow underneath airborne bomb
+            drawOval(color = Color.Black.copy(alpha = 0.42f), topLeft = Offset(p.x - 10f, p.y - 4f), size = Size(20f, 9f))
+            // Elevated bomb / crystal orb flying over obstacles!
+            val drawY = p.y - arcHeight
+            drawCircle(color = c.copy(alpha = 0.42f), radius = p.radius * 1.7f, center = Offset(p.x, drawY))
+            drawCircle(color = Color(0xFF14091E), radius = p.radius + 2.5f, center = Offset(p.x, drawY))
+            drawCircle(color = c, radius = p.radius, center = Offset(p.x, drawY))
+            drawCircle(color = Color.White, radius = p.radius * 0.45f, center = Offset(p.x, drawY))
+            continue
+        }
+        if (p.motionKind == ProjectileMotionKind.BOOMERANG) {
+            // Spinning neon chakram boomerang ring!
+            drawCircle(color = c.copy(alpha = 0.35f), radius = p.radius * 1.85f, center = Offset(p.x, p.y))
+            drawCircle(color = c, radius = p.radius * 1.25f, center = Offset(p.x, p.y), style = Stroke(width = 5f))
+            drawCircle(color = Color.White, radius = p.radius * 0.55f, center = Offset(p.x, p.y), style = Stroke(width = 2.2f))
+            continue
+        }
         if (p.isLaser) {
             val tailX = p.x - p.vx * 0.045f
             val tailY = p.y - p.vy * 0.045f
             drawLine(color = c.copy(alpha = 0.52f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 2.5f, cap = StrokeCap.Round)
             drawLine(color = Color.White, start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 0.9f, cap = StrokeCap.Round)
         } else if (!p.fromPlayer && p.radius >= 11.5f) {
-            // Giant heavy enemy plasma/frost orbs with distinct dark outer rim & pulsing inner core
             drawCircle(color = c.copy(alpha = 0.34f), radius = p.radius * 1.75f, center = Offset(p.x, p.y))
             drawCircle(color = Color(0xFF14091E), radius = p.radius + 2.2f, center = Offset(p.x, p.y))
             drawCircle(color = c, radius = p.radius, center = Offset(p.x, p.y))
             drawCircle(color = Color.White.copy(alpha = 0.92f), radius = p.radius * 0.45f, center = Offset(p.x, p.y))
         } else {
-            // Velocity streak on fast shots (both player bullets and fast enemy sniper/kunai darts!)
             if (p.fromPlayer || (abs(p.vx) + abs(p.vy)) > 360f) {
                 val tailX = p.x - p.vx * 0.024f
                 val tailY = p.y - p.vy * 0.024f

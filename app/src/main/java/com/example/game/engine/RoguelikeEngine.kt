@@ -5,9 +5,12 @@ import com.example.data.SavedRunState
 import com.example.data.SavedWeaponRecord
 import com.example.game.audio.CombatFeedbackListener
 import com.example.game.catalog.BiomeTheme
+import com.example.game.catalog.EquipmentCatalog
+import com.example.game.catalog.EquipmentItem
 import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.EventOption
 import com.example.game.catalog.EventOutcomeType
+import com.example.game.catalog.ForgeOutcome
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.HeroSpec
 import com.example.game.catalog.PetAbilityType
@@ -18,6 +21,7 @@ import com.example.game.catalog.SpireRandomEvent
 import com.example.game.catalog.WeaponAffix
 import com.example.game.catalog.WeaponCatalog
 import com.example.game.catalog.WeaponInstance
+import com.example.game.catalog.WeaponTrajectory
 import com.example.game.catalog.WeaponType
 import com.example.game.render.EnemyKind
 import kotlin.math.PI
@@ -32,8 +36,9 @@ import kotlin.random.Random
 
 /**
  * Frame-rate-independent 2D pixel roguelike combat engine designed for native 120Hz-240Hz+
- * with procedural multi-layout arenas, 11 distinct monster AIs, 20 balanced buffs,
- * expandable weapon backpack, mid-run auto-save/restore, and visceral combat feedback.
+ * with procedural multi-layout arenas, 16 enemy/boss archetypes, multi-phase bosses with
+ * telegraphed skills, Brawl Stars aiming + 8 trajectory mechanics, rare equipment drops,
+ * realistic tiered forging, expandable weapon backpack, and mid-run auto-save/restore.
  */
 class RoguelikeEngine(
     val hero: HeroSpec,
@@ -44,7 +49,8 @@ class RoguelikeEngine(
     val seed: Long = System.currentTimeMillis(),
     private val feedback: CombatFeedbackListener? = null,
     savedState: SavedRunState? = null,
-    private val onAutoSave: ((SavedRunState) -> Unit)? = null
+    private val onAutoSave: ((SavedRunState) -> Unit)? = null,
+    private val onEquipmentDropped: ((EquipmentItem) -> Unit)? = null
 ) {
     var worldWidth = 1520f
     var worldHeight = 960f
@@ -89,12 +95,21 @@ class RoguelikeEngine(
     private var footstepTimer = 0f
     private var afterimageTimer = 0f
 
-    // Input state (written by dual joysticks)
+    // Input state & Brawl Stars aiming + live trajectory telegraph state
     var moveInputX = 0f
     var moveInputY = 0f
     var aimInputX = 0f
     var aimInputY = 0f
     var isFiringInput = false
+    var isManualAiming = false
+    var aimStickDistance = 0f
+    var aimInCancelZone = false
+    var chargeRatio = 0f
+    private var pendingAutoTapShot = false
+    private var pendingReleaseShot = false
+    private var releaseShotAngle = 0f
+    private var releaseShotDistRatio = 0.72f
+    private var releaseShotCharge = 0f
     private var wasFiringLastFrame = false
 
     // Run modifiers from 20 balanced relics & events
@@ -117,6 +132,7 @@ class RoguelikeEngine(
     var relicPeriodicHomingTier = 0
     var relicVampPer6Kills = 0
     var killsSinceVamp = 0
+    private var gearVampKills = 0
     private var attackShotsCounter = 0
     private var lavaTickTimer = 0f
     private var frostHazardSlowTimer = 0f
@@ -143,10 +159,12 @@ class RoguelikeEngine(
     )
     var activeWeaponIndex = 0
     val ownedRelics = mutableListOf<RoguelikeRelic>()
+    val obtainedEquipment = mutableListOf<EquipmentItem>()
 
     // World entities
     val obstacles = mutableListOf<ObstacleRect>()
     val hazardZones = mutableListOf<FloorHazardZone>()
+    val bossTelegraphs = mutableListOf<BossTelegraph>()
     val enemies = mutableListOf<EnemyEntity>()
     val projectiles = mutableListOf<Projectile>()
     val slashArcs = mutableListOf<SlashArc>()
@@ -159,6 +177,7 @@ class RoguelikeEngine(
     val floatingTexts = mutableListOf<FloatingText>()
     val pickups = mutableListOf<PickupItem>()
     val groundDrops = mutableListOf<GroundWeaponDrop>()
+    val groundEquipmentDrops = mutableListOf<GroundEquipmentDrop>()
     val props = mutableListOf<InteractiveProp>()
     val remoteTeammates = mutableListOf<RemoteTeammateRender>()
     private val teammateFireTimers = HashMap<String, Float>()
@@ -508,26 +527,114 @@ class RoguelikeEngine(
         triggerAutoSave()
     }
 
-    fun synthesizeWeapons(indexA: Int, indexB: Int): WeaponInstance? {
-        if (indexA == indexB || indexA !in weapons.indices || indexB !in weapons.indices) return null
-        val a = weapons[indexA]
-        val b = weapons[indexB]
-        val result = WeaponCatalog.synthesize(a, b, rng)
-        val hi = max(indexA, indexB)
-        val lo = min(indexA, indexB)
-        weapons.removeAt(hi)
-        weapons.removeAt(lo)
-        weapons.add(0, result)
-        activeWeaponIndex = 0
-        weaponSwapAnimTimer = 0.32f
-        synthesesCount++
-        score += 1200L
-        spawnBurst(playerX, playerY, result.template.colorHex, 28)
-        addImpactShake(7f)
-        showBanner("熔铸成功 · 【${result.rarity.label}】${result.displayName}！")
-        triggerAutoSave()
-        return result
+    /**
+     * Brawl Stars-style quick tap on the attack button:
+     * Instantly snaps aim to nearest enemy within range and fires (or quick-fires charge/lob weapons).
+     */
+    fun triggerAutoAimTap() {
+        val nearest = findNearestEnemy(playerX, playerY, activeWeapon.template.range.coerceAtLeast(620f))
+        if (nearest != null) {
+            playerAimAngle = atan2(nearest.y - playerY, nearest.x - playerX)
+            playerFacingLeft = nearest.x < playerX
+            val dist = hypot(nearest.x - playerX, nearest.y - playerY)
+            releaseShotDistRatio = (dist / activeWeapon.template.range.coerceAtLeast(240f)).coerceIn(0.28f, 1.0f)
+        } else {
+            releaseShotDistRatio = 0.65f
+        }
+        releaseShotAngle = playerAimAngle
+        releaseShotCharge = 0.40f
+        pendingAutoTapShot = true
     }
+
+    /**
+     * Brawl Stars-style aim stick drag handler:
+     * - Dragging shows live weapon trajectory preview on Canvas.
+     * - For release-to-fire weapons (CHARGE_BEAM, LOB_THROW, TERRAIN_SHAPER), dragging aims/charges
+     *   and releasing outside the center cancel zone fires; dragging back to center cancels cleanly.
+     * - For standard/rapid weapons, dragging manually aims and fires continuously along the previewed path.
+     */
+    fun updateManualAimStick(
+        nx: Float,
+        ny: Float,
+        mag: Float,
+        active: Boolean,
+        inCancelZone: Boolean
+    ) {
+        val releaseWeapon = activeWeapon.template.trajectory.releaseToFire
+        if (active) {
+            aimInputX = nx * mag
+            aimInputY = ny * mag
+            aimStickDistance = mag.coerceIn(0f, 1f)
+            aimInCancelZone = inCancelZone
+            isManualAiming = mag > 0.14f
+            if (mag > 0.14f) {
+                playerAimAngle = atan2(ny, nx)
+                playerFacingLeft = nx < -0.1f
+            }
+            if (releaseWeapon) {
+                isFiringInput = false
+            } else {
+                isFiringInput = !inCancelZone
+            }
+        } else {
+            if (releaseWeapon && isManualAiming && !aimInCancelZone) {
+                releaseShotAngle = playerAimAngle
+                releaseShotDistRatio = aimStickDistance.coerceIn(0.25f, 1f)
+                releaseShotCharge = chargeRatio.coerceIn(0.20f, 1f)
+                pendingReleaseShot = true
+            }
+            isManualAiming = false
+            aimInCancelZone = false
+            aimStickDistance = 0f
+            aimInputX = 0f
+            aimInputY = 0f
+            isFiringInput = false
+            chargeRatio = 0f
+            feedback?.onStopAttacking()
+        }
+    }
+
+    fun forgeWeapons(primaryIndex: Int, catalystIndex: Int): ForgeOutcome {
+        if (primaryIndex == catalystIndex || primaryIndex !in weapons.indices || catalystIndex !in weapons.indices) {
+            return ForgeOutcome(false, null, 0, 0, "请选择两把不同的武器进行锻造")
+        }
+        val primary = weapons[primaryIndex]
+        val catalyst = weapons[catalystIndex]
+        val outcome = WeaponCatalog.attemptForge(primary, catalyst, rng)
+        if (outcome.success && outcome.forgedWeapon != null) {
+            val forged = outcome.forgedWeapon
+            val hi = max(primaryIndex, catalystIndex)
+            val lo = min(primaryIndex, catalystIndex)
+            weapons.removeAt(hi)
+            weapons.removeAt(lo)
+            weapons.add(0, forged)
+            activeWeaponIndex = 0
+            weaponSwapAnimTimer = 0.34f
+            synthesesCount++
+            score += 1200L
+            spawnBurst(playerX, playerY, forged.template.colorHex, 30)
+            addImpactShake(7.5f)
+            showBanner(outcome.message)
+        } else {
+            // Failure: catalyst shatters into gold & shards; primary weapon survives!
+            weapons.removeAt(catalystIndex)
+            if (activeWeaponIndex >= weapons.size) {
+                activeWeaponIndex = (weapons.size - 1).coerceAtLeast(0)
+            } else if (catalystIndex < activeWeaponIndex) {
+                activeWeaponIndex = (activeWeaponIndex - 1).coerceAtLeast(0)
+            }
+            gold += outcome.refundGold
+            runShards += outcome.refundShards
+            spawnBurst(playerX, playerY, 0xFFFF4D6D.toInt(), 20)
+            addImpactShake(5f)
+            showBanner(outcome.message)
+        }
+        triggerAutoSave()
+        return outcome
+    }
+
+    fun synthesizeWeapons(indexA: Int, indexB: Int): WeaponInstance? =
+        forgeWeapons(indexA, indexB).forgedWeapon
 
     fun resolveEventOption(option: EventOption) {
         activeEvent = null
@@ -680,7 +787,9 @@ class RoguelikeEngine(
             else -> 900f + (rng.nextInt(3) * 55f)
         }
 
+        collectAllGroundEquipmentDrops()
         enemies.clear()
+        bossTelegraphs.clear()
         projectiles.clear()
         slashArcs.clear()
         hitImpacts.clear()
@@ -689,6 +798,7 @@ class RoguelikeEngine(
         lightningBolts.clear()
         pickups.clear()
         groundDrops.clear()
+        groundEquipmentDrops.clear()
         props.clear()
         obstacles.clear()
         hazardZones.clear()
@@ -716,7 +826,17 @@ class RoguelikeEngine(
 
     private fun buildProceduralMapGeometry(layout: MapLayoutKind) {
         fun addBox(cxRatio: Float, cyRatio: Float, w: Float, h: Float) {
-            obstacles.add(ObstacleRect(worldWidth * cxRatio - w / 2f, worldHeight * cyRatio - h / 2f, w, h))
+            obstacles.add(
+                ObstacleRect(
+                    x = worldWidth * cxRatio - w / 2f,
+                    y = worldHeight * cyRatio - h / 2f,
+                    w = w,
+                    h = h,
+                    destructible = true,
+                    hp = 160 + floor * 25,
+                    maxHp = 160 + floor * 25
+                )
+            )
         }
         when (layout) {
             MapLayoutKind.FOUR_PILLARS -> {
@@ -813,46 +933,72 @@ class RoguelikeEngine(
         cursedEnemyEnrage = false
 
         if (isBossWave) {
-            val bossHp = (580 * hpScale).toInt()
+            val bossRoster = listOf(
+                EnemyKind.BOSS_OVERLORD,
+                EnemyKind.BOSS_CRIMSON_EMPRESS,
+                EnemyKind.BOSS_VOID_ARCHITECT
+            )
+            val bossKind = bossRoster[((floor / 2 - 1).coerceAtLeast(0)) % bossRoster.size]
+            val bossBaseHp = when (bossKind) {
+                EnemyKind.BOSS_OVERLORD -> 1850
+                EnemyKind.BOSS_CRIMSON_EMPRESS -> 1700
+                EnemyKind.BOSS_VOID_ARCHITECT -> 2050
+                else -> 1850
+            }
+            val bossHp = (bossBaseHp * hpScale).toInt()
+            val bossShield = (bossHp * 0.24f).toInt()
             enemies.add(
                 EnemyEntity(
                     id = nextEntityId++,
-                    kind = EnemyKind.BOSS_OVERLORD,
+                    kind = bossKind,
                     x = worldWidth * 0.5f,
                     y = worldHeight * 0.22f,
-                    radius = 44f,
+                    radius = 48f,
                     hp = bossHp,
                     maxHp = bossHp,
-                    speed = (120f + floor * 6f).coerceAtMost(215f),
-                    contactDamage = (18 * dmgScale).toInt(),
-                    scoreValue = 1600 + floor * 400,
+                    speed = (128f + floor * 6f).coerceAtMost(220f),
+                    contactDamage = (22 * dmgScale).toInt(),
+                    scoreValue = 2200 + floor * 550,
                     isBoss = true,
-                    attackTimer = 0.95f
+                    bossPhase = 1,
+                    shieldHp = bossShield,
+                    maxShieldHp = bossShield,
+                    attackTimer = 1.0f,
+                    specialTimer = 3.2f
                 )
             )
-            val escortPool = listOf(EnemyKind.CYBER_DRONE, EnemyKind.FROST_ELEMENTAL, EnemyKind.SHADOW_ASSASSIN)
+            val escortPool = listOf(
+                EnemyKind.CYBER_DRONE,
+                EnemyKind.FROST_ELEMENTAL,
+                EnemyKind.SHADOW_ASSASSIN,
+                EnemyKind.GOBLIN_BOMBER,
+                EnemyKind.SHIELD_JUGGERNAUT
+            )
             repeat((2 + floor / 4).coerceAtMost(4)) { idx ->
-                val gx = worldWidth * (0.24f + idx * 0.17f).coerceAtMost(0.82f)
-                spawnSingleEnemy(escortPool[idx % escortPool.size], gx, worldHeight * 0.28f, hpScale, dmgScale, spdScale, false)
+                val gx = worldWidth * (0.22f + idx * 0.18f).coerceAtMost(0.84f)
+                spawnSingleEnemy(escortPool[idx % escortPool.size], gx, worldHeight * 0.30f, hpScale, dmgScale, spdScale, false)
             }
-            addImpactShake(10f)
-            showBanner("⚠ 尖塔领主降临！(F$floor 强化)")
+            addImpactShake(12f)
+            showBanner("⚠ ${bossDisplayName(bossKind)} 降临！(F$floor · 3阶段首领战)")
             return
         }
 
         val count = (4 + floor + waveIndex).coerceAtMost(15)
-        // Progressively unlock tougher enemy archetypes as floors climb!
+        // Progressively unlock all 13 non-boss monster archetypes as floors climb!
         val pool = buildList {
             add(EnemyKind.CRIMSON_SLIME)
             add(EnemyKind.CYBER_DRONE)
             add(EnemyKind.SPIRE_CULTIST)
             add(EnemyKind.VENOM_SPIDER)
+            add(EnemyKind.GOBLIN_BOMBER)
             if (floor >= 2 || waveIndex >= 2) {
                 add(EnemyKind.RAIL_SNIPER)
                 add(EnemyKind.FROST_ELEMENTAL)
+                add(EnemyKind.SHIELD_JUGGERNAUT)
             }
             if (floor >= 2) {
                 add(EnemyKind.VOID_KNIGHT)
+                add(EnemyKind.ABYSS_NECROMANCER)
             }
             if (floor >= 3) {
                 add(EnemyKind.MECHA_TURRET)
@@ -899,13 +1045,18 @@ class RoguelikeEngine(
             EnemyKind.CYBER_DRONE -> 62
             EnemyKind.SPIRE_CULTIST -> 74
             EnemyKind.RAIL_SNIPER -> 68
-            EnemyKind.VOID_KNIGHT -> 118
-            EnemyKind.FROST_ELEMENTAL -> 86
+            EnemyKind.VOID_KNIGHT -> 122
+            EnemyKind.FROST_ELEMENTAL -> 88
             EnemyKind.VENOM_SPIDER -> 66
-            EnemyKind.MECHA_TURRET -> 168
-            EnemyKind.SHADOW_ASSASSIN -> 84
-            EnemyKind.ELITE_VALKYRIE -> 210
-            EnemyKind.BOSS_OVERLORD -> 580
+            EnemyKind.MECHA_TURRET -> 175
+            EnemyKind.SHADOW_ASSASSIN -> 86
+            EnemyKind.GOBLIN_BOMBER -> 92
+            EnemyKind.ABYSS_NECROMANCER -> 112
+            EnemyKind.SHIELD_JUGGERNAUT -> 225
+            EnemyKind.ELITE_VALKYRIE -> 240
+            EnemyKind.BOSS_OVERLORD -> 1850
+            EnemyKind.BOSS_CRIMSON_EMPRESS -> 1700
+            EnemyKind.BOSS_VOID_ARCHITECT -> 2050
         }
         val hpVal = (baseHp * hpScale).toInt()
         val baseSpd = when (kind) {
@@ -918,20 +1069,32 @@ class RoguelikeEngine(
             EnemyKind.VENOM_SPIDER -> 225f
             EnemyKind.MECHA_TURRET -> 76f
             EnemyKind.SHADOW_ASSASSIN -> 235f
-            EnemyKind.ELITE_VALKYRIE -> 185f
-            EnemyKind.BOSS_OVERLORD -> 124f
+            EnemyKind.GOBLIN_BOMBER -> 126f
+            EnemyKind.ABYSS_NECROMANCER -> 112f
+            EnemyKind.SHIELD_JUGGERNAUT -> 104f
+            EnemyKind.ELITE_VALKYRIE -> 188f
+            EnemyKind.BOSS_OVERLORD -> 128f
+            EnemyKind.BOSS_CRIMSON_EMPRESS -> 156f
+            EnemyKind.BOSS_VOID_ARCHITECT -> 132f
         }
         val baseDmg = when (kind) {
-            EnemyKind.MECHA_TURRET -> 16
+            EnemyKind.MECHA_TURRET, EnemyKind.SHIELD_JUGGERNAUT -> 17
+            EnemyKind.GOBLIN_BOMBER, EnemyKind.ABYSS_NECROMANCER -> 15
             EnemyKind.SHADOW_ASSASSIN, EnemyKind.RAIL_SNIPER -> 14
-            EnemyKind.ELITE_VALKYRIE -> 16
+            EnemyKind.ELITE_VALKYRIE -> 17
             else -> 11
         }
         val radius = when (kind) {
-            EnemyKind.MECHA_TURRET -> 28f
-            EnemyKind.ELITE_VALKYRIE -> 28f
+            EnemyKind.SHIELD_JUGGERNAUT -> 31f
+            EnemyKind.MECHA_TURRET, EnemyKind.ELITE_VALKYRIE -> 28f
+            EnemyKind.GOBLIN_BOMBER, EnemyKind.ABYSS_NECROMANCER -> 24f
             EnemyKind.VENOM_SPIDER, EnemyKind.SHADOW_ASSASSIN -> 20f
             else -> 22f
+        }
+        val initShield = when (kind) {
+            EnemyKind.SHIELD_JUGGERNAUT -> (hpVal * 0.35f).toInt()
+            EnemyKind.ABYSS_NECROMANCER -> (hpVal * 0.25f).toInt()
+            else -> 0
         }
         enemies.add(
             EnemyEntity(
@@ -944,13 +1107,22 @@ class RoguelikeEngine(
                 maxHp = hpVal,
                 speed = baseSpd * spdScale,
                 contactDamage = (baseDmg * dmgScale).toInt(),
-                scoreValue = (if (elite) 460 else 150) + floor * 35,
+                scoreValue = (if (elite) 480 else 165) + floor * 38,
                 isElite = elite,
+                shieldHp = initShield,
+                maxShieldHp = initShield,
                 attackTimer = (0.65f + rng.nextFloat() * 1.0f) * floorFireCdScale(),
                 specialTimer = 1.6f + rng.nextFloat() * 1.5f,
                 strafeSign = if (rng.nextBoolean()) 1f else -1f
             )
         )
+    }
+
+    fun bossDisplayName(kind: EnemyKind): String = when (kind) {
+        EnemyKind.BOSS_OVERLORD -> "尖塔霸主·阿萨托斯"
+        EnemyKind.BOSS_CRIMSON_EMPRESS -> "血月女皇·莉莉丝"
+        EnemyKind.BOSS_VOID_ARCHITECT -> "虚空裁决者·奥米茄"
+        else -> "${biome.name}·领主"
     }
 
     private fun randomSafeSpawnPos(): Pair<Float, Float> {
@@ -1032,10 +1204,12 @@ class RoguelikeEngine(
         frostHazardSlowTimer = max(0f, frostHazardSlowTimer - dt)
         boostHazardTimer = max(0f, boostHazardTimer - dt)
 
+        updateTemporaryObstacles(dt)
         updatePlayerMovement(dt)
         updateAimAndFire(dt)
         updatePet(dt)
         updateTeammateAssistFire(dt)
+        updateBossTelegraphs(dt)
         updateEnemies(dt)
         updateProjectiles(dt)
         updatePickups(dt)
@@ -1046,6 +1220,20 @@ class RoguelikeEngine(
         val camLerp = (1f - exp((-11.0 * dt)).toFloat()).coerceIn(0f, 1f)
         cameraX += (playerX - cameraX) * camLerp
         cameraY += (playerY - cameraY) * camLerp
+    }
+
+    private fun updateTemporaryObstacles(dt: Float) {
+        val iter = obstacles.iterator()
+        while (iter.hasNext()) {
+            val o = iter.next()
+            if (o.lifeTimer > 0f) {
+                o.lifeTimer -= dt
+                if (o.lifeTimer <= 0f) {
+                    spawnBurst(o.x + o.w / 2f, o.y + o.h / 2f, 0xFF38BDF8.toInt(), 8)
+                    iter.remove()
+                }
+            }
+        }
     }
 
     private fun updatePlayerMovement(dt: Float) {
@@ -1161,32 +1349,73 @@ class RoguelikeEngine(
     }
 
     private fun updateAimAndFire(dt: Float) {
+        val wpn = activeWeapon
+        val traj = wpn.template.trajectory
         val aimMag = hypot(aimInputX, aimInputY)
-        if (aimMag > 0.18f) {
+        if (aimMag > 0.14f) {
             playerAimAngle = atan2(aimInputY, aimInputX)
             playerFacingLeft = aimInputX < -0.1f
         } else if (isFiringInput) {
-            val nearest = findNearestEnemy(playerX, playerY, 680f)
+            val nearest = findNearestEnemy(playerX, playerY, wpn.template.range.coerceAtLeast(640f))
             if (nearest != null) {
                 playerAimAngle = atan2(nearest.y - playerY, nearest.x - playerX)
                 playerFacingLeft = nearest.x < playerX
             }
         }
 
-        val shouldFire = isFiringInput || aimMag > 0.26f
+        // Charge build-up while dragging CHARGE_BEAM weapons
+        if (traj == WeaponTrajectory.CHARGE_BEAM && isManualAiming && !aimInCancelZone) {
+            chargeRatio = (chargeRatio + dt / 0.82f).coerceIn(0f, 1f)
+        } else if (!isManualAiming) {
+            chargeRatio = 0f
+        }
+
+        // Handle Brawl Stars quick auto-aim tap
+        if (pendingAutoTapShot) {
+            pendingAutoTapShot = false
+            if (fireCooldown <= 0f) {
+                fireActiveWeapon(
+                    overrideAngle = releaseShotAngle,
+                    distRatio = releaseShotDistRatio,
+                    chargeAmt = releaseShotCharge
+                )
+            }
+            return
+        }
+
+        // Handle Brawl Stars release-to-fire (CHARGE_BEAM / LOB_THROW / TERRAIN_SHAPER)
+        if (pendingReleaseShot) {
+            pendingReleaseShot = false
+            if (fireCooldown <= 0f) {
+                fireActiveWeapon(
+                    overrideAngle = releaseShotAngle,
+                    distRatio = releaseShotDistRatio,
+                    chargeAmt = releaseShotCharge
+                )
+            }
+            return
+        }
+
+        val shouldFire = !traj.releaseToFire && (isFiringInput || aimMag > 0.24f)
         if (!shouldFire && wasFiringLastFrame) {
-            // Immediately stop any active rapid-fire attack voice when player stops attacking!
             feedback?.onStopAttacking()
         }
         wasFiringLastFrame = shouldFire
 
         if (shouldFire && fireCooldown <= 0f) {
-            fireActiveWeapon()
+            val distRatio = if (aimStickDistance > 0.15f) aimStickDistance else 0.72f
+            fireActiveWeapon(overrideAngle = playerAimAngle, distRatio = distRatio, chargeAmt = 0.5f)
         }
     }
 
-    private fun fireActiveWeapon() {
+    private fun fireActiveWeapon(
+        overrideAngle: Float = playerAimAngle,
+        distRatio: Float = 0.72f,
+        chargeAmt: Float = 0.5f
+    ) {
+        playerAimAngle = overrideAngle
         val wpn = activeWeapon
+        val traj = wpn.template.trajectory
         val overdrive = (hero.id == "lumina" && skillActiveTimer > 0f)
         val cost = if (overdrive) 0 else wpn.effectiveEnergyCost
         attackPoseTimer = 0.24f
@@ -1209,23 +1438,24 @@ class RoguelikeEngine(
         }
         energy -= cost
 
-        val rateMult = (1f + relicFireRateBonus + if (overdrive) 0.65f else 0f)
+        val rateMult = (meta.fireRateMult * (1f + relicFireRateBonus + if (overdrive) 0.65f else 0f)).coerceAtLeast(0.5f)
         fireCooldown = (wpn.effectiveFireInterval / rateMult).coerceAtLeast(0.085f)
 
         val count = wpn.effectiveProjectileCount + if (overdrive) 1 else 0
         val spreadRad = Math.toRadians(wpn.template.spreadDeg.toDouble()).toFloat()
-        val dmgBase = (wpn.effectiveDamage * totalAtkMultiplier()).toInt()
-        val isMelee = wpn.template.type == WeaponType.BLADE || wpn.template.type == WeaponType.SCYTHE
+        val chargeDmgScale = if (traj == WeaponTrajectory.CHARGE_BEAM) (0.85f + chargeAmt.coerceIn(0f, 1f) * 1.30f) else 1f
+        val dmgBase = (wpn.effectiveDamage * totalAtkMultiplier() * chargeDmgScale).toInt().coerceAtLeast(1)
+        val isMelee = traj == WeaponTrajectory.MELEE_CLEAVE
 
-        // Tactile recoil & subtle directional camera punch on EVERY single basic attack!
+        // Tactile recoil & directional camera punch on every attack
         weaponRecoil = 1f
-        val kickStrength = when (wpn.template.type) {
-            WeaponType.SCYTHE, WeaponType.LASER -> 4.8f
-            WeaponType.BLADE, WeaponType.SHOTGUN -> 3.4f
+        val kickStrength = when (traj) {
+            WeaponTrajectory.CHARGE_BEAM, WeaponTrajectory.TERRAIN_SHAPER -> 5.2f
+            WeaponTrajectory.MELEE_CLEAVE, WeaponTrajectory.SPREAD_FAN, WeaponTrajectory.LOB_THROW -> 3.6f
             else -> 1.8f
         }
         addImpactShake(
-            shake = if (isMelee) 3.4f else if (wpn.template.type == WeaponType.LASER || wpn.template.type == WeaponType.SHOTGUN) 3.2f else 1.5f,
+            shake = if (isMelee) 3.4f else if (traj == WeaponTrajectory.CHARGE_BEAM || traj == WeaponTrajectory.LOB_THROW) 3.8f else 1.5f,
             kickX = -cos(playerAimAngle) * kickStrength,
             kickY = -sin(playerAimAngle) * kickStrength
         )
@@ -1234,9 +1464,9 @@ class RoguelikeEngine(
         if (isMelee) {
             swingFlip = !swingFlip
             meleeSwingTimer = 0.14f
-            val arcRadius = if (wpn.template.type == WeaponType.SCYTHE) 124f else 104f
+            val arcRadius = if (wpn.template.type == WeaponType.SCYTHE) 128f else 106f
             slashArcs.add(SlashArc(playerX, playerY, playerAimAngle, arcRadius, wpn.template.colorHex, 0.18f, 0.18f, swingFlip))
-            val sliced = projectiles.filter { p -> !p.fromPlayer && hypot(p.x - playerX, p.y - playerY) < arcRadius }
+            val sliced = projectiles.filter { p -> !p.fromPlayer && p.motionKind != ProjectileMotionKind.LOB_ARC && hypot(p.x - playerX, p.y - playerY) < arcRadius }
             for (b in sliced) {
                 spawnDirectionalSparks(b.x, b.y, playerAimAngle, 0xFFFFFFFF.toInt(), 5, 240f)
             }
@@ -1245,9 +1475,10 @@ class RoguelikeEngine(
             }
             damageEnemiesInCone(playerX, playerY, playerAimAngle, arcRadius, dmgBase, wpn.affixes, wpn.template.colorHex)
         } else {
-            val flashSize = when (wpn.template.type) {
-                WeaponType.LASER -> 30f
-                WeaponType.SHOTGUN -> 26f
+            val flashSize = when (traj) {
+                WeaponTrajectory.CHARGE_BEAM -> 26f + chargeAmt * 18f
+                WeaponTrajectory.LOB_THROW, WeaponTrajectory.TERRAIN_SHAPER -> 28f
+                WeaponTrajectory.SPREAD_FAN -> 26f
                 else -> 20f
             }
             spawnMuzzleFlash(playerAimAngle, wpn.template.colorHex, flashSize)
@@ -1256,28 +1487,113 @@ class RoguelikeEngine(
                 playerY + sin(playerAimAngle) * 24f,
                 playerAimAngle,
                 wpn.template.colorHex,
-                if (wpn.template.type == WeaponType.SHOTGUN) 6 else 3,
+                if (traj == WeaponTrajectory.SPREAD_FAN || traj == WeaponTrajectory.CHARGE_BEAM) 7 else 3,
                 210f
             )
         }
 
         val projSpeed = wpn.template.projectileSpeed * (1f + relicBulletSpeedBonus)
-        for (i in 0 until count) {
-            val offset = if (count <= 1) 0f else {
-                val frac = i.toFloat() / (count - 1).toFloat() - 0.5f
-                frac * spreadRad
+        when (traj) {
+            WeaponTrajectory.LOB_THROW -> {
+                // Parabolic wall-crossing mortar bomb!
+                val throwDist = (wpn.template.range * distRatio.coerceIn(0.28f, 1.0f)).coerceIn(130f, wpn.template.range)
+                val tx = (playerX + cos(playerAimAngle) * throwDist).coerceIn(wallThickness + 24f, worldWidth - wallThickness - 24f)
+                val ty = (playerY + sin(playerAimAngle) * throwDist).coerceIn(wallThickness + 24f, worldHeight - wallThickness - 24f)
+                val flightTime = (throwDist / projSpeed.coerceAtLeast(360f)).coerceIn(0.32f, 0.78f)
+                repeat(count.coerceAtMost(2)) { idx ->
+                    val jitterX = if (idx == 0) 0f else (rng.nextFloat() - 0.5f) * 60f
+                    val jitterY = if (idx == 0) 0f else (rng.nextFloat() - 0.5f) * 60f
+                    spawnPlayerProjectile(
+                        angle = playerAimAngle,
+                        damage = dmgBase,
+                        speed = projSpeed,
+                        life = flightTime,
+                        colorHex = wpn.template.colorHex,
+                        affixes = wpn.affixes,
+                        isLaser = false,
+                        motionKind = ProjectileMotionKind.LOB_ARC,
+                        targetX = (tx + jitterX).coerceIn(wallThickness + 24f, worldWidth - wallThickness - 24f),
+                        targetY = (ty + jitterY).coerceIn(wallThickness + 24f, worldHeight - wallThickness - 24f),
+                        explosionRadius = 110f
+                    )
+                }
             }
-            val angle = playerAimAngle + offset + (rng.nextFloat() - 0.5f) * 0.04f
-            val life = wpn.template.range / projSpeed.coerceAtLeast(100f)
-            spawnPlayerProjectile(
-                angle = angle,
-                damage = dmgBase,
-                speed = projSpeed,
-                life = life,
-                colorHex = wpn.template.colorHex,
-                affixes = wpn.affixes,
-                isLaser = wpn.template.type == WeaponType.LASER
-            )
+            WeaponTrajectory.TERRAIN_SHAPER -> {
+                // Seismic crystal orb: shatters existing obstacles OR creates a crystal shield wall + boost field!
+                val throwDist = (wpn.template.range * distRatio.coerceIn(0.30f, 1.0f)).coerceIn(120f, wpn.template.range)
+                val tx = (playerX + cos(playerAimAngle) * throwDist).coerceIn(wallThickness + 36f, worldWidth - wallThickness - 36f)
+                val ty = (playerY + sin(playerAimAngle) * throwDist).coerceIn(wallThickness + 36f, worldHeight - wallThickness - 36f)
+                val flightTime = (throwDist / projSpeed.coerceAtLeast(380f)).coerceIn(0.28f, 0.65f)
+                spawnPlayerProjectile(
+                    angle = playerAimAngle,
+                    damage = dmgBase,
+                    speed = projSpeed,
+                    life = flightTime,
+                    colorHex = wpn.template.colorHex,
+                    affixes = wpn.affixes,
+                    isLaser = false,
+                    motionKind = ProjectileMotionKind.TERRAIN_CRYSTAL,
+                    targetX = tx,
+                    targetY = ty,
+                    explosionRadius = 104f
+                )
+            }
+            WeaponTrajectory.CURVED_WAVE -> {
+                val isBoomerang = wpn.template.id == "wpn_neon_chakram"
+                for (i in 0 until count) {
+                    val offset = if (count <= 1) 0f else (i.toFloat() / (count - 1).toFloat() - 0.5f) * spreadRad
+                    val angle = playerAimAngle + offset
+                    val life = if (isBoomerang) 1.25f else (wpn.template.range / projSpeed.coerceAtLeast(150f))
+                    spawnPlayerProjectile(
+                        angle = angle,
+                        damage = dmgBase,
+                        speed = projSpeed,
+                        life = life,
+                        colorHex = wpn.template.colorHex,
+                        affixes = wpn.affixes,
+                        isLaser = false,
+                        motionKind = if (isBoomerang) ProjectileMotionKind.BOOMERANG else ProjectileMotionKind.SINE_WAVE,
+                        wavePhase = if (i % 2 == 0) 0f else PI.toFloat(),
+                        waveAmplitude = if (isBoomerang) 125f else 280f
+                    )
+                }
+            }
+            WeaponTrajectory.CHARGE_BEAM -> {
+                for (i in 0 until count) {
+                    val offset = if (count <= 1) 0f else (i.toFloat() / (count - 1).toFloat() - 0.5f) * spreadRad
+                    val angle = playerAimAngle + offset
+                    val life = (wpn.template.range * (0.85f + chargeAmt * 0.35f)) / projSpeed.coerceAtLeast(200f)
+                    spawnPlayerProjectile(
+                        angle = angle,
+                        damage = dmgBase,
+                        speed = projSpeed * (0.95f + chargeAmt * 0.35f),
+                        life = life,
+                        colorHex = wpn.template.colorHex,
+                        affixes = wpn.affixes,
+                        isLaser = true,
+                        bonusRadius = chargeAmt * 6f,
+                        forceCrit = chargeAmt >= 0.92f
+                    )
+                }
+            }
+            else -> {
+                val autoHoming = traj == WeaponTrajectory.HOMING_SEEKER
+                for (i in 0 until count) {
+                    val offset = if (count <= 1) 0f else (i.toFloat() / (count - 1).toFloat() - 0.5f) * spreadRad
+                    val angle = playerAimAngle + offset + (rng.nextFloat() - 0.5f) * 0.035f
+                    val life = wpn.template.range / projSpeed.coerceAtLeast(100f)
+                    spawnPlayerProjectile(
+                        angle = angle,
+                        damage = dmgBase,
+                        speed = projSpeed,
+                        life = life,
+                        colorHex = wpn.template.colorHex,
+                        affixes = wpn.affixes,
+                        isLaser = wpn.template.type == WeaponType.LASER,
+                        motionKind = if (autoHoming) ProjectileMotionKind.HOMING else ProjectileMotionKind.LINEAR
+                    )
+                }
+            }
         }
 
         // Balanced periodic homing micro-missile relic (every 3rd attack)
@@ -1297,7 +1613,8 @@ class RoguelikeEngine(
                         fromPlayer = true,
                         colorHex = 0xFF00F0FF.toInt(),
                         life = 1.25f,
-                        homing = true
+                        homing = true,
+                        motionKind = ProjectileMotionKind.HOMING
                     )
                 )
             }
@@ -1317,40 +1634,61 @@ class RoguelikeEngine(
         life: Float,
         colorHex: Int,
         affixes: List<WeaponAffix>,
-        isLaser: Boolean
+        isLaser: Boolean,
+        motionKind: ProjectileMotionKind = ProjectileMotionKind.LINEAR,
+        targetX: Float = playerX,
+        targetY: Float = playerY,
+        wavePhase: Float = 0f,
+        waveAmplitude: Float = 0f,
+        explosionRadius: Float = 0f,
+        bonusRadius: Float = 0f,
+        forceCrit: Boolean = false
     ) {
         val critChance = (hero.baseCritRate + meta.bonusCritRate + relicCritBonus +
             if (WeaponAffix.FURY in affixes) 0.14f else 0f).coerceAtMost(0.92f)
-        val isCrit = rng.nextFloat() < critChance
-        val critMult = 1.72f + relicCritDmgBonus
+        val isCrit = forceCrit || rng.nextFloat() < critChance
+        val critMult = 1.72f + meta.bonusCritDamage + relicCritDmgBonus
         val finalDmg = if (isCrit) (damage * critMult).toInt() else damage
-        val radius = when {
+        val baseRadius = when {
             isLaser -> 10f
+            motionKind == ProjectileMotionKind.LOB_ARC || motionKind == ProjectileMotionKind.TERRAIN_CRYSTAL -> 11f
+            motionKind == ProjectileMotionKind.BOOMERANG -> 12f
             WeaponAffix.COLOSSAL in affixes -> 11f
             else -> 7.5f
         }
         val frostProc = WeaponAffix.FROSTBITE in affixes || (relicFrostProcChance > 0f && rng.nextFloat() < relicFrostProcChance)
         val burnProc = WeaponAffix.IGNITE in affixes || (relicBurnProcChance > 0f && rng.nextFloat() < relicBurnProcChance)
+        val sx = playerX + cos(angle) * 22f
+        val sy = playerY + sin(angle) * 22f
         projectiles.add(
             Projectile(
-                x = playerX + cos(angle) * 22f,
-                y = playerY + sin(angle) * 22f,
+                x = sx,
+                y = sy,
                 vx = cos(angle) * speed,
                 vy = sin(angle) * speed,
-                radius = radius,
+                radius = baseRadius + bonusRadius,
                 damage = finalDmg,
                 fromPlayer = true,
                 colorHex = colorHex,
                 life = life,
-                piercing = isLaser || WeaponAffix.PIERCING in affixes,
-                homing = WeaponAffix.HOMING in affixes,
+                maxLife = life,
+                piercing = isLaser || motionKind == ProjectileMotionKind.BOOMERANG || WeaponAffix.PIERCING in affixes,
+                homing = motionKind == ProjectileMotionKind.HOMING || WeaponAffix.HOMING in affixes,
                 frost = frostProc,
                 ignite = burnProc,
                 chainLightning = WeaponAffix.CHAIN_LIGHTNING in affixes,
                 crit = isCrit,
                 vampiric = WeaponAffix.VAMPIRIC in affixes || (hero.id == "lilith" && skillActiveTimer > 0f),
                 executioner = WeaponAffix.EXECUTIONER in affixes,
-                isLaser = isLaser
+                isLaser = isLaser,
+                motionKind = motionKind,
+                startX = sx,
+                startY = sy,
+                targetX = targetX,
+                targetY = targetY,
+                wavePhase = wavePhase,
+                waveAmplitude = waveAmplitude,
+                explosionRadius = explosionRadius
             )
         )
     }
@@ -1424,6 +1762,55 @@ class RoguelikeEngine(
         }
     }
 
+    private fun updateBossTelegraphs(dt: Float) {
+        val iter = bossTelegraphs.iterator()
+        while (iter.hasNext()) {
+            val tg = iter.next()
+            tg.timer -= dt
+            if (tg.timer <= 0f) {
+                when (tg.kind) {
+                    BossTelegraphKind.CIRCLE_BLAST -> {
+                        spawnBurst(tg.x, tg.y, tg.colorHex, 20)
+                        hitImpacts.add(HitImpactFx(tg.x, tg.y, 0f, tg.radius, tg.colorHex, true, 0.25f, 0.25f))
+                        addImpactShake(6f)
+                        if (hypot(playerX - tg.x, playerY - tg.y) <= tg.radius + 14f) {
+                            damagePlayer(tg.damage, atan2(playerY - tg.y, playerX - tg.x))
+                        }
+                    }
+                    BossTelegraphKind.LASER_BEAM -> {
+                        lightningBolts.add(LightningBoltFx(tg.x, tg.y, tg.endX, tg.endY, tg.colorHex, 0.26f))
+                        spawnBurst(tg.endX, tg.endY, tg.colorHex, 12)
+                        addImpactShake(7f)
+                        val distToSeg = pointToSegmentDist(playerX, playerY, tg.x, tg.y, tg.endX, tg.endY)
+                        if (distToSeg <= tg.radius + 13f) {
+                            damagePlayer(tg.damage, atan2(tg.endY - tg.y, tg.endX - tg.x))
+                        }
+                    }
+                    BossTelegraphKind.CHARGE_LANE -> {
+                        val owner = enemies.firstOrNull { it.id == tg.ownerEnemyId && it.hp > 0 }
+                        if (owner != null) {
+                            val angle = atan2(tg.endY - tg.y, tg.endX - tg.x)
+                            owner.knockVx = cos(angle) * 920f
+                            owner.knockVy = sin(angle) * 920f
+                            owner.dashBurstTimer = 0.45f
+                            spawnBurst(owner.x, owner.y, tg.colorHex, 14)
+                        }
+                    }
+                }
+                iter.remove()
+            }
+        }
+    }
+
+    private fun pointToSegmentDist(px: Float, py: Float, x1: Float, y1: Float, x2: Float, y2: Float): Float {
+        val dx = x2 - x1
+        val dy = y2 - y1
+        val lenSq = dx * dx + dy * dy
+        if (lenSq < 1f) return hypot(px - x1, py - y1)
+        val t = (((px - x1) * dx + (py - y1) * dy) / lenSq).coerceIn(0f, 1f)
+        return hypot(px - (x1 + t * dx), py - (y1 + t * dy))
+    }
+
     private fun updateEnemies(dt: Float) {
         val knockDecay = exp((-12.0 * dt)).toFloat()
         val iter = enemies.iterator()
@@ -1434,6 +1821,41 @@ class RoguelikeEngine(
             e.slowTimer = max(0f, e.slowTimer - dt)
             e.specialTimer = max(0f, e.specialTimer - dt)
             e.dashBurstTimer = max(0f, e.dashBurstTimer - dt)
+            e.invulnTimer = max(0f, e.invulnTimer - dt)
+
+            // Boss Multi-Phase Transition Checks (Phase 2 @ 65% HP, Phase 3 @ 30% HP)
+            if (e.isBoss && e.hp > 0) {
+                val hpRatio = e.hp.toFloat() / e.maxHp.coerceAtLeast(1).toFloat()
+                val desiredPhase = when {
+                    hpRatio <= 0.30f -> 3
+                    hpRatio <= 0.65f -> 2
+                    else -> 1
+                }
+                if (desiredPhase > e.bossPhase) {
+                    e.bossPhase = desiredPhase
+                    e.invulnTimer = 1.05f
+                    e.shieldHp = (e.maxHp * if (desiredPhase == 3) 0.28f else 0.20f).toInt()
+                    e.maxShieldHp = max(e.maxShieldHp, e.shieldHp)
+                    addImpactShake(14f)
+                    triggerScreenFlash(0xFFFF2E63.toInt(), 0.24f)
+                    spawnBurst(e.x, e.y, 0xFFFFB830.toInt(), 32)
+                    val phaseTitle = if (desiredPhase == 2) "二阶段·狂暴护盾展开" else "三阶段·终焉领域觉醒"
+                    showBanner("⚠ ${bossDisplayName(e.kind)} 进入$phaseTitle！")
+                    // Summon phase reinforcements cleanly
+                    if (enemies.size < 9) {
+                        val summonKind = when (e.kind) {
+                            EnemyKind.BOSS_CRIMSON_EMPRESS -> EnemyKind.SHADOW_ASSASSIN
+                            EnemyKind.BOSS_VOID_ARCHITECT -> EnemyKind.FROST_ELEMENTAL
+                            else -> EnemyKind.SPIRE_CULTIST
+                        }
+                        repeat(2) { idx ->
+                            val sx = (e.x + (if (idx == 0) -130f else 130f)).coerceIn(wallThickness + 50f, worldWidth - wallThickness - 50f)
+                            val sy = (e.y + 60f).coerceIn(wallThickness + 50f, worldHeight - wallThickness - 50f)
+                            spawnSingleEnemy(summonKind, sx, sy, floorHpScale() * 0.72f, floorDmgScale(), floorSpeedScale(), false)
+                        }
+                    }
+                }
+            }
 
             if (e.burnTimer > 0f) {
                 e.burnTimer -= dt
@@ -1458,7 +1880,7 @@ class RoguelikeEngine(
             val dist = hypot(dx, dy).coerceAtLeast(1f)
             val ux = dx / dist
             val uy = dy / dist
-            // Perpendicular vector for orbiting & flanking AI
+            e.facingAngle = atan2(dy, dx)
             val px = -uy * e.strafeSign
             val py = ux * e.strafeSign
             val spd = e.speed * if (e.slowTimer > 0f) 0.55f else 1f
@@ -1466,19 +1888,61 @@ class RoguelikeEngine(
             var moveVx = ux * spd
             var moveVy = uy * spd
             when (e.kind) {
-                EnemyKind.RAIL_SNIPER, EnemyKind.SPIRE_CULTIST -> {
-                    val f = if (dist < 240f) -0.55f else if (dist > 400f) 0.95f else 0.08f
+                EnemyKind.RAIL_SNIPER, EnemyKind.SPIRE_CULTIST, EnemyKind.GOBLIN_BOMBER -> {
+                    val f = if (dist < 240f) -0.55f else if (dist > 410f) 0.92f else 0.08f
                     moveVx = (ux * f + px * 0.45f) * spd
                     moveVy = (uy * f + py * 0.45f) * spd
                 }
+                EnemyKind.ABYSS_NECROMANCER -> {
+                    // Backline summoner & support caster
+                    val f = if (dist < 270f) -0.65f else if (dist > 460f) 0.85f else 0.05f
+                    moveVx = (ux * f + px * 0.65f) * spd
+                    moveVy = (uy * f + py * 0.65f) * spd
+                    if (e.specialTimer <= 0f) {
+                        e.specialTimer = 4.6f * floorFireCdScale()
+                        // Shield nearby allies OR summon a minion!
+                        val ally = enemies.firstOrNull { it.id != e.id && !it.isBoss && it.shieldHp <= 0 }
+                        if (ally != null) {
+                            ally.shieldHp = (45 * floorHpScale()).toInt()
+                            ally.maxShieldHp = ally.shieldHp
+                            lightningBolts.add(LightningBoltFx(e.x, e.y, ally.x, ally.y, 0xFFB366FF.toInt(), 0.28f))
+                            floatingTexts.add(FloatingText(ally.x, ally.y - 26f, text = "护盾强化", colorHex = 0xFFB366FF.toInt(), isCrit = false, life = 0.7f))
+                        } else if (enemies.size < 13) {
+                            spawnSingleEnemy(EnemyKind.CYBER_DRONE, e.x + 36f, e.y + 24f, floorHpScale() * 0.55f, floorDmgScale(), floorSpeedScale(), false)
+                            spawnBurst(e.x + 36f, e.y + 24f, 0xFFB366FF.toInt(), 10)
+                        }
+                    }
+                }
+                EnemyKind.SHIELD_JUGGERNAUT -> {
+                    // Heavy front-armored bruiser that telegraphs a bull-charge lane
+                    if (e.specialTimer <= 0f && dist in 130f..430f) {
+                        e.specialTimer = 3.8f * floorFireCdScale()
+                        bossTelegraphs.add(
+                            BossTelegraph(
+                                id = nextEntityId++,
+                                kind = BossTelegraphKind.CHARGE_LANE,
+                                x = e.x, y = e.y,
+                                endX = (e.x + ux * 310f).coerceIn(wallThickness + 30f, worldWidth - wallThickness - 30f),
+                                endY = (e.y + uy * 310f).coerceIn(wallThickness + 30f, worldHeight - wallThickness - 30f),
+                                radius = 32f,
+                                colorHex = 0xFF38BDF8.toInt(),
+                                timer = 0.65f,
+                                maxTimer = 0.65f,
+                                damage = e.contactDamage + 8,
+                                ownerEnemyId = e.id
+                            )
+                        )
+                    }
+                    val f = if (e.dashBurstTimer > 0f) 0.15f else 0.92f
+                    moveVx = ux * spd * f
+                    moveVy = uy * spd * f
+                }
                 EnemyKind.FROST_ELEMENTAL -> {
-                    // Orbits the player smoothly at medium range while throwing giant ice orbs
                     val radial = if (dist < 190f) -0.4f else if (dist > 340f) 0.75f else 0.1f
                     moveVx = (ux * radial + px * 0.85f) * spd
                     moveVy = (uy * radial + py * 0.85f) * spd
                 }
                 EnemyKind.VENOM_SPIDER -> {
-                    // Fast unpredictable zigzag flanker
                     if (e.specialTimer <= 0f) {
                         e.specialTimer = 1.05f + rng.nextFloat() * 0.6f
                         e.strafeSign = -e.strafeSign
@@ -1487,13 +1951,11 @@ class RoguelikeEngine(
                     moveVy = (uy * 0.85f + py * 0.72f) * spd
                 }
                 EnemyKind.MECHA_TURRET -> {
-                    // Heavy slow artillery platform that stops to brace when in range
                     val f = if (dist > 310f) 0.85f else 0.12f
                     moveVx = ux * spd * f
                     moveVy = uy * spd * f
                 }
                 EnemyKind.SHADOW_ASSASSIN -> {
-                    // Periodically unleashes high-speed ambush lunge bursts!
                     if (e.specialTimer <= 0f && dist in 110f..440f) {
                         e.specialTimer = 2.6f * floorFireCdScale()
                         e.dashBurstTimer = 0.34f
@@ -1510,11 +1972,36 @@ class RoguelikeEngine(
                     moveVy = (uy * 0.95f + py * strafeAmt) * spd
                 }
                 EnemyKind.BOSS_OVERLORD -> {
-                    val enraged = e.hp < e.maxHp * 0.5f
-                    val bossSpd = spd * if (enraged) 1.28f else 1f
+                    val phaseMult = 1f + (e.bossPhase - 1) * 0.18f
                     val radial = if (dist < 170f) -0.25f else 0.72f
-                    moveVx = (ux * radial + px * 0.55f) * bossSpd
-                    moveVy = (uy * radial + py * 0.55f) * bossSpd
+                    moveVx = (ux * radial + px * 0.55f) * spd * phaseMult
+                    moveVy = (uy * radial + py * 0.55f) * spd * phaseMult
+                }
+                EnemyKind.BOSS_CRIMSON_EMPRESS -> {
+                    // Agile teleporting crimson boss!
+                    if (e.specialTimer <= 0f) {
+                        e.specialTimer = (3.4f - e.bossPhase * 0.55f).coerceAtLeast(1.7f)
+                        val blinkAngle = rng.nextFloat() * PI.toFloat() * 2f
+                        val bx = (playerX + cos(blinkAngle) * 260f).coerceIn(wallThickness + 60f, worldWidth - wallThickness - 60f)
+                        val by = (playerY + sin(blinkAngle) * 220f).coerceIn(wallThickness + 60f, worldHeight - wallThickness - 60f)
+                        spawnBurst(e.x, e.y, 0xFFFF2E63.toInt(), 16)
+                        e.x = bx
+                        e.y = by
+                        spawnBurst(e.x, e.y, 0xFFFF2E63.toInt(), 16)
+                    }
+                    val phaseMult = 1.1f + (e.bossPhase - 1) * 0.20f
+                    moveVx = (ux * 0.35f + px * 0.95f) * spd * phaseMult
+                    moveVy = (uy * 0.35f + py * 0.95f) * spd * phaseMult
+                }
+                EnemyKind.BOSS_VOID_ARCHITECT -> {
+                    // Floating astral judge; Phase 3 applies gentle gravity vortex pull!
+                    if (e.bossPhase >= 3 && dist in 110f..480f) {
+                        playerX -= ux * 58f * dt
+                        playerY -= uy * 58f * dt
+                    }
+                    val radial = if (dist < 220f) -0.35f else 0.45f
+                    moveVx = (ux * radial + px * 0.65f) * spd
+                    moveVy = (uy * radial + py * 0.65f) * spd
                 }
                 else -> Unit
             }
@@ -1546,21 +2033,17 @@ class RoguelikeEngine(
         val spdScale = (1f + (floor - 1) * 0.045f).coerceAtMost(1.48f)
         when (e.kind) {
             EnemyKind.CRIMSON_SLIME -> {
-                // Slow plump crimson blobs
                 e.attackTimer = 2.0f * cdScale
                 for (i in -1..1) {
-                    val a = angleToPlayer + i * 0.36f
-                    spawnEnemyBullet(e.x, e.y, a, 225f * spdScale, 9.5f, dmg, 0xFFFF2E63.toInt())
+                    spawnEnemyBullet(e.x, e.y, angleToPlayer + i * 0.36f, 225f * spdScale, 9.5f, dmg, 0xFFFF2E63.toInt())
                 }
             }
             EnemyKind.CYBER_DRONE -> {
-                // Fast thin twin micro-darts
                 e.attackTimer = 1.35f * cdScale
                 spawnEnemyBullet(e.x, e.y, angleToPlayer - 0.06f, 420f * spdScale, 5.5f, dmg, 0xFF00F0FF.toInt())
                 spawnEnemyBullet(e.x, e.y, angleToPlayer + 0.06f, 420f * spdScale, 5.5f, dmg, 0xFF00F0FF.toInt())
             }
             EnemyKind.SPIRE_CULTIST -> {
-                // Rotating arcane ring
                 e.attackTimer = 2.15f * cdScale
                 e.patternPhase++
                 val bolts = 6 + (floor / 4).coerceAtMost(4)
@@ -1571,19 +2054,16 @@ class RoguelikeEngine(
                 }
             }
             EnemyKind.RAIL_SNIPER -> {
-                // Ultra-fast thin golden sniper round
                 e.attackTimer = 2.25f * cdScale
                 spawnEnemyBullet(e.x, e.y, angleToPlayer, 575f * spdScale, 5.2f, dmg + 4, 0xFFFFD166.toInt())
             }
             EnemyKind.VOID_KNIGHT -> {
-                // Wide 5-bolt medium crescent slash wave
                 e.attackTimer = 1.85f * cdScale
                 for (i in -2..2) {
                     spawnEnemyBullet(e.x, e.y, angleToPlayer + i * 0.20f, 305f * spdScale, 8.5f, dmg, 0xFFC084FC.toInt())
                 }
             }
             EnemyKind.FROST_ELEMENTAL -> {
-                // Alternates GIANT slow frost orbs (r=14.5f) and fast icy needle bursts (r=5.5f)
                 e.patternPhase++
                 if (e.patternPhase % 2 == 0) {
                     e.attackTimer = 2.1f * cdScale
@@ -1599,7 +2079,6 @@ class RoguelikeEngine(
                 }
             }
             EnemyKind.VENOM_SPIDER -> {
-                // Erratic multi-speed toxic pellet spray
                 e.attackTimer = 1.5f * cdScale
                 repeat(4) {
                     val spread = (rng.nextFloat() - 0.5f) * 0.58f
@@ -1608,17 +2087,54 @@ class RoguelikeEngine(
                 }
             }
             EnemyKind.MECHA_TURRET -> {
-                // Massive slow orange cannonball (r=15.5f) flanked by two fast rockets!
                 e.attackTimer = 2.35f * cdScale
                 spawnEnemyBullet(e.x, e.y, angleToPlayer, 210f * spdScale, 15.5f, dmg + 6, 0xFFFF6B35.toInt())
                 spawnEnemyBullet(e.x, e.y, angleToPlayer - 0.30f, 365f * spdScale, 7f, dmg, 0xFFFACC15.toInt())
                 spawnEnemyBullet(e.x, e.y, angleToPlayer + 0.30f, 365f * spdScale, 7f, dmg, 0xFFFACC15.toInt())
             }
             EnemyKind.SHADOW_ASSASSIN -> {
-                // Blistering rapid-speed 3-kunai narrow ambush fan
                 e.attackTimer = 1.45f * cdScale
                 for (i in -1..1) {
                     spawnEnemyBullet(e.x, e.y, angleToPlayer + i * 0.12f, 475f * spdScale, 5f, dmg + 2, 0xFFE879F9.toInt())
+                }
+            }
+            EnemyKind.GOBLIN_BOMBER -> {
+                // Lobs a wall-crossing magma bomb onto player's position with a ground blast telegraph!
+                e.attackTimer = 2.45f * cdScale
+                val tx = (playerX + (rng.nextFloat() - 0.5f) * 70f).coerceIn(wallThickness + 30f, worldWidth - wallThickness - 30f)
+                val ty = (playerY + (rng.nextFloat() - 0.5f) * 70f).coerceIn(wallThickness + 30f, worldHeight - wallThickness - 30f)
+                projectiles.add(
+                    Projectile(
+                        x = e.x, y = e.y, vx = 0f, vy = 0f,
+                        radius = 10f, damage = dmg + 5, fromPlayer = false,
+                        colorHex = 0xFFFF6B35.toInt(), life = 0.92f, maxLife = 0.92f,
+                        motionKind = ProjectileMotionKind.LOB_ARC,
+                        startX = e.x, startY = e.y, targetX = tx, targetY = ty,
+                        explosionRadius = 78f
+                    )
+                )
+            }
+            EnemyKind.ABYSS_NECROMANCER -> {
+                // Slow homing-curved abyssal spirit orbs
+                e.attackTimer = 2.1f * cdScale
+                for (i in -1..1) {
+                    projectiles.add(
+                        Projectile(
+                            x = e.x, y = e.y,
+                            vx = cos(angleToPlayer + i * 0.42f) * 260f * spdScale,
+                            vy = sin(angleToPlayer + i * 0.42f) * 260f * spdScale,
+                            radius = 9f, damage = dmg, fromPlayer = false,
+                            colorHex = 0xFFB366FF.toInt(), life = 3.2f, maxLife = 3.2f,
+                            motionKind = ProjectileMotionKind.SINE_WAVE,
+                            wavePhase = i * 1.5f, waveAmplitude = 170f
+                        )
+                    )
+                }
+            }
+            EnemyKind.SHIELD_JUGGERNAUT -> {
+                e.attackTimer = 2.1f * cdScale
+                for (i in -1..1) {
+                    spawnEnemyBullet(e.x, e.y, angleToPlayer + i * 0.28f, 260f * spdScale, 12.5f, dmg + 3, 0xFF38BDF8.toInt())
                 }
             }
             EnemyKind.ELITE_VALKYRIE -> {
@@ -1633,43 +2149,216 @@ class RoguelikeEngine(
                 spawnEnemyBullet(e.x, e.y, angleToPlayer, 430f * spdScale, 11.5f, dmg + 3, 0xFFFFD166.toInt())
             }
             EnemyKind.BOSS_OVERLORD -> {
-                val enraged = e.hp < e.maxHp * 0.5f
-                val rageCd = if (enraged) 0.78f else 1f
+                val p = e.bossPhase
+                val rageCd = when (p) { 3 -> 0.68f; 2 -> 0.82f; else -> 1f }
                 e.patternPhase++
                 when (e.patternPhase % 4) {
                     0 -> {
-                        // Dense rotating crimson bullet ring
-                        e.attackTimer = 1.15f * cdScale * rageCd
-                        val ring = if (enraged) 16 else 12
+                        // Rotating crimson bullet ring
+                        e.attackTimer = 1.25f * cdScale * rageCd
+                        val ring = 10 + p * 4
                         val offset = e.patternPhase * 0.28f
                         for (k in 0 until ring) {
-                            val a = offset + k * (PI.toFloat() * 2f / ring)
-                            spawnEnemyBullet(e.x, e.y, a, 280f * spdScale, 8.5f, dmg, 0xFFFF2E63.toInt())
+                            spawnEnemyBullet(e.x, e.y, offset + k * (PI.toFloat() * 2f / ring), 275f * spdScale, 8.5f, dmg, 0xFFFF2E63.toInt())
                         }
                     }
                     1 -> {
-                        // High-speed 5-lance aimed sniper burst
-                        e.attackTimer = 0.92f * cdScale * rageCd
-                        for (i in -2..2) {
-                            spawnEnemyBullet(e.x, e.y, angleToPlayer + i * 0.14f, 445f * spdScale, 6.5f, dmg, 0xFF00F0FF.toInt())
+                        // Telegraphed Cross-Sweeping Red Laser Beams!
+                        e.attackTimer = 1.45f * cdScale * rageCd
+                        val beams = if (p >= 2) 4 else 2
+                        for (k in 0 until beams) {
+                            val a = angleToPlayer + k * (PI.toFloat() / beams)
+                            bossTelegraphs.add(
+                                BossTelegraph(
+                                    id = nextEntityId++,
+                                    kind = BossTelegraphKind.LASER_BEAM,
+                                    x = e.x, y = e.y,
+                                    endX = e.x + cos(a) * 980f,
+                                    endY = e.y + sin(a) * 980f,
+                                    radius = 18f,
+                                    colorHex = 0xFFFF2E63.toInt(),
+                                    timer = 0.82f, maxTimer = 0.82f,
+                                    damage = dmg + 10
+                                )
+                            )
                         }
                     }
                     2 -> {
-                        // Slow GIANT solar plasma orbs that zone the arena
+                        // Telegraphed Meteor Nova Circles around the player!
                         e.attackTimer = 1.35f * cdScale * rageCd
-                        val orbs = if (enraged) 8 else 6
-                        for (k in 0 until orbs) {
-                            val a = angleToPlayer + k * (PI.toFloat() * 2f / orbs)
-                            spawnEnemyBullet(e.x, e.y, a, 195f * spdScale, 15.5f, dmg + 4, 0xFFFFB830.toInt())
+                        repeat(2 + p) { idx ->
+                            val ox = if (idx == 0) 0f else (rng.nextFloat() - 0.5f) * 260f
+                            val oy = if (idx == 0) 0f else (rng.nextFloat() - 0.5f) * 220f
+                            bossTelegraphs.add(
+                                BossTelegraph(
+                                    id = nextEntityId++,
+                                    kind = BossTelegraphKind.CIRCLE_BLAST,
+                                    x = (playerX + ox).coerceIn(wallThickness + 50f, worldWidth - wallThickness - 50f),
+                                    y = (playerY + oy).coerceIn(wallThickness + 50f, worldHeight - wallThickness - 50f),
+                                    radius = 74f,
+                                    colorHex = 0xFFFFB830.toInt(),
+                                    timer = 0.90f, maxTimer = 0.90f,
+                                    damage = dmg + 8
+                                )
+                            )
                         }
                     }
                     else -> {
-                        // Dual-velocity spiral (fast inner + slow outer)
-                        e.attackTimer = 1.2f * cdScale * rageCd
+                        // Dual-velocity spiral
+                        e.attackTimer = 1.25f * cdScale * rageCd
                         for (k in 0 until 8) {
                             val a = angleToPlayer + k * (PI.toFloat() * 2f / 8f)
                             spawnEnemyBullet(e.x, e.y, a, 355f * spdScale, 7f, dmg, 0xFFD946EF.toInt())
-                            spawnEnemyBullet(e.x, e.y, a + 0.2f, 225f * spdScale, 11.5f, dmg, 0xFFFF6B35.toInt())
+                            spawnEnemyBullet(e.x, e.y, a + 0.22f, 210f * spdScale, 13.5f, dmg + 3, 0xFFFF6B35.toInt())
+                        }
+                    }
+                }
+            }
+            EnemyKind.BOSS_CRIMSON_EMPRESS -> {
+                val p = e.bossPhase
+                val rageCd = when (p) { 3 -> 0.66f; 2 -> 0.80f; else -> 1f }
+                e.patternPhase++
+                when (e.patternPhase % 4) {
+                    0 -> {
+                        // Curving Blood Dagger Wave Fan
+                        e.attackTimer = 1.15f * cdScale * rageCd
+                        val blades = 3 + p * 2
+                        for (i in 0 until blades) {
+                            val frac = i.toFloat() / (blades - 1).coerceAtLeast(1) - 0.5f
+                            val a = angleToPlayer + frac * 1.1f
+                            projectiles.add(
+                                Projectile(
+                                    x = e.x, y = e.y,
+                                    vx = cos(a) * 340f * spdScale, vy = sin(a) * 340f * spdScale,
+                                    radius = 8f, damage = dmg + 2, fromPlayer = false,
+                                    colorHex = 0xFFFF2E63.toInt(), life = 3.0f, maxLife = 3.0f,
+                                    motionKind = ProjectileMotionKind.SINE_WAVE,
+                                    wavePhase = i * 0.9f, waveAmplitude = 190f
+                                )
+                            )
+                        }
+                    }
+                    1 -> {
+                        // 3~5 Delayed Blood Moon Blast Rings locking player escape routes
+                        e.attackTimer = 1.40f * cdScale * rageCd
+                        repeat(2 + p) { idx ->
+                            val a = idx * (PI.toFloat() * 2f / (2 + p))
+                            val distOff = if (idx == 0) 0f else 118f
+                            bossTelegraphs.add(
+                                BossTelegraph(
+                                    id = nextEntityId++,
+                                    kind = BossTelegraphKind.CIRCLE_BLAST,
+                                    x = (playerX + cos(a) * distOff).coerceIn(wallThickness + 55f, worldWidth - wallThickness - 55f),
+                                    y = (playerY + sin(a) * distOff).coerceIn(wallThickness + 55f, worldHeight - wallThickness - 55f),
+                                    radius = 68f,
+                                    colorHex = 0xFFFF2E63.toInt(),
+                                    timer = 0.85f, maxTimer = 0.85f,
+                                    damage = dmg + 9
+                                )
+                            )
+                        }
+                    }
+                    2 -> {
+                        // Telegraphed Empress Dash-Charge Lane + Petal Burst
+                        e.attackTimer = 1.35f * cdScale * rageCd
+                        bossTelegraphs.add(
+                            BossTelegraph(
+                                id = nextEntityId++,
+                                kind = BossTelegraphKind.CHARGE_LANE,
+                                x = e.x, y = e.y,
+                                endX = (e.x + cos(angleToPlayer) * 390f).coerceIn(wallThickness + 40f, worldWidth - wallThickness - 40f),
+                                endY = (e.y + sin(angleToPlayer) * 390f).coerceIn(wallThickness + 40f, worldHeight - wallThickness - 40f),
+                                radius = 38f,
+                                colorHex = 0xFFFF4D6D.toInt(),
+                                timer = 0.62f, maxTimer = 0.62f,
+                                damage = dmg + 8,
+                                ownerEnemyId = e.id
+                            )
+                        )
+                    }
+                    else -> {
+                        // Crimson Rose 360° Double-Petal Spiral
+                        e.attackTimer = 1.2f * cdScale * rageCd
+                        val petals = 10 + p * 3
+                        for (k in 0 until petals) {
+                            val a = e.patternPhase * 0.35f + k * (PI.toFloat() * 2f / petals)
+                            spawnEnemyBullet(e.x, e.y, a, 290f * spdScale, 7.5f, dmg, 0xFFFB7185.toInt())
+                        }
+                    }
+                }
+            }
+            EnemyKind.BOSS_VOID_ARCHITECT -> {
+                val p = e.bossPhase
+                val rageCd = when (p) { 3 -> 0.68f; 2 -> 0.82f; else -> 1f }
+                e.patternPhase++
+                when (e.patternPhase % 4) {
+                    0 -> {
+                        // Rotating 4~6 Way Void Judgment Lasers (telegraphed!)
+                        e.attackTimer = 1.50f * cdScale * rageCd
+                        val rays = 3 + p
+                        val rot = e.patternPhase * 0.4f
+                        for (k in 0 until rays) {
+                            val a = rot + k * (PI.toFloat() * 2f / rays)
+                            bossTelegraphs.add(
+                                BossTelegraph(
+                                    id = nextEntityId++,
+                                    kind = BossTelegraphKind.LASER_BEAM,
+                                    x = e.x, y = e.y,
+                                    endX = e.x + cos(a) * 1050f,
+                                    endY = e.y + sin(a) * 1050f,
+                                    radius = 16f,
+                                    colorHex = 0xFF00F0FF.toInt(),
+                                    timer = 0.86f, maxTimer = 0.86f,
+                                    damage = dmg + 10
+                                )
+                            )
+                        }
+                    }
+                    1 -> {
+                        // Giant Slow Astral Orbs + Fast Aimed Sniper Needles
+                        e.attackTimer = 1.25f * cdScale * rageCd
+                        for (k in 0 until 6) {
+                            val a = angleToPlayer + k * (PI.toFloat() * 2f / 6f)
+                            spawnEnemyBullet(e.x, e.y, a, 185f * spdScale, 15.5f, dmg + 4, 0xFFB366FF.toInt())
+                        }
+                        for (i in -1..1) {
+                            spawnEnemyBullet(e.x, e.y, angleToPlayer + i * 0.14f, 470f * spdScale, 5.5f, dmg + 2, 0xFF00F0FF.toInt())
+                        }
+                    }
+                    2 -> {
+                        // Spawns temporary Frost/Lava Hazard Zone under player + Telegraphed Snipe!
+                        e.attackTimer = 1.45f * cdScale * rageCd
+                        if (hazardZones.size < 7) {
+                            hazardZones.add(
+                                FloorHazardZone(
+                                    x = playerX.coerceIn(wallThickness + 80f, worldWidth - wallThickness - 80f),
+                                    y = playerY.coerceIn(wallThickness + 80f, worldHeight - wallThickness - 80f),
+                                    radius = 74f,
+                                    kind = if (p >= 2) HazardTileKind.LAVA else HazardTileKind.FROST
+                                )
+                            )
+                        }
+                        bossTelegraphs.add(
+                            BossTelegraph(
+                                id = nextEntityId++,
+                                kind = BossTelegraphKind.LASER_BEAM,
+                                x = e.x, y = e.y,
+                                endX = e.x + cos(angleToPlayer) * 1050f,
+                                endY = e.y + sin(angleToPlayer) * 1050f,
+                                radius = 22f,
+                                colorHex = 0xFFFFD166.toInt(),
+                                timer = 0.72f, maxTimer = 0.72f,
+                                damage = dmg + 12
+                            )
+                        )
+                    }
+                    else -> {
+                        // Expanding Concentric Ring Salvo
+                        e.attackTimer = 1.25f * cdScale * rageCd
+                        val ring = 12 + p * 2
+                        for (k in 0 until ring) {
+                            val a = k * (PI.toFloat() * 2f / ring)
+                            spawnEnemyBullet(e.x, e.y, a, 260f * spdScale, 9f, dmg, 0xFF38BDF8.toInt())
                         }
                     }
                 }
@@ -1683,7 +2372,7 @@ class RoguelikeEngine(
                 x = x, y = y,
                 vx = cos(angle) * speed, vy = sin(angle) * speed,
                 radius = radius, damage = dmg, fromPlayer = false,
-                colorHex = colorHex, life = 3.6f
+                colorHex = colorHex, life = 3.6f, maxLife = 3.6f
             )
         )
     }
@@ -1693,23 +2382,107 @@ class RoguelikeEngine(
         while (iter.hasNext()) {
             val p = iter.next()
             p.life -= dt
+
+            // Parabolic wall-crossing Lobber (LOB_ARC) and Terrain Shaper (TERRAIN_CRYSTAL)
+            if (p.motionKind == ProjectileMotionKind.LOB_ARC || p.motionKind == ProjectileMotionKind.TERRAIN_CRYSTAL) {
+                val progress = (1f - (p.life / p.maxLife.coerceAtLeast(0.05f))).coerceIn(0f, 1f)
+                p.x = p.startX + (p.targetX - p.startX) * progress
+                p.y = p.startY + (p.targetY - p.startY) * progress
+                if (p.life <= 0f) {
+                    val blastR = if (p.explosionRadius > 10f) p.explosionRadius else 95f
+                    if (p.fromPlayer) {
+                        hitImpacts.add(HitImpactFx(p.targetX, p.targetY, 0f, blastR, p.colorHex, p.crit, 0.28f, 0.28f))
+                        spawnBurst(p.targetX, p.targetY, p.colorHex, 24)
+                        addImpactShake(7.5f)
+                        damageEnemiesInRadius(p.targetX, p.targetY, blastR, p.damage, p.colorHex, p.crit)
+                        if (p.motionKind == ProjectileMotionKind.TERRAIN_CRYSTAL) {
+                            handleTerrainCrystalImpact(p.targetX, p.targetY, blastR)
+                        }
+                    } else {
+                        hitImpacts.add(HitImpactFx(p.targetX, p.targetY, 0f, blastR, p.colorHex, true, 0.25f, 0.25f))
+                        spawnBurst(p.targetX, p.targetY, p.colorHex, 18)
+                        addImpactShake(5.5f)
+                        if (hypot(playerX - p.targetX, playerY - p.targetY) <= blastR + 12f) {
+                            damagePlayer(p.damage, atan2(playerY - p.targetY, playerX - p.targetX))
+                        }
+                    }
+                    iter.remove()
+                }
+                continue
+            }
+
             if (p.life <= 0f) {
                 iter.remove()
                 continue
             }
 
-            if (p.fromPlayer && p.homing) {
-                val target = findNearestEnemy(p.x, p.y, 440f)
-                if (target != null) {
-                    val spd = hypot(p.vx, p.vy).coerceAtLeast(200f)
-                    val desiredAngle = atan2(target.y - p.y, target.x - p.x)
-                    val curAngle = atan2(p.vy, p.vx)
-                    var diff = desiredAngle - curAngle
-                    while (diff > PI) diff -= (2 * PI).toFloat()
-                    while (diff < -PI) diff += (2 * PI).toFloat()
-                    val nextAngle = curAngle + diff * (dt * 7.5f).coerceAtMost(1f)
-                    p.vx = cos(nextAngle) * spd
-                    p.vy = sin(nextAngle) * spd
+            when (p.motionKind) {
+                ProjectileMotionKind.HOMING -> {
+                    if (p.fromPlayer) {
+                        val target = findNearestEnemy(p.x, p.y, 480f)
+                        if (target != null) {
+                            val spd = hypot(p.vx, p.vy).coerceAtLeast(220f)
+                            val desiredAngle = atan2(target.y - p.y, target.x - p.x)
+                            val curAngle = atan2(p.vy, p.vx)
+                            var diff = desiredAngle - curAngle
+                            while (diff > PI) diff -= (2 * PI).toFloat()
+                            while (diff < -PI) diff += (2 * PI).toFloat()
+                            val nextAngle = curAngle + diff * (dt * 8.5f).coerceAtMost(1f)
+                            p.vx = cos(nextAngle) * spd
+                            p.vy = sin(nextAngle) * spd
+                        }
+                    }
+                }
+                ProjectileMotionKind.SINE_WAVE -> {
+                    val age = (p.maxLife - p.life).coerceAtLeast(0f)
+                    val baseAngle = atan2(p.vy, p.vx)
+                    val perpX = -sin(baseAngle)
+                    val perpY = cos(baseAngle)
+                    val waveVel = cos(age * 11f + p.wavePhase) * p.waveAmplitude
+                    p.x += perpX * waveVel * dt
+                    p.y += perpY * waveVel * dt
+                }
+                ProjectileMotionKind.BOOMERANG -> {
+                    val age = (p.maxLife - p.life).coerceAtLeast(0f)
+                    val half = p.maxLife * 0.48f
+                    if (age > half) {
+                        // Return toward player and reset hit list once at apex so boomerang hits both ways!
+                        if (p.hitIds.isNotEmpty() && age - dt <= half) {
+                            p.hitIds.clear()
+                        }
+                        val rx = playerX - p.x
+                        val ry = playerY - p.y
+                        val rDist = hypot(rx, ry).coerceAtLeast(1f)
+                        val returnSpd = 760f
+                        p.vx += ((rx / rDist) * returnSpd - p.vx) * (dt * 7f).coerceAtMost(1f)
+                        p.vy += ((ry / rDist) * returnSpd - p.vy) * (dt * 7f).coerceAtMost(1f)
+                        if (rDist < 28f && age > half + 0.12f) {
+                            iter.remove()
+                            continue
+                        }
+                    } else {
+                        // Curved arc outward
+                        val perpX = -p.vy * 0.0022f
+                        val perpY = p.vx * 0.0022f
+                        p.vx += perpX * p.waveAmplitude * dt
+                        p.vy += perpY * p.waveAmplitude * dt
+                    }
+                }
+                else -> {
+                    if (p.fromPlayer && p.homing) {
+                        val target = findNearestEnemy(p.x, p.y, 440f)
+                        if (target != null) {
+                            val spd = hypot(p.vx, p.vy).coerceAtLeast(200f)
+                            val desiredAngle = atan2(target.y - p.y, target.x - p.x)
+                            val curAngle = atan2(p.vy, p.vx)
+                            var diff = desiredAngle - curAngle
+                            while (diff > PI) diff -= (2 * PI).toFloat()
+                            while (diff < -PI) diff += (2 * PI).toFloat()
+                            val nextAngle = curAngle + diff * (dt * 7.5f).coerceAtMost(1f)
+                            p.vx = cos(nextAngle) * spd
+                            p.vy = sin(nextAngle) * spd
+                        }
+                    }
                 }
             }
 
@@ -1718,7 +2491,7 @@ class RoguelikeEngine(
 
             if (p.x < wallThickness || p.x > worldWidth - wallThickness ||
                 p.y < wallThickness || p.y > worldHeight - wallThickness ||
-                (!p.isLaser && collidesObstacle(p.x, p.y, p.radius * 0.6f))
+                (!p.isLaser && p.motionKind != ProjectileMotionKind.BOOMERANG && collidesObstacle(p.x, p.y, p.radius * 0.6f))
             ) {
                 spawnDirectionalSparks(p.x, p.y, atan2(-p.vy, -p.vx), p.colorHex, 5, 190f)
                 iter.remove()
@@ -1745,7 +2518,8 @@ class RoguelikeEngine(
                             vampiric = p.vampiric,
                             hitAngle = hitAngle,
                             knockForce = if (p.isLaser) 230f else if (p.crit) 210f else 135f,
-                            accentColorHex = p.colorHex
+                            accentColorHex = p.colorHex,
+                            isPiercingArmor = p.isLaser || p.piercing
                         )
                         if (p.chainLightning) {
                             triggerChainLightning(enemy, (dmg * 0.55f).toInt())
@@ -1765,6 +2539,54 @@ class RoguelikeEngine(
                     iter.remove()
                 }
             }
+        }
+    }
+
+    /**
+     * Terrain Shaper impact:
+     * - If impacting near destructible obstacles, SHATTERS them to open firing lanes!
+     * - Otherwise deploys a glowing temporary Energy Crystal Wall (blocks enemy shots for 9s)
+     *   and leaves a BOOST acceleration field for the player!
+     */
+    private fun handleTerrainCrystalImpact(tx: Float, ty: Float, blastR: Float) {
+        var shatteredAny = false
+        val obsIter = obstacles.iterator()
+        while (obsIter.hasNext()) {
+            val o = obsIter.next()
+            val ocx = o.x + o.w * 0.5f
+            val ocy = o.y + o.h * 0.5f
+            if (o.destructible && hypot(ocx - tx, ocy - ty) <= blastR + max(o.w, o.h) * 0.5f) {
+                spawnBurst(ocx, ocy, 0xFFFFB830.toInt(), 22)
+                floatingTexts.add(FloatingText(ocx, ocy - 18f, text = "地形粉碎!", colorHex = 0xFF38BDF8.toInt(), isCrit = true, life = 0.85f))
+                obsIter.remove()
+                shatteredAny = true
+            }
+        }
+        if (!shatteredAny) {
+            // Limit player-created crystal walls to 3 active at once
+            val existingCrystals = obstacles.filter { it.isCrystalWall }
+            if (existingCrystals.size >= 3) {
+                obstacles.remove(existingCrystals.first())
+            }
+            if (hypot(playerX - tx, playerY - ty) > 62f) {
+                obstacles.add(
+                    ObstacleRect(
+                        x = tx - 38f,
+                        y = ty - 20f,
+                        w = 76f,
+                        h = 40f,
+                        destructible = true,
+                        hp = 120,
+                        maxHp = 120,
+                        isCrystalWall = true,
+                        lifeTimer = 9.0f
+                    )
+                )
+            }
+            if (hazardZones.size < 8) {
+                hazardZones.add(FloorHazardZone(tx, ty, 64f, HazardTileKind.BOOST))
+            }
+            floatingTexts.add(FloatingText(tx, ty - 24f, text = "晶壁构筑!", colorHex = 0xFF2EE59D.toInt(), isCrit = false, life = 0.8f))
         }
     }
 
@@ -1825,8 +2647,13 @@ class RoguelikeEngine(
         hitAngle: Float = playerAimAngle,
         knockForce: Float = 160f,
         accentColorHex: Int = 0xFFFFB830.toInt(),
-        isHeavyMelee: Boolean = false
+        isHeavyMelee: Boolean = false,
+        isPiercingArmor: Boolean = false
     ) {
+        if (enemy.invulnTimer > 0f) {
+            floatingTexts.add(FloatingText(enemy.x, enemy.y - enemy.radius - 10f, text = "免疫", colorHex = 0xFF67E8F9.toInt(), isCrit = false, life = 0.45f))
+            return
+        }
         var finalDmg = dmg
         if (relicFirstStrikeBonus > 0f && enemy.hp == enemy.maxHp) {
             finalDmg = (finalDmg * (1f + relicFirstStrikeBonus)).toInt()
@@ -1835,7 +2662,36 @@ class RoguelikeEngine(
             finalDmg = (finalDmg * (1f + relicExecuteBonus)).toInt()
         }
 
-        enemy.hp -= finalDmg
+        // Shield Juggernaut frontal tower shield reduces non-piercing frontal hits by 55%
+        if (enemy.kind == EnemyKind.SHIELD_JUGGERNAUT && !isPiercingArmor) {
+            val attackFromAngle = atan2(playerY - enemy.y, playerX - enemy.x)
+            var angDiff = attackFromAngle - enemy.facingAngle
+            while (angDiff > PI) angDiff -= (2 * PI).toFloat()
+            while (angDiff < -PI) angDiff += (2 * PI).toFloat()
+            if (kotlin.math.abs(angDiff) < 1.05f) {
+                finalDmg = (finalDmg * 0.45f).toInt().coerceAtLeast(3)
+                floatingTexts.add(FloatingText(enemy.x, enemy.y - enemy.radius - 20f, text = "格挡", colorHex = 0xFF38BDF8.toInt(), isCrit = false, life = 0.42f))
+            }
+        }
+
+        // Anti-one-shot Boss Armor Cap: no single hit exceeds 8% of Boss Max HP!
+        if (enemy.isBoss) {
+            val cap = max(35, (enemy.maxHp * 0.08f).toInt())
+            finalDmg = min(finalDmg, cap)
+        }
+
+        // Absorb with enemy energy shield first (Boss phase shield / Necromancer barrier / Juggernaut armor)
+        var hpDmg = finalDmg
+        if (enemy.shieldHp > 0) {
+            val absorbed = min(enemy.shieldHp, hpDmg)
+            enemy.shieldHp -= absorbed
+            hpDmg -= absorbed
+            if (enemy.shieldHp <= 0) {
+                spawnBurst(enemy.x, enemy.y, 0xFF38BDF8.toInt(), 16)
+                floatingTexts.add(FloatingText(enemy.x, enemy.y - enemy.radius - 24f, text = "破盾!", colorHex = 0xFF38BDF8.toInt(), isCrit = true, life = 0.72f))
+            }
+        }
+        enemy.hp -= hpDmg
         enemy.hitFlashTimer = 0.085f
         enemy.hitSquashTimer = 0.12f
 
@@ -1974,13 +2830,20 @@ class RoguelikeEngine(
                 floatingTexts.add(FloatingText(playerX, playerY - 32f, text = "+$relicVampPer6Kills 汲取", colorHex = 0xFFFB7185.toInt(), isCrit = false, life = 0.65f))
             }
         }
+        if (meta.gearVampOnKill > 0) {
+            gearVampKills++
+            if (gearVampKills >= 5) {
+                gearVampKills = 0
+                hp = min(maxHp, hp + meta.gearVampOnKill)
+            }
+        }
 
         pickups.add(PickupItem(nextEntityId++, e.x + 8f, e.y, PickupKind.GOLD, 8 + floor * 3))
         if (rng.nextFloat() < 0.65f) {
             pickups.add(PickupItem(nextEntityId++, e.x - 10f, e.y + 6f, PickupKind.ENERGY, 18))
         }
         if (e.isBoss || e.isElite || rng.nextFloat() < 0.16f) {
-            val shardAmount = if (e.isBoss) 35 else if (e.isElite) 12 else 4
+            val shardAmount = if (e.isBoss) 55 else if (e.isElite) 14 else 4
             pickups.add(PickupItem(nextEntityId++, e.x, e.y - 10f, PickupKind.SHARD, shardAmount))
         }
         if (e.isBoss || e.isElite || rng.nextFloat() < 0.11f) {
@@ -1989,6 +2852,21 @@ class RoguelikeEngine(
         if (e.isBoss || (e.isElite && rng.nextFloat() < 0.55f)) {
             val drop = WeaponCatalog.rollWeaponDrop(floor + if (e.isBoss) 3 else 1, meta.luckBonus, rng)
             groundDrops.add(GroundWeaponDrop(nextEntityId++, e.x, e.y, drop))
+        }
+
+        // Ultra-rare persistent Equipment drop (0.8% normal, 4.5% elite, 18% boss)!
+        val equipDrop = EquipmentCatalog.tryRollInRunDrop(
+            floor = floor,
+            isElite = e.isElite,
+            isBoss = e.isBoss,
+            luckBonus = meta.luckBonus,
+            rng = rng
+        )
+        if (equipDrop != null) {
+            groundEquipmentDrops.add(GroundEquipmentDrop(nextEntityId++, e.x - 16f, e.y - 12f, equipDrop))
+            spawnBurst(e.x, e.y, equipDrop.rarity.color.toArgb(), 32)
+            triggerScreenFlash(equipDrop.rarity.color.toArgb(), 0.22f)
+            showBanner("★ 极稀装备掉落！【${equipDrop.rarity.label}】${equipDrop.name}（走近拾取/自动入库）")
         }
     }
 
@@ -2077,6 +2955,40 @@ class RoguelikeEngine(
                 iter.remove()
             }
         }
+
+        // Auto-collect ultra-rare Equipment Drops when nearby (magnetized generously so they are never missed)
+        val eqIter = groundEquipmentDrops.iterator()
+        while (eqIter.hasNext()) {
+            val eqDrop = eqIter.next()
+            val d = hypot(playerX - eqDrop.x, playerY - eqDrop.y)
+            if (d < 85f) {
+                collectEquipmentItem(eqDrop.equipment)
+                eqIter.remove()
+            }
+        }
+    }
+
+    private fun collectEquipmentItem(eq: EquipmentItem) {
+        obtainedEquipment.add(eq)
+        onEquipmentDropped?.invoke(eq)
+        spawnBurst(playerX, playerY, eq.rarity.color.toArgb(), 24)
+        floatingTexts.add(
+            FloatingText(
+                playerX, playerY - 40f,
+                text = "★ 入库 ${eq.rarity.label}·${eq.name}",
+                colorHex = eq.rarity.color.toArgb(),
+                isCrit = true,
+                life = 1.2f
+            )
+        )
+    }
+
+    private fun collectAllGroundEquipmentDrops() {
+        if (groundEquipmentDrops.isEmpty()) return
+        for (d in groundEquipmentDrops) {
+            collectEquipmentItem(d.equipment)
+        }
+        groundEquipmentDrops.clear()
     }
 
     private fun updateVisualFx(dt: Float) {
@@ -2165,6 +3077,7 @@ class RoguelikeEngine(
 
     private fun finishRun(victory: Boolean) {
         if (runSummary != null) return
+        collectAllGroundEquipmentDrops()
         feedback?.onStopAttacking()
         val bonusShards = ((floor * 18 + kills * 2) * meta.shardBonusMult).toLong() + runShards
         runSummary = RunSummary(
@@ -2177,7 +3090,8 @@ class RoguelikeEngine(
             shardsEarned = bonusShards.coerceAtLeast(25L),
             synthesesPerformed = synthesesCount,
             heroId = hero.id,
-            skinId = skinId
+            skinId = skinId,
+            equipmentObtained = obtainedEquipment.toList()
         )
     }
 
@@ -2308,14 +3222,20 @@ class RoguelikeEngine(
             skillCooldownTotal = (hero.skillCooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.4f)),
             skillActiveTimer = skillActiveTimer,
             dashCooldownRemaining = dashCooldown,
-            bossName = if (boss != null) "${biome.name}·领主" else null,
+            bossName = if (boss != null) bossDisplayName(boss.kind) else null,
             bossHp = boss?.hp ?: 0,
             bossMaxHp = boss?.maxHp ?: 1,
+            bossPhase = boss?.bossPhase ?: 1,
+            bossShieldHp = boss?.shieldHp ?: 0,
+            bossInvulnerable = (boss?.invulnTimer ?: 0f) > 0f,
+            chargeRatio = chargeRatio,
+            isManualAiming = isManualAiming,
             nearbyPrompt = prompt,
             nearbyWeaponDrop = drop,
             activeEvent = activeEvent,
             relicChoices = relicChoices,
             relicsOwned = ownedRelics.toList(),
+            equipmentFoundCount = obtainedEquipment.size,
             bannerMessage = bannerMessage,
             isPaused = isPaused,
             runSummary = runSummary,

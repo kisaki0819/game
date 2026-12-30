@@ -119,6 +119,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val settingsKey = "settings_$userId"
     private val saveKey = "run_save_$userId"
+    private val equipKey = "equipment_state_$userId"
 
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<PlayerControlSettings> = _settings.asStateFlow()
@@ -126,10 +127,26 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     private val _savedRun = MutableStateFlow(loadSavedRun())
     val savedRun: StateFlow<SavedRunState?> = _savedRun.asStateFlow()
 
+    private val _equipmentState = MutableStateFlow(loadEquipmentState())
+    val equipmentState: StateFlow<EquipmentStorageState> = _equipmentState.asStateFlow()
+
     fun updateSettings(transform: (PlayerControlSettings) -> PlayerControlSettings) {
         val next = transform(_settings.value)
         _settings.value = next
         persistSettings(next)
+    }
+
+    fun updateEquipmentState(transform: (EquipmentStorageState) -> EquipmentStorageState) {
+        val next = transform(_equipmentState.value)
+        _equipmentState.value = next
+        persistEquipmentState(next)
+    }
+
+    fun addDroppedEquipment(item: com.example.game.catalog.EquipmentItem) {
+        updateEquipmentState { cur ->
+            val updated = (listOf(item) + cur.stash).take(com.example.game.catalog.EquipmentCatalog.MAX_STASH_SIZE)
+            cur.copy(stash = updated)
+        }
     }
 
     fun resetKeybinds() {
@@ -313,6 +330,135 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
         }.getOrNull()
     }
 
+    private fun persistEquipmentState(st: EquipmentStorageState) {
+        val obj = JSONObject().apply {
+            val stashArr = JSONArray()
+            for (item in st.stash) stashArr.put(item.toJson())
+            put("stash", stashArr)
+
+            val eqObj = JSONObject()
+            for ((slot, uid) in st.equippedBySlot) eqObj.put(slot.name, uid)
+            put("equippedBySlot", eqObj)
+
+            val shopArr = JSONArray()
+            for (offer in st.shopOffers) {
+                shopArr.put(
+                    JSONObject().apply {
+                        put("offerId", offer.offerId)
+                        put("priceShards", offer.priceShards)
+                        put("sold", offer.sold)
+                        put("item", offer.item.toJson())
+                    }
+                )
+            }
+            put("shopOffers", shopArr)
+        }
+        prefs.edit().putString(equipKey, obj.toString()).apply()
+    }
+
+    private fun loadEquipmentState(): EquipmentStorageState {
+        val raw = prefs.getString(equipKey, null)
+        if (raw == null) {
+            val fresh = EquipmentStorageState(
+                stash = emptyList(),
+                equippedBySlot = emptyMap(),
+                shopOffers = com.example.game.catalog.EquipmentCatalog.generateBlackMarketStock()
+            )
+            persistEquipmentState(fresh)
+            return fresh
+        }
+        return runCatching {
+            val o = JSONObject(raw)
+            val stashArr = o.optJSONArray("stash") ?: JSONArray()
+            val stash = buildList {
+                for (i in 0 until stashArr.length()) {
+                    parseEquipmentItem(stashArr.getJSONObject(i))?.let { add(it) }
+                }
+            }
+            val eqObj = o.optJSONObject("equippedBySlot") ?: JSONObject()
+            val equipped = mutableMapOf<com.example.game.catalog.EquipSlot, String>()
+            for (slot in com.example.game.catalog.EquipSlot.entries) {
+                val uid = eqObj.optString(slot.name, "")
+                if (uid.isNotEmpty() && stash.any { it.uid == uid }) {
+                    equipped[slot] = uid
+                }
+            }
+            val shopArr = o.optJSONArray("shopOffers") ?: JSONArray()
+            val offers = buildList {
+                for (i in 0 until shopArr.length()) {
+                    val so = shopArr.getJSONObject(i)
+                    val item = so.optJSONObject("item")?.let { parseEquipmentItem(it) } ?: continue
+                    add(
+                        com.example.game.catalog.ShopEquipmentOffer(
+                            offerId = so.optString("offerId", "shop_$i"),
+                            item = item,
+                            priceShards = so.optLong("priceShards", item.rarity.shopPrice),
+                            sold = so.optBoolean("sold", false)
+                        )
+                    )
+                }
+            }.ifEmpty { com.example.game.catalog.EquipmentCatalog.generateBlackMarketStock() }
+            EquipmentStorageState(stash = stash, equippedBySlot = equipped, shopOffers = offers)
+        }.getOrElse {
+            EquipmentStorageState(
+                stash = emptyList(),
+                equippedBySlot = emptyMap(),
+                shopOffers = com.example.game.catalog.EquipmentCatalog.generateBlackMarketStock()
+            )
+        }
+    }
+
+    private fun com.example.game.catalog.EquipmentItem.toJson(): JSONObject = JSONObject().apply {
+        put("uid", uid)
+        put("name", name)
+        put("slot", slot.name)
+        put("rarity", rarity.name)
+        put("primaryValue", primaryValue.toDouble())
+        put("enhanceLevel", enhanceLevel)
+        put("lockedAffixIndex", lockedAffixIndex)
+        val afArr = JSONArray()
+        for (af in affixes) {
+            afArr.put(
+                JSONObject().apply {
+                    put("type", af.type.name)
+                    put("value", af.value.toDouble())
+                    put("tier", af.tier)
+                }
+            )
+        }
+        put("affixes", afArr)
+    }
+
+    private fun parseEquipmentItem(o: JSONObject): com.example.game.catalog.EquipmentItem? {
+        val slot = com.example.game.catalog.EquipSlot.entries.firstOrNull { it.name == o.optString("slot") } ?: return null
+        val rarity = com.example.game.catalog.EquipRarity.entries.firstOrNull { it.name == o.optString("rarity") } ?: return null
+        val afArr = o.optJSONArray("affixes") ?: JSONArray()
+        val affixes = buildList {
+            for (i in 0 until afArr.length()) {
+                val ao = afArr.getJSONObject(i)
+                val type = com.example.game.catalog.EquipAffixType.entries.firstOrNull { it.name == ao.optString("type") }
+                    ?: continue
+                add(
+                    com.example.game.catalog.EquipAffixRoll(
+                        type = type,
+                        value = ao.optDouble("value", type.minVal.toDouble()).toFloat(),
+                        tier = ao.optInt("tier", 1).coerceIn(1, 4)
+                    )
+                )
+            }
+        }
+        return com.example.game.catalog.EquipmentItem(
+            uid = o.optString("uid", "eq_${System.nanoTime()}"),
+            name = o.optString("name", "遗落圣物"),
+            slot = slot,
+            rarity = rarity,
+            primaryValue = o.optDouble("primaryValue", 10.0).toFloat(),
+            enhanceLevel = o.optInt("enhanceLevel", 0).coerceIn(0, com.example.game.catalog.EquipmentItem.MAX_ENHANCE_LEVEL),
+            affixes = affixes,
+            lockedAffixIndex = o.optInt("lockedAffixIndex", -1)
+        )
+    }
+
     private fun JSONArray?.toStringList(): List<String> {
         if (this == null) return emptyList()
         return buildList {
@@ -327,3 +473,18 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
         private const val PREFS_NAME = "spireblade_settings_and_runs"
     }
 }
+
+data class EquipmentStorageState(
+    val stash: List<com.example.game.catalog.EquipmentItem> = emptyList(),
+    val equippedBySlot: Map<com.example.game.catalog.EquipSlot, String> = emptyMap(),
+    val shopOffers: List<com.example.game.catalog.ShopEquipmentOffer> = emptyList()
+) {
+    fun equippedItems(): List<com.example.game.catalog.EquipmentItem> =
+        equippedBySlot.values.mapNotNull { uid -> stash.firstOrNull { it.uid == uid } }
+
+    fun equippedForSlot(slot: com.example.game.catalog.EquipSlot): com.example.game.catalog.EquipmentItem? {
+        val uid = equippedBySlot[slot] ?: return null
+        return stash.firstOrNull { it.uid == uid }
+    }
+}
+

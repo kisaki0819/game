@@ -253,5 +253,33 @@ class ExampleRobolectricTest {
         reloaded.clearSavedRun()
         assertEquals(null, reloaded.savedRun.value)
     }
+
+    @Test
+    fun `equipment stash, equipped slots, locked affixes, and black market persist across restarts`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = com.example.data.LocalSettingsAndSaveStore(context, "equip_commander")
+        assertTrue("Black market should initialize with 3 offers", store.equipmentState.value.shopOffers.size == 3)
+
+        val item = com.example.game.catalog.EquipmentCatalog.generateEquipment(
+            slot = com.example.game.catalog.EquipSlot.CORE,
+            rarity = com.example.game.catalog.EquipRarity.MYTHIC,
+            rng = kotlin.random.Random(77)
+        ).copy(enhanceLevel = 4, lockedAffixIndex = 1)
+        store.addDroppedEquipment(item)
+        store.updateEquipmentState { st ->
+            st.copy(equippedBySlot = st.equippedBySlot + (item.slot to item.uid))
+        }
+
+        val reloaded = com.example.data.LocalSettingsAndSaveStore(context, "equip_commander")
+        val st = reloaded.equipmentState.value
+        assertEquals(1, st.stash.size)
+        val restored = st.equippedForSlot(com.example.game.catalog.EquipSlot.CORE)
+        assertNotNull(restored)
+        assertEquals(item.uid, restored?.uid)
+        assertEquals(4, restored?.enhanceLevel)
+        assertEquals(1, restored?.lockedAffixIndex)
+        assertEquals(4, restored?.affixes?.size)
+    }
 }
+
 

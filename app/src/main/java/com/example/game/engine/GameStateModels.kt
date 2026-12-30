@@ -55,20 +55,37 @@ data class MetaBonuses(
     val bonusMaxHp: Int = 0,
     val bonusMaxShield: Int = 0,
     val bonusCritRate: Float = 0f,
+    val bonusCritDamage: Float = 0f,
+    val fireRateMult: Float = 1f,
     val moveSpeedMult: Float = 1f,
     val energyRegenMult: Float = 1f,
     val skillCdrMult: Float = 1f,
     val shardBonusMult: Float = 1f,
     val luckBonus: Float = 0f,
-    val maxBagSlots: Int = 3
+    val maxBagSlots: Int = 3,
+    val gearVampOnKill: Int = 0
 )
 
 data class ObstacleRect(
     val x: Float,
     val y: Float,
     val w: Float,
-    val h: Float
+    val h: Float,
+    val destructible: Boolean = false,
+    var hp: Int = 9999,
+    val maxHp: Int = 9999,
+    val isCrystalWall: Boolean = false,
+    var lifeTimer: Float = -1f
 )
+
+enum class ProjectileMotionKind {
+    LINEAR,
+    HOMING,
+    SINE_WAVE,
+    BOOMERANG,
+    LOB_ARC,
+    TERRAIN_CRYSTAL
+}
 
 data class Projectile(
     var x: Float,
@@ -80,6 +97,7 @@ data class Projectile(
     val fromPlayer: Boolean,
     val colorHex: Int,
     var life: Float,
+    val maxLife: Float = life,
     val piercing: Boolean = false,
     val homing: Boolean = false,
     val frost: Boolean = false,
@@ -89,7 +107,36 @@ data class Projectile(
     val vampiric: Boolean = false,
     val executioner: Boolean = false,
     val isLaser: Boolean = false,
+    val motionKind: ProjectileMotionKind = ProjectileMotionKind.LINEAR,
+    val startX: Float = x,
+    val startY: Float = y,
+    val targetX: Float = x,
+    val targetY: Float = y,
+    val wavePhase: Float = 0f,
+    val waveAmplitude: Float = 0f,
+    val explosionRadius: Float = 0f,
     val hitIds: MutableSet<Int> = HashSet()
+)
+
+enum class BossTelegraphKind {
+    CIRCLE_BLAST,
+    LASER_BEAM,
+    CHARGE_LANE
+}
+
+data class BossTelegraph(
+    val id: Int,
+    val kind: BossTelegraphKind,
+    val x: Float,
+    val y: Float,
+    val endX: Float = x,
+    val endY: Float = y,
+    val radius: Float,
+    val colorHex: Int,
+    var timer: Float,
+    val maxTimer: Float,
+    val damage: Int,
+    val ownerEnemyId: Int = -1
 )
 
 data class SlashArc(
@@ -184,6 +231,13 @@ data class GroundWeaponDrop(
     val weapon: WeaponInstance
 )
 
+data class GroundEquipmentDrop(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val equipment: com.example.game.catalog.EquipmentItem
+)
+
 data class EnemyEntity(
     val id: Int,
     val kind: EnemyKind,
@@ -203,6 +257,11 @@ data class EnemyEntity(
     val isElite: Boolean = false,
     var attackTimer: Float = 1.2f,
     var patternPhase: Int = 0,
+    var bossPhase: Int = 1,
+    var shieldHp: Int = 0,
+    var maxShieldHp: Int = 0,
+    var invulnTimer: Float = 0f,
+    var facingAngle: Float = 0f,
     var slowTimer: Float = 0f,
     var burnTimer: Float = 0f,
     var burnTickTimer: Float = 0f,
@@ -257,7 +316,8 @@ data class RunSummary(
     val shardsEarned: Long,
     val synthesesPerformed: Int,
     val heroId: String,
-    val skinId: String
+    val skinId: String,
+    val equipmentObtained: List<com.example.game.catalog.EquipmentItem> = emptyList()
 )
 
 data class HudSnapshot(
@@ -289,11 +349,17 @@ data class HudSnapshot(
     val bossName: String? = null,
     val bossHp: Int = 0,
     val bossMaxHp: Int = 1,
+    val bossPhase: Int = 1,
+    val bossShieldHp: Int = 0,
+    val bossInvulnerable: Boolean = false,
+    val chargeRatio: Float = 0f,
+    val isManualAiming: Boolean = false,
     val nearbyPrompt: String? = null,
     val nearbyWeaponDrop: GroundWeaponDrop? = null,
     val activeEvent: SpireRandomEvent? = null,
     val relicChoices: List<RoguelikeRelic> = emptyList(),
     val relicsOwned: List<RoguelikeRelic> = emptyList(),
+    val equipmentFoundCount: Int = 0,
     val bannerMessage: String? = null,
     val isPaused: Boolean = false,
     val runSummary: RunSummary? = null,
@@ -304,3 +370,4 @@ data class HudSnapshot(
     val teammateCount: Int = 0,
     val synthesesCount: Int = 0
 )
+

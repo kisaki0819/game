@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,8 +62,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.EquipmentStorageState
 import com.example.data.SavedRunState
 import com.example.data.UserProfile
+import com.example.game.catalog.EquipmentCatalog
 import com.example.game.catalog.HeroCatalog
 import com.example.game.engine.GameMode
 import com.example.game.render.DisplayRefreshInfo
@@ -82,6 +85,7 @@ import kotlinx.coroutines.delay
 
 enum class LobbyTab(val label: String, val icon: ImageVector) {
     HEROES("角色", Icons.Default.Face),
+    EQUIPMENT("装备", Icons.Default.Shield),
     TALENTS("天赋", Icons.Default.AutoAwesome),
     PETS("伙伴", Icons.Default.Pets),
     COOP("联机", Icons.Default.Groups),
@@ -109,6 +113,7 @@ fun LobbyScreen(
     val toast by viewModel.statusToast.collectAsStateWithLifecycle()
     val controlSettings by viewModel.controlSettings.collectAsStateWithLifecycle()
     val savedRun by viewModel.savedRun.collectAsStateWithLifecycle()
+    val equipmentState by viewModel.equipmentState.collectAsStateWithLifecycle()
 
     var activeTab by remember { mutableStateOf(LobbyTab.HEROES) }
     var selectedMode by remember { mutableStateOf(GameMode.ENDLESS) }
@@ -191,6 +196,7 @@ fun LobbyScreen(
                     ) {
                         LeftHeroLaunchCard(
                             profile = profile,
+                            equipmentState = equipmentState,
                             selectedMode = selectedMode,
                             savedRun = savedRun,
                             onSelectMode = { selectedMode = it },
@@ -219,6 +225,11 @@ fun LobbyScreen(
                                         profile = profile,
                                         onSelectHero = { viewModel.selectOrUnlockHero(it) },
                                         onSelectSkin = { viewModel.selectOrUnlockSkin(it) }
+                                    )
+                                    LobbyTab.EQUIPMENT -> EquipmentPanel(
+                                        profile = profile,
+                                        equipmentState = equipmentState,
+                                        viewModel = viewModel
                                     )
                                     LobbyTab.TALENTS -> MetaTalentPanel(
                                         profile = profile,
@@ -402,6 +413,7 @@ private fun LobbyTopBar(
 @Composable
 private fun LeftHeroLaunchCard(
     profile: UserProfile,
+    equipmentState: EquipmentStorageState,
     selectedMode: GameMode,
     savedRun: SavedRunState?,
     onSelectMode: (GameMode) -> Unit,
@@ -416,10 +428,13 @@ private fun LeftHeroLaunchCard(
     val skin = HeroCatalog.skinById(profile.selectedSkinId)
     val pet = HeroCatalog.petById(profile.selectedPetId)
     val petBitmap = remember(pet.id) { PixelSpriteAtlas.petSprite(pet) }
+    val gearTotals = remember(equipmentState.equippedBySlot, equipmentState.stash) {
+        EquipmentCatalog.aggregateTotals(equipmentState.equippedItems())
+    }
 
-    val totalHp = hero.baseHp + (profile.hpLevel * 15).toInt()
-    val totalShield = hero.baseShield + (profile.hpLevel * 8).toInt()
-    val totalCrit = ((hero.baseCritRate + profile.critLevel * 0.025f) * 100f).toInt()
+    val totalHp = hero.baseHp + (profile.hpLevel * 15).toInt() + gearTotals.bonusHp
+    val totalShield = hero.baseShield + (profile.hpLevel * 8).toInt() + gearTotals.bonusShield
+    val totalCrit = ((hero.baseCritRate + profile.critLevel * 0.025f + gearTotals.critRatePct / 100f) * 100f).toInt()
 
     Surface(
         modifier = modifier,

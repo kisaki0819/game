@@ -26,8 +26,13 @@ enum class EnemyKind {
     VENOM_SPIDER,
     MECHA_TURRET,
     SHADOW_ASSASSIN,
+    GOBLIN_BOMBER,
+    ABYSS_NECROMANCER,
+    SHIELD_JUGGERNAUT,
     ELITE_VALKYRIE,
-    BOSS_OVERLORD
+    BOSS_OVERLORD,
+    BOSS_CRIMSON_EMPRESS,
+    BOSS_VOID_ARCHITECT
 }
 
 enum class HeroAnimPose(val frameIndex: Int) {
@@ -39,7 +44,7 @@ enum class HeroAnimPose(val frameIndex: Int) {
 
 /**
  * Loads and caches high-detail transparent pixel-art PNG sprites (all 12 custom-outfit unarmed heroine skins
- * with 4-pose IDLE/WALK/RUN/ATTACK animation strips, 4 anime-girl pets, 8 weapon archetypes, and enemies/bosses)
+ * with 4-pose IDLE/WALK/RUN/ATTACK animation strips, 4 anime-girl pets, 17+ weapons, and 16 enemies/bosses)
  * with zero per-frame allocations.
  */
 object PixelSpriteAtlas {
@@ -141,7 +146,12 @@ object PixelSpriteAtlas {
             EnemyKind.VENOM_SPIDER -> R.drawable.sprite_enemy_spider
             EnemyKind.MECHA_TURRET -> R.drawable.sprite_enemy_turret
             EnemyKind.SHADOW_ASSASSIN -> R.drawable.sprite_enemy_assassin
+            EnemyKind.GOBLIN_BOMBER -> R.drawable.sprite_enemy_bomber
+            EnemyKind.ABYSS_NECROMANCER -> R.drawable.sprite_enemy_necromancer
+            EnemyKind.SHIELD_JUGGERNAUT -> R.drawable.sprite_enemy_juggernaut
             EnemyKind.ELITE_VALKYRIE, EnemyKind.BOSS_OVERLORD -> R.drawable.sprite_enemy_boss
+            EnemyKind.BOSS_CRIMSON_EMPRESS -> R.drawable.sprite_boss_empress
+            EnemyKind.BOSS_VOID_ARCHITECT -> R.drawable.sprite_boss_architect
         }
         return loadDrawable(resId)
     }

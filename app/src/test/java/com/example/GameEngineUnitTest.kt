@@ -17,29 +17,54 @@ import kotlin.random.Random
 class GameEngineUnitTest {
 
     @Test
-    fun `weapon synthesis matches signature mythic recipe and inherits affixes`() {
-        val katana = WeaponInstance(
+    fun `tiered weapon forging follows realistic odds and unlocks signature mythic at legendary tier`() {
+        val katanaRare = WeaponInstance(
             uid = "a",
             template = WeaponCatalog.templateById("wpn_pulse_katana"),
             rarity = WeaponRarity.RARE,
             affixes = listOf(WeaponAffix.FURY)
         )
-        val thermal = WeaponInstance(
+        val thermalRare = WeaponInstance(
             uid = "b",
             template = WeaponCatalog.templateById("wpn_thermal_blade"),
             rarity = WeaponRarity.RARE,
             affixes = listOf(WeaponAffix.IGNITE)
         )
+        // RARE + RARE should advance strictly +1 tier to EPIC (never jumping directly to MYTHIC!)
+        val rarePreview = WeaponCatalog.previewForge(katanaRare, thermalRare)
+        assertEquals(WeaponRarity.EPIC, rarePreview.targetRarity)
 
-        val fused = WeaponCatalog.synthesize(katana, thermal, Random(42))
-        assertEquals("wpn_mythic_twin_icey", fused.template.id)
-        assertEquals(WeaponRarity.MYTHIC, fused.rarity)
-        assertTrue(WeaponAffix.FURY in fused.affixes)
-        assertTrue(WeaponAffix.IGNITE in fused.affixes)
+        // LEGENDARY + LEGENDARY with matching recipe advances to signature MYTHIC
+        val katanaLeg = katanaRare.copy(rarity = WeaponRarity.LEGENDARY)
+        val thermalLeg = thermalRare.copy(rarity = WeaponRarity.LEGENDARY)
+        val legPreview = WeaponCatalog.previewForge(katanaLeg, thermalLeg)
+        assertEquals(WeaponRarity.MYTHIC, legPreview.targetRarity)
+        assertTrue(
+            "Higher tier MYTHIC forge (${legPreview.successChance}) must have lower odds than EPIC forge (${rarePreview.successChance})",
+            legPreview.successChance < rarePreview.successChance
+        )
+
+        // Mismatched low-tier fodder into LEGENDARY must have strictly lower odds than equal-tier LEGENDARY + LEGENDARY
+        val commonFodder = katanaRare.copy(uid = "c", rarity = WeaponRarity.COMMON)
+        val mismatchPreview = WeaponCatalog.previewForge(katanaLeg, commonFodder)
+        assertTrue(
+            "Cross-tier fodder (${mismatchPreview.successChance}) must have lower odds than equal high-tier (${legPreview.successChance})",
+            mismatchPreview.successChance < legPreview.successChance
+        )
+
+        // Across 60 deterministic trials on LEGENDARY -> MYTHIC, forging produces BOTH successes and failures
+        val outcomes = (1..60).map { seed -> WeaponCatalog.attemptForge(katanaLeg, thermalLeg, Random(seed)) }
+        assertTrue("Expected at least one forge success", outcomes.any { it.success })
+        assertTrue("Expected at least one forge failure", outcomes.any { !it.success })
+        val mythicWin = outcomes.first { it.success }.forgedWeapon!!
+        assertEquals("wpn_mythic_twin_icey", mythicWin.template.id)
+        assertEquals(WeaponRarity.MYTHIC, mythicWin.rarity)
+        assertTrue(WeaponAffix.FURY in mythicWin.affixes)
+        assertTrue(WeaponAffix.IGNITE in mythicWin.affixes)
     }
 
     @Test
-    fun `roguelike engine ticks cleanly at 120Hz and supports dual-stick movement, fire, skill, and synthesis`() {
+    fun `roguelike engine ticks cleanly at 120Hz and supports dual-stick movement, fire, skill, and forging`() {
         val hero = HeroCatalog.heroById("iceya")
         val pet = HeroCatalog.petById("pet_wisp")
         val engine = RoguelikeEngine(
@@ -66,13 +91,17 @@ class GameEngineUnitTest {
         engine.triggerSkill()
         assertTrue("Skill cooldown should activate", engine.skillCooldown > 0f)
 
-        // Add a dropped weapon and verify in-run synthesis reduces bag size by 1
+        // Add a dropped weapon and verify in-run forge consumes catalyst (bag size - 1) on either success or failure
         engine.weapons.add(WeaponCatalog.rollWeaponDrop(floor = 2, luckBonus = 0.1f, rng = Random(7)))
         val beforeCount = engine.weapons.size
-        val result = engine.synthesizeWeapons(0, 1)
-        assertNotNull(result)
+        val outcome = engine.forgeWeapons(0, 1)
         assertEquals(beforeCount - 1, engine.weapons.size)
-        assertEquals(1, engine.synthesesCount)
+        if (outcome.success) {
+            assertNotNull(outcome.forgedWeapon)
+            assertEquals(1, engine.synthesesCount)
+        } else {
+            assertTrue("Failure must refund gold or shards", outcome.refundGold > 0 || outcome.refundShards > 0)
+        }
     }
 
     @Test
@@ -218,5 +247,133 @@ class GameEngineUnitTest {
         engine.step(0.016f)
         assertEquals("Stopping fire must immediately call onStopAttacking()", 1, stopCount)
     }
+
+    @Test
+    fun `equipment drops are ultra rare and affix reroll preserves locked affix`() {
+        val rng = Random(2026)
+        var normalDrops = 0
+        repeat(2000) {
+            if (com.example.game.catalog.EquipmentCatalog.tryRollInRunDrop(floor = 1, isElite = false, isBoss = false, luckBonus = 0f, rng = rng) != null) {
+                normalDrops++
+            }
+        }
+        assertTrue("Normal mob equipment drops should be very rare (< 3.5%), got $normalDrops / 2000", normalDrops in 1..70)
+
+        val item = com.example.game.catalog.EquipmentCatalog.generateEquipment(
+            slot = com.example.game.catalog.EquipSlot.RING,
+            rarity = com.example.game.catalog.EquipRarity.LEGENDARY,
+            rng = Random(99)
+        ).copy(lockedAffixIndex = 0)
+        val lockedOriginal = item.affixes[0]
+        val rerolled = com.example.game.catalog.EquipmentCatalog.rerollAffixes(item, Random(123))
+        assertEquals(item.affixes.size, rerolled.affixes.size)
+        assertEquals("Locked affix must remain identical after reroll", lockedOriginal, rerolled.affixes[0])
+
+        val totals = com.example.game.catalog.EquipmentCatalog.aggregateTotals(listOf(item))
+        assertTrue("Equipped ring must contribute positive attack percentage", totals.atkPct > 0f)
+    }
+
+    @Test
+    fun `multi-phase boss has high hp and cannot be one-shot due to 8 percent single-hit cap`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(atkMultiplier = 500f), // Extreme lategame ATK
+            seed = 333L
+        )
+        // Restore directly to floor 2 boss wave (even floors spawn a rotating 3-phase Boss on final wave!)
+        val f2BossSave = engine.exportSaveState().copy(floor = 2, wave = 2, totalWaves = 2, floorCleared = false)
+        val bossEngine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(atkMultiplier = 500f),
+            seed = 333L,
+            savedState = f2BossSave
+        )
+        val boss = bossEngine.enemies.firstOrNull { it.isBoss }
+        assertNotNull("Floor 2 final wave must spawn a Boss", boss)
+        val b = boss!!
+        assertTrue("Boss maxHp (${b.maxHp}) must be high (>= 1500)", b.maxHp >= 1500)
+        assertTrue("Boss should spawn with protective energy shield", b.shieldHp > 0)
+
+        // Attack boss with extreme 500x ATK; single hit must be capped at 8% maxHp + shield absorption!
+        b.x = bossEngine.playerX + 45f
+        b.y = bossEngine.playerY
+        bossEngine.triggerAutoAimTap()
+        bossEngine.step(0.016f)
+        assertTrue("Boss must survive a single extreme-damage hit (hp=${b.hp}/${b.maxHp})", b.hp > (b.maxHp * 0.85f).toInt())
+
+        // Verify floors 2, 4, 6 rotate through 3 distinct Boss archetypes
+        val f4Boss = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 333L,
+            savedState = engine.exportSaveState().copy(floor = 4, wave = 3, totalWaves = 3, floorCleared = false)
+        ).enemies.firstOrNull { it.isBoss }?.kind
+        val f6Boss = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 333L,
+            savedState = engine.exportSaveState().copy(floor = 6, wave = 3, totalWaves = 3, floorCleared = false)
+        ).enemies.firstOrNull { it.isBoss }?.kind
+        assertEquals(3, listOfNotNull(b.kind, f4Boss, f6Boss).distinct().size)
+    }
+
+    @Test
+    fun `brawl stars auto-aim tap, lob throw over walls, and terrain shaper work properly`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 808L
+        )
+        // Equip LOB_THROW mortar
+        val mortar = WeaponInstance("m1", WeaponCatalog.templateById("wpn_blast_shotgun"), WeaponRarity.RARE, emptyList())
+        engine.weapons[0] = mortar
+        engine.activeWeaponIndex = 0
+
+        // Dragging into cancel zone and releasing must NOT fire
+        engine.updateManualAimStick(1f, 0f, 0.1f, active = true, inCancelZone = true)
+        engine.step(0.016f)
+        engine.updateManualAimStick(1f, 0f, 0.1f, active = false, inCancelZone = true)
+        engine.step(0.016f)
+        assertTrue("Releasing in cancel zone must cancel shot", engine.projectiles.isEmpty())
+
+        // Dragging outside cancel zone and releasing fires a LOB_ARC mortar projectile
+        engine.updateManualAimStick(1f, 0f, 0.8f, active = true, inCancelZone = false)
+        engine.step(0.016f)
+        assertTrue("Manual aiming state must be active for live trajectory preview", engine.isManualAiming)
+        engine.updateManualAimStick(1f, 0f, 0.8f, active = false, inCancelZone = false)
+        engine.step(0.016f)
+        assertTrue(
+            "Releasing LOB_THROW outside cancel zone must fire a LOB_ARC projectile",
+            engine.projectiles.any { it.motionKind == com.example.game.engine.ProjectileMotionKind.LOB_ARC }
+        )
+
+        // Equip TERRAIN_SHAPER hammer and trigger auto-aim tap -> creates temporary crystal wall obstacle
+        val hammer = WeaponInstance("h1", WeaponCatalog.templateById("wpn_thunder_hammer"), WeaponRarity.EPIC, emptyList())
+        engine.weapons[0] = hammer
+        engine.fireCooldown = 0f
+        engine.projectiles.clear()
+        engine.triggerAutoAimTap()
+        repeat(45) { engine.step(0.016f) }
+        assertTrue(
+            "TERRAIN_SHAPER impact should construct a crystal wall obstacle",
+            engine.obstacles.any { it.isCrystalWall }
+        )
+    }
 }
+
 

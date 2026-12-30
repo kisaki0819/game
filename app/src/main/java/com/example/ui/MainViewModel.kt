@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CoopPlayerState
 import com.example.data.CoopRoom
+import com.example.data.EquipmentStorageState
 import com.example.data.GameStore
 import com.example.data.LanCoopManager
 import com.example.data.LanRoomBeacon
@@ -14,6 +15,9 @@ import com.example.data.PlayerControlSettings
 import com.example.data.RemotePeerPacket
 import com.example.data.SavedRunState
 import com.example.data.UserProfile
+import com.example.game.catalog.EquipSlot
+import com.example.game.catalog.EquipmentCatalog
+import com.example.game.catalog.EquipmentItem
 import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
 import com.example.game.engine.GameMode
@@ -63,6 +67,12 @@ class MainViewModel(
     private val _fallbackSavedRun = MutableStateFlow<SavedRunState?>(null)
     val savedRun: StateFlow<SavedRunState?> =
         settingsStore?.savedRun ?: _fallbackSavedRun.asStateFlow()
+
+    private val _fallbackEquipment = MutableStateFlow(
+        EquipmentStorageState(shopOffers = EquipmentCatalog.generateBlackMarketStock())
+    )
+    val equipmentState: StateFlow<EquipmentStorageState> =
+        settingsStore?.equipmentState ?: _fallbackEquipment.asStateFlow()
 
     private val _statusToast = MutableStateFlow<String?>(null)
     val statusToast: StateFlow<String?> = _statusToast.asStateFlow()
@@ -185,18 +195,211 @@ class MainViewModel(
         (profileState.value as? UiState.Success)?.data
             ?: UserProfile(id = currentUserId, userId = currentUserId, displayName = initialDisplayName)
 
-    fun computeMetaBonuses(profile: UserProfile): MetaBonuses = MetaBonuses(
-        atkMultiplier = 1f + profile.atkLevel * 0.08f,
-        bonusMaxHp = (profile.hpLevel * 15).toInt(),
-        bonusMaxShield = (profile.hpLevel * 8).toInt(),
-        bonusCritRate = profile.critLevel * 0.025f,
-        moveSpeedMult = 1f + profile.critLevel * 0.02f,
-        energyRegenMult = 1f + profile.energyLevel * 0.12f,
-        skillCdrMult = (1f - profile.energyLevel * 0.025f).coerceAtLeast(0.5f),
-        shardBonusMult = 1f + profile.greedLevel * 0.15f,
-        luckBonus = profile.greedLevel * 0.04f,
-        maxBagSlots = controlSettings.value.maxBagSlots
-    )
+    fun computeMetaBonuses(profile: UserProfile): MetaBonuses {
+        val gear = EquipmentCatalog.aggregateTotals(equipmentState.value.equippedItems())
+        return MetaBonuses(
+            atkMultiplier = 1f + profile.atkLevel * 0.08f + gear.atkPct / 100f,
+            bonusMaxHp = (profile.hpLevel * 15).toInt() + gear.bonusHp,
+            bonusMaxShield = (profile.hpLevel * 8).toInt() + gear.bonusShield,
+            bonusCritRate = profile.critLevel * 0.025f + gear.critRatePct / 100f,
+            bonusCritDamage = gear.critDmgPct / 100f,
+            fireRateMult = 1f + gear.fireRatePct / 100f,
+            moveSpeedMult = 1f + profile.critLevel * 0.02f + gear.moveSpeedPct / 100f,
+            energyRegenMult = 1f + profile.energyLevel * 0.12f + gear.energyRegenPct / 100f,
+            skillCdrMult = (1f - profile.energyLevel * 0.025f - gear.skillCdrPct / 100f).coerceAtLeast(0.45f),
+            shardBonusMult = 1f + profile.greedLevel * 0.15f + gear.shardBonusPct / 100f,
+            luckBonus = profile.greedLevel * 0.04f + gear.luckPct / 100f,
+            gearVampOnKill = gear.vampOnKill,
+            maxBagSlots = controlSettings.value.maxBagSlots
+        )
+    }
+
+    private fun updateEquipmentStorage(transform: (EquipmentStorageState) -> EquipmentStorageState) {
+        if (settingsStore != null) {
+            settingsStore.updateEquipmentState(transform)
+        } else {
+            _fallbackEquipment.value = transform(_fallbackEquipment.value)
+        }
+    }
+
+    fun recordDroppedEquipment(item: EquipmentItem) {
+        if (settingsStore != null) {
+            settingsStore.addDroppedEquipment(item)
+        } else {
+            updateEquipmentStorage { cur ->
+                cur.copy(stash = (listOf(item) + cur.stash).take(EquipmentCatalog.MAX_STASH_SIZE))
+            }
+        }
+    }
+
+    fun equipItem(uid: String) {
+        val item = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return
+        updateEquipmentStorage { cur ->
+            cur.copy(equippedBySlot = cur.equippedBySlot + (item.slot to item.uid))
+        }
+        _statusToast.value = "已装备「${item.displayName}」"
+    }
+
+    fun unequipSlot(slot: EquipSlot) {
+        updateEquipmentStorage { cur ->
+            cur.copy(equippedBySlot = cur.equippedBySlot - slot)
+        }
+        _statusToast.value = "已卸下${slot.label}"
+    }
+
+    fun enhanceEquipment(uid: String) {
+        val item = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return
+        if (item.enhanceLevel >= EquipmentItem.MAX_ENHANCE_LEVEL) {
+            _statusToast.value = "「${item.displayName}」已强化至满级 +10"
+            return
+        }
+        val profile = currentProfileOrDefault()
+        val cost = item.enhanceCost()
+        if (profile.soulShards < cost) {
+            _statusToast.value = "魂晶不足（强化需要 $cost 魂晶）"
+            return
+        }
+        val upgraded = item.copy(enhanceLevel = item.enhanceLevel + 1)
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - cost)))
+                .onSuccess {
+                    updateEquipmentStorage { cur ->
+                        cur.copy(stash = cur.stash.map { if (it.uid == uid) upgraded else it })
+                    }
+                    _statusToast.value = "强化成功！「${upgraded.displayName}」主属性提升"
+                }
+                .onFailure { _statusToast.value = "强化失败：${it.localizedMessage}" }
+        }
+    }
+
+    fun toggleLockAffix(uid: String, affixIndex: Int) {
+        updateEquipmentStorage { cur ->
+            cur.copy(
+                stash = cur.stash.map { item ->
+                    if (item.uid != uid || affixIndex !in item.affixes.indices) item
+                    else item.copy(lockedAffixIndex = if (item.lockedAffixIndex == affixIndex) -1 else affixIndex)
+                }
+            )
+        }
+    }
+
+    fun rerollEquipmentAffixes(uid: String) {
+        val item = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return
+        val profile = currentProfileOrDefault()
+        val cost = item.rerollCost()
+        if (profile.soulShards < cost) {
+            _statusToast.value = "魂晶不足（洗炼词条需要 $cost 魂晶）"
+            return
+        }
+        val rerolled = EquipmentCatalog.rerollAffixes(item)
+        val hasGodRoll = rerolled.affixes.any { it.tier >= 4 }
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - cost)))
+                .onSuccess {
+                    updateEquipmentStorage { cur ->
+                        cur.copy(stash = cur.stash.map { if (it.uid == uid) rerolled else it })
+                    }
+                    _statusToast.value = if (hasGodRoll) {
+                        "★ 词条洗炼完成！出现金色 T4 极品词条！"
+                    } else {
+                        "词条重铸完成！（可锁定 1 条心仪词条继续洗炼）"
+                    }
+                }
+                .onFailure { _statusToast.value = "洗炼失败：${it.localizedMessage}" }
+        }
+    }
+
+    fun dismantleEquipment(uid: String) {
+        val item = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return
+        val profile = currentProfileOrDefault()
+        val refund = item.rarity.dismantleShards + item.enhanceLevel * 20L
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards + refund)))
+                .onSuccess {
+                    updateEquipmentStorage { cur ->
+                        val nextEquipped = cur.equippedBySlot.filterValues { it != uid }
+                        cur.copy(
+                            stash = cur.stash.filterNot { it.uid == uid },
+                            equippedBySlot = nextEquipped
+                        )
+                    }
+                    _statusToast.value = "已分解「${item.displayName}」，返还 +$refund 魂晶"
+                }
+                .onFailure { _statusToast.value = "分解失败：${it.localizedMessage}" }
+        }
+    }
+
+    fun buyMysteryGearBox(onObtained: ((EquipmentItem) -> Unit)? = null) {
+        val cur = equipmentState.value
+        if (cur.stash.size >= EquipmentCatalog.MAX_STASH_SIZE) {
+            _statusToast.value = "装备仓库已满 (${EquipmentCatalog.MAX_STASH_SIZE}件)，请先分解多余装备"
+            return
+        }
+        val profile = currentProfileOrDefault()
+        val cost = EquipmentCatalog.MYSTERY_BOX_PRICE
+        if (profile.soulShards < cost) {
+            _statusToast.value = "魂晶不足（深渊秘匣需要 $cost 魂晶）"
+            return
+        }
+        val rolled = EquipmentCatalog.rollMysteryBox()
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - cost)))
+                .onSuccess {
+                    updateEquipmentStorage { st ->
+                        st.copy(stash = listOf(rolled) + st.stash)
+                    }
+                    onObtained?.invoke(rolled)
+                    _statusToast.value = "★ 开启深渊秘匣获得 [${rolled.rarity.label}] ${rolled.name}！"
+                }
+                .onFailure { _statusToast.value = "购买失败：${it.localizedMessage}" }
+        }
+    }
+
+    fun buyShopEquipment(offerId: String, onObtained: ((EquipmentItem) -> Unit)? = null) {
+        val cur = equipmentState.value
+        if (cur.stash.size >= EquipmentCatalog.MAX_STASH_SIZE) {
+            _statusToast.value = "装备仓库已满，请先分解多余装备"
+            return
+        }
+        val offer = cur.shopOffers.firstOrNull { it.offerId == offerId && !it.sold } ?: return
+        val profile = currentProfileOrDefault()
+        if (profile.soulShards < offer.priceShards) {
+            _statusToast.value = "魂晶不足（需要 ${offer.priceShards} 魂晶）"
+            return
+        }
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - offer.priceShards)))
+                .onSuccess {
+                    updateEquipmentStorage { st ->
+                        st.copy(
+                            stash = listOf(offer.item) + st.stash,
+                            shopOffers = st.shopOffers.map { if (it.offerId == offerId) it.copy(sold = true) else it }
+                        )
+                    }
+                    onObtained?.invoke(offer.item)
+                    _statusToast.value = "已购入 [${offer.item.rarity.label}] ${offer.item.name}！"
+                }
+                .onFailure { _statusToast.value = "购买失败：${it.localizedMessage}" }
+        }
+    }
+
+    fun refreshBlackMarket() {
+        val profile = currentProfileOrDefault()
+        val cost = EquipmentCatalog.SHOP_REFRESH_PRICE
+        if (profile.soulShards < cost) {
+            _statusToast.value = "魂晶不足（刷新黑市需要 $cost 魂晶）"
+            return
+        }
+        val nextStock = EquipmentCatalog.generateBlackMarketStock()
+        viewModelScope.launch {
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - cost)))
+                .onSuccess {
+                    updateEquipmentStorage { st -> st.copy(shopOffers = nextStock) }
+                    _statusToast.value = "黑市秘宝已刷新！"
+                }
+                .onFailure { _statusToast.value = "刷新失败：${it.localizedMessage}" }
+        }
+    }
 
     fun clearToast() {
         _statusToast.value = null

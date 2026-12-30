@@ -85,11 +85,13 @@ import com.example.data.PlayerControlSettings
 import com.example.data.SavedRunState
 import com.example.data.UserProfile
 import com.example.game.audio.CombatFeedbackManager
+import com.example.game.catalog.ForgeOutcome
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.RoguelikeRelic
 import com.example.game.catalog.SpireRandomEvent
 import com.example.game.catalog.WeaponCatalog
 import com.example.game.catalog.WeaponInstance
+import com.example.game.catalog.WeaponTrajectory
 import com.example.game.engine.GameMode
 import com.example.game.engine.HudSnapshot
 import com.example.game.engine.MetaBonuses
@@ -156,7 +158,8 @@ fun GameplayScreen(
             seed = seed,
             feedback = feedbackManager,
             savedState = savedRun,
-            onAutoSave = { state -> viewModel.saveMidRun(state) }
+            onAutoSave = { state -> viewModel.saveMidRun(state) },
+            onEquipmentDropped = { item -> viewModel.recordDroppedEquipment(item) }
         )
     }
 
@@ -339,10 +342,19 @@ fun GameplayScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "攻${activeWpn.effectiveDamage} · 背包${hud.weapons.size}/${hud.maxBagSlots}",
+                                    text = "${activeWpn.template.trajectory.label} · 攻${activeWpn.effectiveDamage} · 背包${hud.weapons.size}/${hud.maxBagSlots}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextSecondary
                                 )
+                                if (activeWpn.template.trajectory == WeaponTrajectory.CHARGE_BEAM && hud.chargeRatio > 0.02f) {
+                                    Spacer(Modifier.height(2.dp))
+                                    LinearProgressIndicator(
+                                        progress = { hud.chargeRatio.coerceIn(0f, 1f) },
+                                        color = if (hud.chargeRatio >= 0.92f) AmberGold else CyberCyan,
+                                        trackColor = SpireVoid,
+                                        modifier = Modifier.width(120.dp).height(5.dp).clip(RoundedCornerShape(3.dp))
+                                    )
+                                }
                             }
                         }
                     }
@@ -387,32 +399,61 @@ fun GameplayScreen(
                 }
 
                 if (hud.bossName != null) {
+                    val phaseLabel = when (hud.bossPhase) {
+                        3 -> "P3 终焉"
+                        2 -> "P2 狂暴"
+                        else -> "P1"
+                    }
                     Surface(
-                        color = Color(0xE81C0A16),
-                        border = BorderStroke(1.5.dp, CrimsonMoon),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.widthIn(min = 240.dp, max = 350.dp)
+                        color = Color(0xEB1C0A16),
+                        border = BorderStroke(1.5.dp, if (hud.bossInvulnerable) AmberGold else CrimsonMoon),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.widthIn(min = 260.dp, max = 380.dp)
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "☠ ${hud.bossName ?: ""}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = CrimsonMoon,
-                                    fontWeight = FontWeight.Black
-                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "☠ ${hud.bossName ?: ""}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = CrimsonMoon,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                    Surface(
+                                        color = if (hud.bossPhase >= 3) CrimsonMoon.copy(alpha = 0.28f) else AmberGold.copy(alpha = 0.22f),
+                                        shape = RoundedCornerShape(4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (hud.bossInvulnerable) "$phaseLabel · 无敌转阶" else phaseLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (hud.bossInvulnerable) AmberGold else Color(0xFFFFB4C6),
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
                                 Text("${hud.bossHp}/${hud.bossMaxHp}", style = MaterialTheme.typography.labelSmall, color = TextPrimary)
                             }
                             Spacer(Modifier.height(4.dp))
                             LinearProgressIndicator(
                                 progress = { (hud.bossHp.toFloat() / hud.bossMaxHp.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                                color = CrimsonMoon,
+                                color = if (hud.bossInvulnerable) AmberGold else CrimsonMoon,
                                 trackColor = Color(0xFF2D1221),
                                 modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
                             )
+                            if (hud.bossShieldHp > 0) {
+                                Spacer(Modifier.height(3.dp))
+                                LinearProgressIndicator(
+                                    progress = { (hud.bossShieldHp.toFloat() / (hud.bossMaxHp * 0.25f).coerceAtLeast(1f)).coerceIn(0f, 1f) },
+                                    color = CyberCyan,
+                                    trackColor = Color(0xFF102030),
+                                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
+                                )
+                            }
                         }
                     }
                 }
@@ -513,7 +554,8 @@ fun GameplayScreen(
                 }
             }
 
-            // Customizable Dual-Stick & Action Buttons honoring drag layout, scale, and left-handed mode
+            // Customizable Dual-Stick & Brawl Stars Aim Controls honoring drag layout, scale, and left-handed mode
+            val activeWeaponRef = hud.weapons.getOrNull(hud.activeWeaponIndex)
             CustomizableCombatControls(
                 settings = controlSettings,
                 skillName = hud.hero.skillName,
@@ -522,15 +564,17 @@ fun GameplayScreen(
                 dashCooldownRemaining = hud.dashCooldownRemaining,
                 weaponCount = hud.weapons.size,
                 maxBagSlots = hud.maxBagSlots,
+                releaseToFireMode = activeWeaponRef?.template?.trajectory?.releaseToFire == true,
                 nearbyPrompt = hud.nearbyPrompt,
                 onMoveStickChanged = { x, y, _ ->
                     engine.moveInputX = x
                     engine.moveInputY = y
                 },
-                onAimStickChanged = { x, y, active ->
-                    engine.aimInputX = x
-                    engine.aimInputY = y
-                    engine.isFiringInput = active
+                onAutoAimTap = {
+                    engine.triggerAutoAimTap()
+                },
+                onManualAimChanged = { nx, ny, mag, active, inCancelZone ->
+                    engine.updateManualAimStick(nx, ny, mag, active, inCancelZone)
                     if (!active) {
                         feedbackManager.onStopAttacking()
                     }
@@ -572,9 +616,10 @@ fun GameplayScreen(
                     engine.dropWeaponFromBag(it)
                     hud = engine.snapshotHud(measuredFps)
                 },
-                onSynthesize = { a, b ->
-                    engine.synthesizeWeapons(a, b)
+                onForge = { primaryIdx, catalystIdx ->
+                    val outcome = engine.forgeWeapons(primaryIdx, catalystIdx)
                     hud = engine.snapshotHud(measuredFps)
+                    outcome
                 },
                 onDismiss = {
                     showForgeModal = false
@@ -853,33 +898,34 @@ private fun WeaponSynthesisModal(
     ownedRelics: List<RoguelikeRelic>,
     onSelectWeapon: (Int) -> Unit,
     onDropWeapon: (Int) -> Unit,
-    onSynthesize: (Int, Int) -> Unit,
+    onForge: (primaryIndex: Int, catalystIndex: Int) -> ForgeOutcome,
     onDismiss: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    var selectedA by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.isNotEmpty()) 0 else null) }
-    var selectedB by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.size >= 2) 1 else null) }
+    var primaryIdx by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.isNotEmpty()) 0 else null) }
+    var catalystIdx by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.size >= 2) 1 else null) }
+    var lastOutcome by remember { mutableStateOf<ForgeOutcome?>(null) }
 
     Box(
         modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.86f).widthIn(max = 700.dp),
+            modifier = Modifier.fillMaxWidth(0.88f).widthIn(max = 730.dp),
             color = SpireSurface,
             border = BorderStroke(1.5.dp, AmberGold),
             shape = RoundedCornerShape(14.dp)
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Handyman, contentDescription = "背包与熔炉", tint = AmberGold)
+                        Icon(Icons.Default.Handyman, contentDescription = "背包与星炉", tint = AmberGold)
                         Text(
-                            text = "次元背包 (${weapons.size}/$maxBagSlots) · 星炉",
+                            text = "次元背包 (${weapons.size}/$maxBagSlots) · 阶梯星炉",
                             style = MaterialTheme.typography.titleMedium,
                             color = AmberGold,
                             fontWeight = FontWeight.Bold
@@ -912,35 +958,65 @@ private fun WeaponSynthesisModal(
 
                 if (selectedTab == 0) {
                     Text(
-                        text = "点击武器可立即装备或选中融合；大厅「天赋」页可用魂晶扩充背包至最多 8 格。",
+                        text = "先选主武器，再选副武器（祭品）开炉升阶；同品质互锻成功率高，跨阶/高阶锻造存在失败风险。",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
 
+                    if (lastOutcome != null) {
+                        val out = lastOutcome!!
+                        Surface(
+                            color = if (out.success) EmeraldVital.copy(alpha = 0.16f) else CrimsonMoon.copy(alpha = 0.18f),
+                            border = BorderStroke(1.2.dp, if (out.success) EmeraldVital else CrimsonMoon),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth().testTag("forge_outcome_banner")
+                        ) {
+                            Text(
+                                text = out.message,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (out.success) EmeraldVital else Color(0xFFFF9FB2),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         LazyColumn(
-                            modifier = Modifier.weight(1.38f).height(195.dp),
+                            modifier = Modifier.weight(1.32f).height(205.dp),
                             verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             itemsIndexed(weapons) { idx, wpn ->
-                                val isChosen = idx == selectedA || idx == selectedB
+                                val isPrimary = idx == primaryIdx
+                                val isCatalyst = idx == catalystIdx
                                 val wpnBmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
                                 Surface(
-                                    color = if (isChosen) ArcaneViolet.copy(alpha = 0.24f) else SpireSurfaceElevated,
-                                    border = BorderStroke(1.2.dp, if (isChosen) AmberGold else wpn.rarity.color.copy(alpha = 0.65f)),
+                                    color = when {
+                                        isPrimary -> AmberGold.copy(alpha = 0.18f)
+                                        isCatalyst -> ArcaneViolet.copy(alpha = 0.22f)
+                                        else -> SpireSurfaceElevated
+                                    },
+                                    border = BorderStroke(
+                                        1.3.dp,
+                                        when {
+                                            isPrimary -> AmberGold
+                                            isCatalyst -> ArcaneViolet
+                                            else -> wpn.rarity.color.copy(alpha = 0.65f)
+                                        }
+                                    ),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
                                             onSelectWeapon(idx)
                                             when {
-                                                selectedA == idx -> selectedA = null
-                                                selectedB == idx -> selectedB = null
-                                                selectedA == null -> selectedA = idx
-                                                selectedB == null -> selectedB = idx
+                                                primaryIdx == idx -> primaryIdx = null
+                                                catalystIdx == idx -> catalystIdx = null
+                                                primaryIdx == null -> primaryIdx = idx
+                                                catalystIdx == null -> catalystIdx = idx
                                                 else -> {
-                                                    selectedA = selectedB
-                                                    selectedB = idx
+                                                    primaryIdx = catalystIdx
+                                                    catalystIdx = idx
                                                 }
                                             }
                                         }
@@ -974,13 +1050,19 @@ private fun WeaponSynthesisModal(
                                                 fontWeight = FontWeight.Bold
                                             )
                                             Text(
-                                                text = "攻${wpn.effectiveDamage} · 弹${wpn.effectiveProjectileCount} · 耗蓝${wpn.effectiveEnergyCost} · ${wpn.affixes.joinToString("/") { it.label }}",
+                                                text = "${wpn.template.trajectory.label} · 攻${wpn.effectiveDamage} · 弹${wpn.effectiveProjectileCount} · ${wpn.affixes.joinToString("/") { it.label }}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = TextSecondary
                                             )
                                         }
-                                        if (isChosen) {
-                                            Text("已选", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                                        if (isPrimary) {
+                                            Surface(color = AmberGold.copy(alpha = 0.25f), shape = RoundedCornerShape(5.dp)) {
+                                                Text("主武", style = MaterialTheme.typography.labelSmall, color = AmberGold, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                            }
+                                        } else if (isCatalyst) {
+                                            Surface(color = ArcaneViolet.copy(alpha = 0.28f), shape = RoundedCornerShape(5.dp)) {
+                                                Text("祭品", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD8B4FE), fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                            }
                                         }
                                         if (weapons.size > 1) {
                                             IconButton(
@@ -1000,50 +1082,94 @@ private fun WeaponSynthesisModal(
                         }
 
                         Column(
-                            modifier = Modifier.weight(0.88f),
+                            modifier = Modifier.weight(0.95f),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val wA = selectedA?.let { weapons.getOrNull(it) }
-                            val wB = selectedB?.let { weapons.getOrNull(it) }
-                            val matchedRecipe = if (wA != null && wB != null) WeaponCatalog.findRecipe(wA, wB) else null
+                            val wPrimary = primaryIdx?.let { weapons.getOrNull(it) }
+                            val wCatalyst = catalystIdx?.let { weapons.getOrNull(it) }
+                            val preview = if (wPrimary != null && wCatalyst != null && primaryIdx != catalystIdx) {
+                                WeaponCatalog.previewForge(wPrimary, wCatalyst)
+                            } else null
 
                             Surface(
                                 color = SpireVoid,
-                                border = BorderStroke(1.dp, SpireBorder),
+                                border = BorderStroke(1.2.dp, preview?.targetRarity?.color ?: SpireBorder),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("星炉锻造预览", style = MaterialTheme.typography.labelLarge, color = AmberGold, fontWeight = FontWeight.Bold)
-                                    if (matchedRecipe != null) {
-                                        Text("★ 触发隐藏神话配方！", style = MaterialTheme.typography.labelLarge, color = CrimsonMoon, fontWeight = FontWeight.Bold)
-                                        Text(matchedRecipe.recipeName, style = MaterialTheme.typography.bodyMedium, color = CyberCyan)
-                                    } else if (wA != null && wB != null) {
-                                        Text("升阶融合", style = MaterialTheme.typography.labelMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
-                                        Text("稀有度 +1 阶，叠加词缀并腾出 1 格背包。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text("阶梯星炉预览", style = MaterialTheme.typography.labelLarge, color = AmberGold, fontWeight = FontWeight.Bold)
+                                    if (preview != null) {
+                                        val rateColor = when {
+                                            preview.successPercent >= 60 -> EmeraldVital
+                                            preview.successPercent >= 32 -> AmberGold
+                                            else -> CrimsonMoon
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "目标：[${preview.targetRarity.label}] ${preview.resultNamePreview}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = preview.targetRarity.color,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Surface(
+                                                color = rateColor.copy(alpha = 0.2f),
+                                                border = BorderStroke(1.dp, rateColor),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "成功率 ${preview.successPercent}%",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = rateColor,
+                                                    fontWeight = FontWeight.Black,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = preview.breakdown.joinToString(" · "),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = CyberCyan
+                                        )
+                                        Text(
+                                            text = "⚠ 失败将碎裂祭品副武器并返还少量金币/魂晶，主武器安全保留。",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary
+                                        )
                                     } else {
-                                        Text("选中背包中任意 2 把武器即可融合成更强神兵。", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                        Text(
+                                            "请选择 1 把主武器 + 1 把副武器（祭品）。品质对等且配方共鸣时成功率最高；高阶武器升神话极难！",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = TextSecondary
+                                        )
                                     }
                                 }
                             }
 
                             Button(
                                 onClick = {
-                                    val a = selectedA
-                                    val b = selectedB
+                                    val a = primaryIdx
+                                    val b = catalystIdx
                                     if (a != null && b != null && a != b) {
-                                        onSynthesize(a, b)
-                                        selectedA = 0
-                                        selectedB = null
+                                        lastOutcome = onForge(a, b)
+                                        primaryIdx = 0
+                                        catalystIdx = null
                                     }
                                 },
-                                enabled = selectedA != null && selectedB != null && selectedA != selectedB,
+                                enabled = primaryIdx != null && catalystIdx != null && primaryIdx != catalystIdx,
                                 colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
                                 modifier = Modifier.fillMaxWidth().height(48.dp).testTag("confirm_synthesize_button")
                             ) {
                                 Icon(Icons.Default.AutoAwesome, contentDescription = "开炉锻造", modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("开炉锻造", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (preview != null) "开炉锻造 (${preview.successPercent}%)" else "开炉锻造",
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -1355,6 +1481,34 @@ private fun RunSummaryModal(
                     SummaryStat("战绩积分", "${summary.score}", AmberGold)
                     SummaryStat("击败敌人", "${summary.kills}", CrimsonMoon)
                     SummaryStat("带回魂晶", "+${summary.shardsEarned}", ArcaneViolet)
+                }
+                if (summary.equipmentObtained.isNotEmpty()) {
+                    Surface(
+                        color = SpireVoid.copy(alpha = 0.85f),
+                        border = BorderStroke(1.2.dp, AmberGold.copy(alpha = 0.8f)),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "★ 本局爆出极品装备 (${summary.equipmentObtained.size}件，已自动存入营地仓库)：",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AmberGold,
+                                fontWeight = FontWeight.Bold
+                            )
+                            summary.equipmentObtained.take(3).forEach { eq ->
+                                Text(
+                                    text = "• [${eq.rarity.label}] ${eq.name} (${eq.slot.label}) · ${eq.primaryDisplayText()}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = eq.rarity.color,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                 }
                 Text(
                     text = "战利品已存入营地，战绩榜已同步更新。",
