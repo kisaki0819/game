@@ -83,6 +83,13 @@ class ExampleRobolectricTest {
             assertTrue("Skin ${skin.id} should be high-res (>=64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
             val viaHero = com.example.game.render.PixelSpriteAtlas.heroineSprite(skin.heroId, skin.id)
             assertTrue("Hero+skin ${skin.id} should be high-res (>=64px)", viaHero.width >= 64 && viaHero.height >= 64)
+            for (pose in com.example.game.render.HeroAnimPose.entries) {
+                val frame = com.example.game.render.PixelSpriteAtlas.heroineAnimFrame(skin.heroId, skin.id, pose)
+                assertTrue(
+                    "Anim frame ${skin.id}/${pose.name} should be >=64px, was ${frame.width}x${frame.height}",
+                    frame.width >= 64 && frame.height >= 64
+                )
+            }
         }
         for (pet in com.example.game.catalog.HeroCatalog.pets) {
             val bmp = com.example.game.render.PixelSpriteAtlas.petSprite(pet)
@@ -96,6 +103,45 @@ class ExampleRobolectricTest {
             val bmp = com.example.game.render.PixelSpriteAtlas.enemySprite(kind)
             assertTrue("Enemy $kind should be high-res (>=64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
         }
+    }
+
+    @Test
+    fun `roguelike engine switches action poses and weapons cleanly`() {
+        val engine = com.example.game.engine.RoguelikeEngine(
+            hero = com.example.game.catalog.HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = com.example.game.catalog.HeroCatalog.petById("pet_wisp"),
+            mode = com.example.game.engine.GameMode.CAMPAIGN,
+            meta = com.example.game.engine.MetaBonuses(),
+            seed = 7L,
+            feedback = null
+        )
+        // Starts IDLE with 2 distinct weapons for immediate weapon swapping
+        engine.step(0.016f)
+        assertEquals(com.example.game.engine.PlayerActionState.IDLE, engine.playerActionState)
+        assertTrue("Expected at least 2 starter weapons so player can test weapon swap immediately", engine.weapons.size >= 2)
+        val firstWeaponId = engine.activeWeapon.template.id
+        engine.swapWeapon()
+        assertTrue("Expected active weapon to change after swapWeapon()", engine.activeWeapon.template.id != firstWeaponId)
+        assertTrue("Expected weapon swap flourish animation timer to trigger", engine.weaponSwapAnimTimer > 0f)
+
+        // Gentle joystick tilt -> WALK
+        engine.moveInputX = 0.4f
+        engine.moveInputY = 0f
+        engine.step(0.016f)
+        assertEquals(com.example.game.engine.PlayerActionState.WALK, engine.playerActionState)
+
+        // Full joystick push -> RUN with afterimage support
+        engine.moveInputX = 1.0f
+        engine.moveInputY = 0f
+        engine.step(0.016f)
+        assertEquals(com.example.game.engine.PlayerActionState.RUN, engine.playerActionState)
+
+        // Firing -> ATTACK pose
+        engine.aimInputX = 1.0f
+        engine.isFiringInput = true
+        engine.step(0.016f)
+        assertEquals(com.example.game.engine.PlayerActionState.ATTACK, engine.playerActionState)
     }
 
     @Test
@@ -132,6 +178,7 @@ class ExampleRobolectricTest {
             assertTrue("Expected hit feedback to fire", hitEvents >= 1)
             assertTrue("Expected hit impact FX or camera shake on hit", engine.hitImpacts.isNotEmpty() || engine.screenShake > 0f)
             assertTrue("Expected combo counter to increment on hit", engine.comboCount >= 1)
+            assertTrue("Expected combo timer ratio to be active in HUD snapshot", engine.snapshotHud(60).comboTimerRatio > 0f)
             assertTrue("Expected floor blood decal to spawn on hit", engine.floorDecals.isNotEmpty())
 
             // Advance past hit-stop and simulate enemy contact damage breaking through shield into HP

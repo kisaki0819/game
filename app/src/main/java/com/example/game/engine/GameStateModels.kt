@@ -14,6 +14,23 @@ enum class GameMode(val label: String, val cloudValue: String) {
     COOP("联机合作", "COOP")
 }
 
+enum class PlayerActionState {
+    IDLE,
+    WALK,
+    RUN,
+    ATTACK
+}
+
+data class AfterimageGhost(
+    val x: Float,
+    val y: Float,
+    val facingLeft: Boolean,
+    val poseIndex: Int,
+    val colorHex: Int,
+    var life: Float,
+    val maxLife: Float
+)
+
 data class MetaBonuses(
     val atkMultiplier: Float = 1f,
     val bonusMaxHp: Int = 0,
@@ -237,6 +254,7 @@ data class HudSnapshot(
     val gold: Int = 0,
     val runShards: Int = 0,
     val comboCount: Int = 0,
+    val comboTimerRatio: Float = 0f,
     val weapons: List<WeaponInstance> = emptyList(),
     val activeWeaponIndex: Int = 0,
     val skillCooldownRemaining: Float = 0f,

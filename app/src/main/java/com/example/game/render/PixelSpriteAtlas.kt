@@ -26,15 +26,24 @@ enum class EnemyKind {
     BOSS_OVERLORD
 }
 
+enum class HeroAnimPose(val frameIndex: Int) {
+    IDLE(0),
+    WALK(1),
+    RUN(2),
+    ATTACK(3)
+}
+
 /**
- * Loads and caches high-detail transparent pixel-art PNG sprites (all 12 custom-outfit heroine skins,
- * 4 anime-girl pets, 8 weapon archetypes, and gothic dungeon enemies & bosses) with zero per-frame allocations.
+ * Loads and caches high-detail transparent pixel-art PNG sprites (all 12 custom-outfit unarmed heroine skins
+ * with 4-pose IDLE/WALK/RUN/ATTACK animation strips, 4 anime-girl pets, 8 weapon archetypes, and enemies/bosses)
+ * with zero per-frame allocations.
  */
 object PixelSpriteAtlas {
     @Volatile
     private var appResources: Resources? = null
 
     private val drawableCache = HashMap<Int, ImageBitmap>()
+    private val animFramesCache = HashMap<Int, List<ImageBitmap>>()
     private val propCache = HashMap<String, ImageBitmap>()
     private val enemyFilterCache = HashMap<EnemyKind, ColorFilter?>()
 
@@ -69,7 +78,39 @@ object PixelSpriteAtlas {
         }
     }
 
-    /** Loads the genuine custom-outfit sprite for the equipped skin (no lazy color-swap!). */
+    private fun loadAnimFrames(@DrawableRes sheetResId: Int): List<ImageBitmap> {
+        synchronized(animFramesCache) {
+            animFramesCache[sheetResId]?.let { return it }
+            val res = appResources ?: return listOf(fallbackPixel, fallbackPixel, fallbackPixel, fallbackPixel)
+            val opts = BitmapFactory.Options().apply {
+                inScaled = false
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val sheet = BitmapFactory.decodeResource(res, sheetResId, opts)
+                ?: return listOf(fallbackPixel, fallbackPixel, fallbackPixel, fallbackPixel)
+            val frameCount = 4
+            val fw = (sheet.width / frameCount).coerceAtLeast(1)
+            val fh = sheet.height.coerceAtLeast(1)
+            val frames = List(frameCount) { idx ->
+                val x = (idx * fw).coerceIn(0, (sheet.width - fw).coerceAtLeast(0))
+                Bitmap.createBitmap(sheet, x, 0, fw, fh).asImageBitmap()
+            }
+            animFramesCache[sheetResId] = frames
+            return frames
+        }
+    }
+
+    /** Returns the specific unarmed animation pose (IDLE, WALK, RUN, ATTACK) for the equipped heroine & skin. */
+    fun heroineAnimFrame(heroId: String, skinId: String = "", pose: HeroAnimPose = HeroAnimPose.IDLE): ImageBitmap {
+        val skin = if (skinId.isNotBlank()) {
+            HeroCatalog.skins.firstOrNull { it.id == skinId }
+        } else null
+        val resolvedSkin = skin ?: HeroCatalog.defaultSkinForHero(heroId)
+        val frames = loadAnimFrames(resolvedSkin.animSheetRes)
+        return frames[pose.frameIndex.coerceIn(0, frames.lastIndex)]
+    }
+
+    /** Loads the unarmed portrait sprite for the equipped skin (for Lobby/HUD avatars). */
     fun heroineSprite(heroId: String, skinId: String = "", @Suppress("UNUSED_PARAMETER") frame: Int = 0): ImageBitmap {
         val skin = if (skinId.isNotBlank()) {
             HeroCatalog.skins.firstOrNull { it.id == skinId }

@@ -73,10 +73,16 @@ class RoguelikeEngine(
     var dashDirX = 1f
     var dashDirY = 0f
 
-    // Weapon swing & recoil juice
+    // Weapon swing, action pose & recoil juice
+    var playerActionState = PlayerActionState.IDLE
+    var attackPoseTimer = 0f
+    var weaponSwapAnimTimer = 0f
+    var moveMagnitude = 0f
     var weaponRecoil = 0f
     var swingFlip = false
     var meleeSwingTimer = 0f
+    private var footstepTimer = 0f
+    private var afterimageTimer = 0f
 
     // Input state (written by dual joysticks)
     var moveInputX = 0f
@@ -107,7 +113,10 @@ class RoguelikeEngine(
     var synthesesCount = 0
     var comboCount = 0
     var comboTimer = 0f
-    val weapons = mutableListOf(WeaponCatalog.createStartingWeapon(hero.startingWeaponId))
+    val weapons = mutableListOf(
+        WeaponCatalog.createStartingWeapon(hero.startingWeaponId),
+        WeaponCatalog.createStartingWeapon(secondaryStarterWeaponId(hero.id))
+    )
     var activeWeaponIndex = 0
     val ownedRelics = mutableListOf<RoguelikeRelic>()
 
@@ -121,6 +130,7 @@ class RoguelikeEngine(
     val floorDecals = mutableListOf<FloorDecal>()
     val lightningBolts = mutableListOf<LightningBoltFx>()
     val particles = mutableListOf<ParticleFx>()
+    val afterimages = mutableListOf<AfterimageGhost>()
     val floatingTexts = mutableListOf<FloatingText>()
     val pickups = mutableListOf<PickupItem>()
     val groundDrops = mutableListOf<GroundWeaponDrop>()
@@ -167,17 +177,46 @@ class RoguelikeEngine(
         remoteTeammates.addAll(list)
     }
 
+    private fun secondaryStarterWeaponId(heroId: String): String = when (heroId) {
+        "iceya" -> "wpn_crimson_pistols"
+        "lumina" -> "wpn_frost_shotgun"
+        "nova" -> "wpn_pulse_katana"
+        "lilith" -> "wpn_prism_railgun"
+        else -> "wpn_crimson_pistols"
+    }
+
     fun swapWeapon() {
         if (weapons.size > 1) {
             activeWeaponIndex = (activeWeaponIndex + 1) % weapons.size
-            showBanner("切枪 · ${activeWeapon.displayName}")
+            triggerWeaponSwapFeedback()
+            showBanner("切换武器 · ${activeWeapon.displayName}")
         }
     }
 
     fun selectWeapon(index: Int) {
-        if (index in weapons.indices) {
+        if (index in weapons.indices && index != activeWeaponIndex) {
             activeWeaponIndex = index
+            triggerWeaponSwapFeedback()
         }
+    }
+
+    private fun triggerWeaponSwapFeedback() {
+        weaponSwapAnimTimer = 0.28f
+        meleeSwingTimer = 0f
+        weaponRecoil = 0f
+        spawnBurst(playerX, playerY, activeWeapon.template.colorHex, 10)
+        floatingTexts.add(
+            FloatingText(
+                x = playerX,
+                y = playerY - 46f,
+                vx = 0f,
+                vy = -48f,
+                text = activeWeapon.template.name,
+                colorHex = activeWeapon.template.colorHex,
+                isCrit = false,
+                life = 0.72f
+            )
+        )
     }
 
     fun triggerDash() {
@@ -200,6 +239,8 @@ class RoguelikeEngine(
         if (skillCooldown > 0f || isPaused || runSummary != null) return
         val effectiveCd = hero.skillCooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.4f)
         skillCooldown = effectiveCd
+        attackPoseTimer = 0.34f
+        playerActionState = PlayerActionState.ATTACK
         val glow = HeroCatalog.skinById(skinId).palette.glow
 
         when (hero.id) {
@@ -329,11 +370,13 @@ class RoguelikeEngine(
         if (weapons.size < 3) {
             weapons.add(drop.weapon)
             activeWeaponIndex = weapons.lastIndex
+            triggerWeaponSwapFeedback()
             showBanner("装备 · ${drop.weapon.displayName}")
         } else {
             val swappedOut = weapons[activeWeaponIndex]
             weapons[activeWeaponIndex] = drop.weapon
             groundDrops.add(GroundWeaponDrop(nextEntityId++, playerX + 24f, playerY + 24f, swappedOut))
+            triggerWeaponSwapFeedback()
             showBanner("换装 · ${drop.weapon.displayName}")
         }
     }
@@ -349,6 +392,7 @@ class RoguelikeEngine(
         weapons.removeAt(lo)
         weapons.add(0, result)
         activeWeaponIndex = 0
+        weaponSwapAnimTimer = 0.32f
         synthesesCount++
         score += 1200L
         spawnBurst(playerX, playerY, result.template.colorHex, 28)
@@ -625,6 +669,8 @@ class RoguelikeEngine(
         screenFlashAlpha = max(0f, screenFlashAlpha - dt * 6.5f)
         weaponRecoil = max(0f, weaponRecoil - dt * 7.5f)
         meleeSwingTimer = max(0f, meleeSwingTimer - dt)
+        attackPoseTimer = max(0f, attackPoseTimer - dt)
+        weaponSwapAnimTimer = max(0f, weaponSwapAnimTimer - dt)
 
         // Hit-stop micro-freeze on heavy impacts, crits, kills, and taking hits
         if (hitStopTimer > 0f) {
@@ -687,13 +733,28 @@ class RoguelikeEngine(
     }
 
     private fun updatePlayerMovement(dt: Float) {
-        val speed = hero.moveSpeed * meta.moveSpeedMult * if (dashActiveTimer > 0f) 2.75f else 1f
+        moveMagnitude = hypot(moveInputX, moveInputY).coerceIn(0f, 1f)
+        val isSprinting = dashActiveTimer > 0f || moveMagnitude >= 0.72f
+        val isWalking = !isSprinting && moveMagnitude >= 0.08f
+        val sprintBoost = if (dashActiveTimer > 0f) 2.75f else if (isSprinting) 1.14f else 1f
+        val speed = hero.moveSpeed * meta.moveSpeedMult * sprintBoost
         val vx = if (dashActiveTimer > 0f) dashDirX * speed else moveInputX * speed
         val vy = if (dashActiveTimer > 0f) dashDirY * speed else moveInputY * speed
 
-        if (hypot(vx, vy) > 10f) {
-            playerAnimTime += dt * 9f
+        // Resolve distinct character action module (IDLE / WALK / RUN / ATTACK)
+        playerActionState = when {
+            attackPoseTimer > 0f -> PlayerActionState.ATTACK
+            isSprinting -> PlayerActionState.RUN
+            isWalking -> PlayerActionState.WALK
+            else -> PlayerActionState.IDLE
         }
+
+        if (isSprinting) {
+            playerAnimTime += dt * 12.5f
+        } else if (isWalking) {
+            playerAnimTime += dt * 7.4f
+        }
+
         if (vx < -10f) playerFacingLeft = true else if (vx > 10f) playerFacingLeft = false
 
         val nextX = (playerX + vx * dt).coerceIn(wallThickness + 20f, worldWidth - wallThickness - 20f)
@@ -705,13 +766,53 @@ class RoguelikeEngine(
             playerY = nextY
         }
 
-        if (dashActiveTimer > 0f && rng.nextFloat() < 0.7f) {
-            particles.add(
-                ParticleFx(
-                    playerX, playerY, 0f, 0f, 7f,
-                    HeroCatalog.skinById(skinId).palette.glow, 0.22f, 0.22f
+        // Subtle footstep dust puffs while walking/running so ground motion feels alive
+        if (isWalking || isSprinting) {
+            footstepTimer -= dt
+            if (footstepTimer <= 0f) {
+                footstepTimer = if (isSprinting) 0.11f else 0.22f
+                val dustColor = if (isSprinting) HeroCatalog.skinById(skinId).palette.glow else 0xFFB8B0D4.toInt()
+                particles.add(
+                    ParticleFx(
+                        x = playerX + (rng.nextFloat() - 0.5f) * 14f,
+                        y = playerY + 26f,
+                        vx = -vx * 0.15f + (rng.nextFloat() - 0.5f) * 28f,
+                        vy = -12f - rng.nextFloat() * 18f,
+                        size = if (isSprinting) 5.5f else 4f,
+                        colorHex = dustColor,
+                        life = 0.24f,
+                        maxLife = 0.24f,
+                        isStreak = false,
+                        drag = 4.5f
+                    )
                 )
-            )
+            }
+        } else {
+            footstepTimer = 0f
+        }
+
+        // Speed afterimage ghosts when dashing or sprinting at full speed
+        if (dashActiveTimer > 0f || isSprinting) {
+            afterimageTimer -= dt
+            val interval = if (dashActiveTimer > 0f) 0.028f else 0.095f
+            if (afterimageTimer <= 0f && afterimages.size < 16) {
+                afterimageTimer = interval
+                val poseIdx = if (attackPoseTimer > 0f) 3 else 2
+                val ghostLife = if (dashActiveTimer > 0f) 0.22f else 0.14f
+                afterimages.add(
+                    AfterimageGhost(
+                        x = playerX,
+                        y = playerY,
+                        facingLeft = playerFacingLeft,
+                        poseIndex = poseIdx,
+                        colorHex = HeroCatalog.skinById(skinId).palette.glow,
+                        life = ghostLife,
+                        maxLife = ghostLife
+                    )
+                )
+            }
+        } else {
+            afterimageTimer = 0f
         }
     }
 
@@ -738,6 +839,8 @@ class RoguelikeEngine(
         val wpn = activeWeapon
         val overdrive = (hero.id == "lumina" && skillActiveTimer > 0f)
         val cost = if (overdrive) 0 else wpn.effectiveEnergyCost
+        attackPoseTimer = 0.24f
+        playerActionState = PlayerActionState.ATTACK
         if (cost > energy) {
             fireCooldown = 0.24f
             weaponRecoil = 0.65f
@@ -1488,6 +1591,12 @@ class RoguelikeEngine(
             p.vy *= damping
             if (p.life <= 0f) pIter.remove()
         }
+        val aIter = afterimages.iterator()
+        while (aIter.hasNext()) {
+            val g = aIter.next()
+            g.life -= dt
+            if (g.life <= 0f) aIter.remove()
+        }
         val tIter = floatingTexts.iterator()
         while (tIter.hasNext()) {
             val t = tIter.next()
@@ -1653,6 +1762,7 @@ class RoguelikeEngine(
             gold = gold,
             runShards = runShards,
             comboCount = comboCount,
+            comboTimerRatio = (comboTimer / 3.4f).coerceIn(0f, 1f),
             weapons = weapons.toList(),
             activeWeaponIndex = activeWeaponIndex,
             skillCooldownRemaining = skillCooldown,

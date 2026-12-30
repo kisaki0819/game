@@ -66,11 +66,12 @@ class GameEngineUnitTest {
         engine.triggerSkill()
         assertTrue("Skill cooldown should activate", engine.skillCooldown > 0f)
 
-        // Add a second weapon and verify in-run synthesis
+        // Add a dropped weapon and verify in-run synthesis reduces bag size by 1
         engine.weapons.add(WeaponCatalog.rollWeaponDrop(floor = 2, luckBonus = 0.1f, rng = Random(7)))
+        val beforeCount = engine.weapons.size
         val result = engine.synthesizeWeapons(0, 1)
         assertNotNull(result)
-        assertEquals(1, engine.weapons.size)
+        assertEquals(beforeCount - 1, engine.weapons.size)
         assertEquals(1, engine.synthesesCount)
     }
 }

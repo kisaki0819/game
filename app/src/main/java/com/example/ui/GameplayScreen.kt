@@ -1,6 +1,9 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -55,14 +59,19 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.UserProfile
 import com.example.game.audio.CombatFeedbackManager
@@ -80,6 +89,7 @@ import com.example.game.render.GameCanvasRenderer
 import com.example.game.render.PixelSpriteAtlas
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ArcaneViolet
+import com.example.ui.theme.ComboDisplayFamily
 import com.example.ui.theme.CrimsonMoon
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.EmeraldVital
@@ -375,38 +385,12 @@ fun GameplayScreen(
                     }
                 }
 
-                // Dynamic Hit Combo Badge
+                // Giant, unmistakable arcade COMBO display with dedicated Bangers display font + spring punch
                 if (hud.comboCount >= 2) {
-                    val comboColor = when {
-                        hud.comboCount >= 25 -> CrimsonMoon
-                        hud.comboCount >= 10 -> AmberGold
-                        else -> CyberCyan
-                    }
-                    Surface(
-                        color = Color(0xDE160B1E),
-                        border = BorderStroke(1.5.dp, comboColor),
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier.testTag("combat_combo_badge")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "${hud.comboCount}",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = comboColor,
-                                fontWeight = FontWeight.Black
-                            )
-                            Text(
-                                text = "连击!",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
+                    AnimatedComboCounter(
+                        comboCount = hud.comboCount,
+                        comboTimerRatio = hud.comboTimerRatio
+                    )
                 }
             }
 
@@ -583,6 +567,146 @@ fun GameplayScreen(
                 summary = summary,
                 onPlayAgain = onRestartRun,
                 onBackToLobby = onExitToLobby
+            )
+        }
+    }
+}
+
+@Composable
+private fun AnimatedComboCounter(
+    comboCount: Int,
+    comboTimerRatio: Float,
+    modifier: Modifier = Modifier
+) {
+    val punchScale = remember { Animatable(1f) }
+    LaunchedEffect(comboCount) {
+        punchScale.snapTo(1.48f)
+        punchScale.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            )
+        )
+    }
+
+    val (comboColor, rankLabel) = when {
+        comboCount >= 50 -> Color(0xFFFF1E56) to "超神连斩!!"
+        comboCount >= 25 -> CrimsonMoon to "势不可挡!"
+        comboCount >= 10 -> AmberGold to "手感火热!"
+        else -> CyberCyan to "连击!"
+    }
+    val numberSize = when {
+        comboCount >= 50 -> 66.sp
+        comboCount >= 20 -> 60.sp
+        else -> 54.sp
+    }
+
+    Column(
+        modifier = modifier
+            .padding(top = 4.dp, end = 6.dp)
+            .graphicsLayer {
+                scaleX = punchScale.value
+                scaleY = punchScale.value
+                rotationZ = -6f
+            }
+            .testTag("combat_combo_badge"),
+        horizontalAlignment = Alignment.End
+    ) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            // Crisp dark stroke halo behind giant Bangers display numeral for 100% legibility over action
+            Box(contentAlignment = Alignment.Center) {
+                val baseNumberStyle = TextStyle(
+                    fontFamily = ComboDisplayFamily,
+                    fontSize = numberSize,
+                    lineHeight = numberSize,
+                    letterSpacing = 2.sp
+                )
+                val outlineOffsets = listOf(
+                    Pair(-2.5.dp, -2.5.dp),
+                    Pair(2.5.dp, -2.5.dp),
+                    Pair(-2.5.dp, 2.5.dp),
+                    Pair(2.5.dp, 2.5.dp),
+                    Pair(0.dp, 3.dp)
+                )
+                for ((ox, oy) in outlineOffsets) {
+                    Text(
+                        text = "$comboCount",
+                        style = baseNumberStyle,
+                        color = Color(0xFF0A0514),
+                        modifier = Modifier.offset(x = ox, y = oy)
+                    )
+                }
+                Text(
+                    text = "$comboCount",
+                    style = baseNumberStyle.copy(
+                        shadow = Shadow(
+                            color = comboColor.copy(alpha = 0.85f),
+                            offset = Offset(0f, 0f),
+                            blurRadius = 16f
+                        )
+                    ),
+                    color = comboColor
+                )
+            }
+
+            Column(
+                modifier = Modifier.padding(bottom = 6.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                Text(
+                    text = "COMBO",
+                    style = TextStyle(
+                        fontFamily = ComboDisplayFamily,
+                        fontSize = 24.sp,
+                        lineHeight = 24.sp,
+                        letterSpacing = 1.5.sp,
+                        shadow = Shadow(
+                            color = Color.Black,
+                            offset = Offset(2f, 2f),
+                            blurRadius = 4f
+                        )
+                    ),
+                    color = Color.White
+                )
+                Surface(
+                    color = Color(0xE816081F),
+                    border = BorderStroke(1.2.dp, comboColor),
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = rankLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = comboColor,
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(2.dp))
+        // Live combo decay bar so players can see how much time remains before combo resets
+        Box(
+            modifier = Modifier
+                .width(136.dp)
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0xCC0D0718))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(comboTimerRatio.coerceIn(0f, 1f))
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(comboColor.copy(alpha = 0.7f), comboColor, Color.White)
+                        )
+                    )
             )
         }
     }

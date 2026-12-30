@@ -22,6 +22,7 @@ data class HeroSkin(
     val accentColor: Color,
     val palette: SkinPalette,
     @DrawableRes val spriteRes: Int,
+    @DrawableRes val animSheetRes: Int,
     val isDefault: Boolean = false
 )
 
@@ -144,85 +145,97 @@ object HeroCatalog {
     )
 
     val skins: List<HeroSkin> = listOf(
-        // Iceya — 3 distinct outfits
+        // Iceya — 3 distinct unarmed 4-pose outfits
         HeroSkin(
             id = "iceya_default", heroId = "iceya", name = "零号斗篷", subtitle = "初始装扮",
             costShards = 0L, accentColor = Color(0xFF00F0FF),
             palette = SkinPalette(0xFFE6F0FF.toInt(), 0xFFFFFFFF.toInt(), 0xFF00F0FF.toInt(), 0xFF1F243D.toInt(), 0xFF00C2D1.toInt(), 0xFF00F0FF.toInt()),
             spriteRes = R.drawable.sprite_hero_iceya,
+            animSheetRes = R.drawable.anim_iceya_default,
             isDefault = true
         ),
         HeroSkin(
             id = "iceya_crimson", heroId = "iceya", name = "鬼面猎手", subtitle = "红鬼面 · 暗红猎装",
             costShards = 160L, accentColor = Color(0xFFFF2E63),
             palette = SkinPalette(0xFFFFDCE5.toInt(), 0xFFFFFFFF.toInt(), 0xFFFF2E63.toInt(), 0xFF2B111E.toInt(), 0xFFFF2E63.toInt(), 0xFFFF5C8A.toInt()),
-            spriteRes = R.drawable.sprite_skin_iceya_crimson
+            spriteRes = R.drawable.sprite_skin_iceya_crimson,
+            animSheetRes = R.drawable.anim_iceya_crimson
         ),
         HeroSkin(
             id = "iceya_sakura", heroId = "iceya", name = "狐面樱巫", subtitle = "狐狸面具 · 绯樱和服",
             costShards = 240L, accentColor = Color(0xFFFF85D0),
             palette = SkinPalette(0xFFFFB7E5.toInt(), 0xFFFFE3F5.toInt(), 0xFFFF5EC4.toInt(), 0xFF281A3B.toInt(), 0xFFFF85D0.toInt(), 0xFFFFA6E2.toInt()),
-            spriteRes = R.drawable.sprite_skin_iceya_sakura
+            spriteRes = R.drawable.sprite_skin_iceya_sakura,
+            animSheetRes = R.drawable.anim_iceya_sakura
         ),
-        // Lumina — 3 distinct outfits
+        // Lumina — 3 distinct unarmed 4-pose outfits
         HeroSkin(
             id = "lumina_default", heroId = "lumina", name = "绯红双马尾", subtitle = "初始装扮",
             costShards = 0L, accentColor = Color(0xFFFF4D6D),
             palette = SkinPalette(0xFFE62E3D.toInt(), 0xFFFF7A6B.toInt(), 0xFFFFD166.toInt(), 0xFF24222E.toInt(), 0xFFFF9F1C.toInt(), 0xFFFF4D6D.toInt()),
             spriteRes = R.drawable.sprite_hero_lumina,
+            animSheetRes = R.drawable.anim_lumina_default,
             isDefault = true
         ),
         HeroSkin(
             id = "lumina_cyber", heroId = "lumina", name = "苍穹机娘", subtitle = "猫耳目镜 · 浮游推进翼",
             costShards = 180L, accentColor = Color(0xFF38BDF8),
             palette = SkinPalette(0xFF38BDF8.toInt(), 0xFFBAE6FD.toInt(), 0xFF00F0FF.toInt(), 0xFF16243A.toInt(), 0xFF38BDF8.toInt(), 0xFF7DD3FC.toInt()),
-            spriteRes = R.drawable.sprite_skin_lumina_cyber
+            spriteRes = R.drawable.sprite_skin_lumina_cyber,
+            animSheetRes = R.drawable.anim_lumina_cyber
         ),
         HeroSkin(
             id = "lumina_gold", heroId = "lumina", name = "黑金女仆", subtitle = "皇冠蕾丝 · 哥特女仆装",
             costShards = 260L, accentColor = Color(0xFFFFB830),
             palette = SkinPalette(0xFFFFD166.toInt(), 0xFFFFF3C4.toInt(), 0xFFFF5E5B.toInt(), 0xFF2D1E19.toInt(), 0xFFFFB830.toInt(), 0xFFFFD166.toInt()),
-            spriteRes = R.drawable.sprite_skin_lumina_gold
+            spriteRes = R.drawable.sprite_skin_lumina_gold,
+            animSheetRes = R.drawable.anim_lumina_gold
         ),
-        // Nova — 3 distinct outfits
+        // Nova — 3 distinct unarmed 4-pose outfits
         HeroSkin(
             id = "nova_default", heroId = "nova", name = "星蝶礼袍", subtitle = "初始装扮",
             costShards = 0L, accentColor = Color(0xFFB366FF),
             palette = SkinPalette(0xFFA855F7.toInt(), 0xFFE9D5FF.toInt(), 0xFF00F0FF.toInt(), 0xFF22143B.toInt(), 0xFFC084FC.toInt(), 0xFFB366FF.toInt()),
             spriteRes = R.drawable.sprite_hero_nova,
+            animSheetRes = R.drawable.anim_nova_default,
             isDefault = true
         ),
         HeroSkin(
-            id = "nova_frost", heroId = "nova", name = "霜雪冬姬", subtitle = "雪花冰冠 · 毛领冬斗篷",
+            id = "nova_frost", heroId = "nova", name = "霜雪冬姬", subtitle = "冰晶发饰 · 毛领冬大衣",
             costShards = 190L, accentColor = Color(0xFF67E8F9),
             palette = SkinPalette(0xFFCFFAFE.toInt(), 0xFFFFFFFF.toInt(), 0xFF22D3EE.toInt(), 0xFF112A3E.toInt(), 0xFF67E8F9.toInt(), 0xFFA5F3FC.toInt()),
-            spriteRes = R.drawable.sprite_skin_nova_frost
+            spriteRes = R.drawable.sprite_skin_nova_frost,
+            animSheetRes = R.drawable.anim_nova_frost
         ),
         HeroSkin(
             id = "nova_eclipse", heroId = "nova", name = "蚀月大魔女", subtitle = "新月尖帽 · 星空披风",
             costShards = 280L, accentColor = Color(0xFFFFB830),
             palette = SkinPalette(0xFF2A183B.toInt(), 0xFF7E22CE.toInt(), 0xFFFF2E63.toInt(), 0xFF150D21.toInt(), 0xFFFFB830.toInt(), 0xFFFFB830.toInt()),
-            spriteRes = R.drawable.sprite_skin_nova_eclipse
+            spriteRes = R.drawable.sprite_skin_nova_eclipse,
+            animSheetRes = R.drawable.anim_nova_eclipse
         ),
-        // Lilith — 3 distinct outfits
+        // Lilith — 3 distinct unarmed 4-pose outfits
         HeroSkin(
             id = "lilith_default", heroId = "lilith", name = "血月蝙翼", subtitle = "初始装扮",
             costShards = 0L, accentColor = Color(0xFFFF2E63),
             palette = SkinPalette(0xFF2D1B2E.toInt(), 0xFF6B2D5C.toInt(), 0xFFFF2E63.toInt(), 0xFF331424.toInt(), 0xFFFF2E63.toInt(), 0xFFFF4D6D.toInt()),
             spriteRes = R.drawable.sprite_hero_lilith,
+            animSheetRes = R.drawable.anim_lilith_default,
             isDefault = true
         ),
         HeroSkin(
             id = "lilith_valkyrie", heroId = "lilith", name = "炽天使圣甲", subtitle = "光环羽翼 · 白银圣骑士",
             costShards = 220L, accentColor = Color(0xFFE2E8F0),
             palette = SkinPalette(0xFFF1F5F9.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFB830.toInt(), 0xFF2C354A.toInt(), 0xFFFFD166.toInt(), 0xFFFFD166.toInt()),
-            spriteRes = R.drawable.sprite_skin_lilith_valkyrie
+            spriteRes = R.drawable.sprite_skin_lilith_valkyrie,
+            animSheetRes = R.drawable.anim_lilith_valkyrie
         ),
         HeroSkin(
             id = "lilith_emerald", heroId = "lilith", name = "静默骨姬", subtitle = "兽骨面罩 · 翡翠残破披风",
             costShards = 260L, accentColor = Color(0xFF2EE59D),
             palette = SkinPalette(0xFF134E4A.toInt(), 0xFF2DD4BF.toInt(), 0xFF2EE59D.toInt(), 0xFF102A27.toInt(), 0xFF2EE59D.toInt(), 0xFF5EEAD4.toInt()),
-            spriteRes = R.drawable.sprite_skin_lilith_emerald
+            spriteRes = R.drawable.sprite_skin_lilith_emerald,
+            animSheetRes = R.drawable.anim_lilith_emerald
         )
     )
 

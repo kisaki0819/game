@@ -20,6 +20,11 @@ val CyberMonoFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Normal)
 )
 
+/** Distinct bold comic/arcade display font exclusively for the combat COMBO counter. */
+val ComboDisplayFamily = FontFamily(
+    Font(R.font.bangers, FontWeight.Normal)
+)
+
 val AppTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = PixelDisplayFamily,
