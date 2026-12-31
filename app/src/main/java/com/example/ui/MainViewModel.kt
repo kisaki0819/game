@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -106,6 +107,19 @@ class MainViewModel(
 
     fun clearCelebrationEvent() {
         _celebrationEvent.value = null
+    }
+
+    private val economyOpInFlight = AtomicBoolean(false)
+
+    private inline fun launchEconomyOp(crossinline block: suspend () -> Unit) {
+        if (!economyOpInFlight.compareAndSet(false, true)) return
+        viewModelScope.launch {
+            try {
+                block()
+            } finally {
+                economyOpInFlight.set(false)
+            }
+        }
     }
 
     private val _activeRoomId = MutableStateFlow<String?>(null)
@@ -291,7 +305,7 @@ class MainViewModel(
             return
         }
         val upgraded = item.copy(enhanceLevel = item.enhanceLevel + 1)
-        viewModelScope.launch {
+        launchEconomyOp {
             repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - cost)))
                 .onSuccess {
                     updateEquipmentStorage { cur ->
@@ -330,7 +344,7 @@ class MainViewModel(
         }
         val rerolled = EquipmentCatalog.rerollAffixes(item)
         val hasGodRoll = rerolled.affixes.any { it.tier >= 4 }
-        viewModelScope.launch {
+        launchEconomyOp {
             repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - cost)))
                 .onSuccess {
                     updateEquipmentStorage { cur ->
@@ -356,7 +370,7 @@ class MainViewModel(
         val item = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return
         val profile = currentProfileOrDefault()
         val refund = item.rarity.dismantleShards + item.enhanceLevel * 20L
-        viewModelScope.launch {
+        launchEconomyOp {
             repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards + refund)))
                 .onSuccess {
                     updateEquipmentStorage { cur ->
@@ -385,7 +399,7 @@ class MainViewModel(
             return
         }
         val rolled = EquipmentCatalog.rollMysteryBox()
-        viewModelScope.launch {
+        launchEconomyOp {
             repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - cost)))
                 .onSuccess {
                     updateEquipmentStorage { st ->
@@ -416,7 +430,7 @@ class MainViewModel(
             _statusToast.value = "魂晶不足（需要 ${offer.priceShards} 魂晶）"
             return
         }
-        viewModelScope.launch {
+        launchEconomyOp {
             repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - offer.priceShards)))
                 .onSuccess {
                     updateEquipmentStorage { st ->
@@ -446,7 +460,7 @@ class MainViewModel(
             return
         }
         val nextStock = EquipmentCatalog.generateBlackMarketStock()
-        viewModelScope.launch {
+        launchEconomyOp {
             repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - cost)))
                 .onSuccess {
                     updateEquipmentStorage { st -> st.copy(shopOffers = nextStock) }
@@ -556,7 +570,7 @@ class MainViewModel(
         }
         val nextLevel = current.bagLevel + 1
         val nextSlots = PlayerControlSettings.BASE_BAG_SLOTS + nextLevel
-        viewModelScope.launch {
+        launchEconomyOp {
             repository.updateProfileFields(
                 currentUserId,
                 mapOf("soulShards" to (profile.soulShards - cost))
@@ -608,7 +622,7 @@ class MainViewModel(
             profile = profile.copy(soulShards = remainingShards),
             maxTalentOverride = maxTalent
         )
-        viewModelScope.launch {
+        launchEconomyOp {
             val updates = mutableMapOf<String, Any>(
                 kind.fieldKey to nextLevel,
                 "soulShards" to (remainingShards + bonusShards)
@@ -656,7 +670,7 @@ class MainViewModel(
 
         val updatedHeroes = (profile.unlockedHeroIds + heroId).distinct()
         val updatedSkins = (profile.unlockedSkinIds + defaultSkin.id).distinct()
-        viewModelScope.launch {
+        launchEconomyOp {
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
@@ -703,7 +717,7 @@ class MainViewModel(
         val updatedSkins = (profile.unlockedSkinIds + skinId).distinct()
         val remShards = profile.soulShards - skin.costShards
         val (achIds, bonus) = evaluateAchievements(profile.copy(unlockedSkinIds = updatedSkins))
-        viewModelScope.launch {
+        launchEconomyOp {
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
@@ -738,7 +752,7 @@ class MainViewModel(
             _statusToast.value = "契约宠物需要 ${pet.unlockCostShards} 魂晶"
             return
         }
-        viewModelScope.launch {
+        launchEconomyOp {
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
@@ -833,7 +847,7 @@ class MainViewModel(
         }
         val nextUnlocked = (profile.unlockedAchievementIds + achId).distinct()
         val reward = ach.rewardShards
-        viewModelScope.launch {
+        launchEconomyOp {
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
@@ -868,7 +882,7 @@ class MainViewModel(
         val totalReward = claimable.sumOf { it.rewardShards }
         val ids = claimable.map { it.id }
         val nextUnlocked = (profile.unlockedAchievementIds + ids).distinct()
-        viewModelScope.launch {
+        launchEconomyOp {
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(

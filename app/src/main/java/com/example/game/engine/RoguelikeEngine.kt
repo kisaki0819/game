@@ -1230,8 +1230,23 @@ class RoguelikeEngine(
         return (worldWidth * 0.5f) to (worldHeight * 0.22f)
     }
 
+    fun clearActiveInputs() {
+        moveInputX = 0f
+        moveInputY = 0f
+        aimInputX = 0f
+        aimInputY = 0f
+        aimStickDistance = 0f
+        isManualAiming = false
+        aimInCancelZone = false
+        isFiringInput = false
+        chargeRatio = 0f
+        pendingAutoTapShot = false
+        pendingReleaseShot = false
+        feedback?.onStopAttacking()
+    }
+
     fun step(rawDt: Float) {
-        if (isPaused || runSummary != null) return
+        if (isPaused || runSummary != null || !rawDt.isFinite() || rawDt <= 0f) return
         val dt = rawDt.coerceIn(0.0005f, 0.033f)
         elapsedTime += dt
 

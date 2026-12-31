@@ -694,7 +694,7 @@ private fun BlackMarketShopPane(
                             ) {
                                 Text(
                                     text = if (offer.sold) "已售罄" else if (offer.priceShards >= 10_000L) {
-                                        "${String.format("%.1f", offer.priceShards / 10_000f)}万◆"
+                                        "${String.format(java.util.Locale.US, "%.1f", offer.priceShards / 10_000f)}万◆"
                                     } else {
                                         "${offer.priceShards}◆"
                                     },

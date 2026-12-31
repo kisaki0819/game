@@ -134,7 +134,7 @@ fun SkillBookLearnModal(
                                 fontWeight = FontWeight.Black
                             )
                             Text(
-                                text = "冷却 ${String.format("%.1f", newSkill.cooldown)}s",
+                                text = "冷却 ${String.format(java.util.Locale.US, "%.1f", newSkill.cooldown)}s",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = AmberGold,
                                 fontWeight = FontWeight.Bold
@@ -219,7 +219,7 @@ private fun CurrentSkillSlotCard(
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(slotTitle, style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.Bold)
             Text(
-                text = "${skill.name} (${String.format("%.1f", skill.cooldown)}s)",
+                text = "${skill.name} (${String.format(java.util.Locale.US, "%.1f", skill.cooldown)}s)",
                 style = MaterialTheme.typography.labelLarge,
                 color = TextPrimary,
                 fontWeight = FontWeight.Bold,

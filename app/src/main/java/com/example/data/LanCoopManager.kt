@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,7 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
@@ -82,6 +84,7 @@ class LanCoopManager {
 
     private var serverSocket: ServerSocket? = null
     private var clientSocket: Socket? = null
+    private val clientSockets = CopyOnWriteArrayList<Socket>()
     private val clientWriters = CopyOnWriteArrayList<PrintWriter>()
     @Volatile
     private var outboundClientWriter: PrintWriter? = null
@@ -181,6 +184,7 @@ class LanCoopManager {
                 while (isActive) {
                     val sock = ss.accept()
                     val writer = PrintWriter(sock.getOutputStream(), true)
+                    clientSockets.add(sock)
                     clientWriters.add(writer)
                     _lanStatus.value = "局域网主机在线 · 已连入 ${clientWriters.size} 位队友"
                     launch {
@@ -196,17 +200,24 @@ class LanCoopManager {
     }
 
     fun joinHost(hostIp: String, port: Int = TCP_PORT, onConnected: () -> Unit = {}, onError: (String) -> Unit = {}) {
+        val cleanIp = hostIp.trim()
+        if (cleanIp.isEmpty()) {
+            onError("请输入有效的主机 IP 地址")
+            return
+        }
         stopSession()
         _isLanHost.value = false
-        _lanStatus.value = "正在连接 $hostIp:$port ..."
+        _lanStatus.value = "正在连接 $cleanIp:$port ..."
         clientJob = scope.launch {
             try {
-                val sock = Socket(hostIp, port)
+                val sock = Socket().apply {
+                    connect(InetSocketAddress(cleanIp, port), 4_000)
+                }
                 clientSocket = sock
                 val writer = PrintWriter(sock.getOutputStream(), true)
                 outboundClientWriter = writer
                 _isLanActive.value = true
-                _lanStatus.value = "已加入局域网主机 $hostIp"
+                _lanStatus.value = "已加入局域网主机 $cleanIp"
                 kotlinx.coroutines.withContext(Dispatchers.Main) { onConnected() }
                 handleIncomingStream(sock, writer, isHostSide = false)
             } catch (e: Exception) {
@@ -237,6 +248,7 @@ class LanCoopManager {
         } catch (_: Exception) {
         } finally {
             clientWriters.remove(writer)
+            clientSockets.remove(sock)
             try {
                 sock.close()
             } catch (_: Exception) {
@@ -273,6 +285,13 @@ class LanCoopManager {
         clientJob = null
         outboundClientWriter = null
         clientWriters.clear()
+        for (sock in clientSockets) {
+            try {
+                sock.close()
+            } catch (_: Exception) {
+            }
+        }
+        clientSockets.clear()
         try {
             serverSocket?.close()
         } catch (_: Exception) {
@@ -292,6 +311,7 @@ class LanCoopManager {
     fun shutdown() {
         stopDiscovery()
         stopSession()
+        scope.cancel()
     }
 
     private fun encodePacket(p: RemotePeerPacket): String = JSONObject().apply {

@@ -274,6 +274,7 @@ fun GameplayScreen(
         var fpsAccum = 0f
         var hudAccum = 0f
         var coopSyncAccum = 0f
+        var wasModalOrPaused = false
         while (true) {
             val modalOrPaused = engine.isPaused ||
                 showForgeModal ||
@@ -283,10 +284,16 @@ fun GameplayScreen(
                 engine.relicChoices.isNotEmpty() ||
                 engine.runSummary != null
             if (modalOrPaused) {
+                if (!wasModalOrPaused) {
+                    wasModalOrPaused = true
+                    engine.clearActiveInputs()
+                    feedbackManager.stopAll()
+                }
                 lastNanos = 0L
                 delay(90L)
                 continue
             }
+            wasModalOrPaused = false
             withFrameNanos { now ->
                 if (lastNanos != 0L) {
                     val dt = (now - lastNanos) / 1_000_000_000f
@@ -1301,8 +1308,7 @@ private fun WeaponSynthesisModal(
                         color = TextSecondary
                     )
 
-                    if (lastOutcome != null) {
-                        val out = lastOutcome!!
+                    lastOutcome?.let { out ->
                         Surface(
                             color = if (out.success) EmeraldVital.copy(alpha = 0.16f) else CrimsonMoon.copy(alpha = 0.18f),
                             border = BorderStroke(1.2.dp, if (out.success) EmeraldVital else CrimsonMoon),

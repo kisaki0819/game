@@ -51,7 +51,7 @@ enum class EquipAffixType(
     LUCK("极品幸运", true, 3f, 14f);
 
     fun formatValue(value: Float): String = if (isPercent) {
-        "+${String.format("%.1f", value)}%"
+        "+${String.format(java.util.Locale.US, "%.1f", value)}%"
     } else {
         "+${value.roundToInt()}"
     }
@@ -83,7 +83,7 @@ data class EquipmentItem(
 
     fun primaryDisplayText(): String = when (slot) {
         EquipSlot.HELMET, EquipSlot.ARMOR -> "${slot.primaryLabel} +${effectivePrimary.roundToInt()}"
-        EquipSlot.RING, EquipSlot.CORE -> "${slot.primaryLabel} +${String.format("%.1f", effectivePrimary)}%"
+        EquipSlot.RING, EquipSlot.CORE -> "${slot.primaryLabel} +${String.format(java.util.Locale.US, "%.1f", effectivePrimary)}%"
     }
 
     fun enhanceCost(): Long = 180L + enhanceLevel * 160L + enhanceLevel * enhanceLevel * 35L + rarity.ordinal * 140L

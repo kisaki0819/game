@@ -25,9 +25,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +52,7 @@ import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.EmeraldVital
 import com.example.ui.theme.SpireSurface
 import com.example.ui.theme.TextPrimary
+import java.util.Locale
 import kotlin.math.hypot
 
 /**
@@ -77,18 +80,25 @@ fun FloatingMoveJoystickZone(
     var active by remember { mutableStateOf(false) }
     var touchOrigin by remember { mutableStateOf<Offset?>(null) }
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
+    val latestOnVectorChanged by rememberUpdatedState(onVectorChanged)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            latestOnVectorChanged(0f, 0f, false)
+        }
+    }
 
     Box(
         modifier = modifier
             .testTag(testTagName)
             .pointerInput(outerSize) {
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = true)
                     val origin = down.position
                     touchOrigin = origin
                     knobOffset = Offset.Zero
                     active = true
-                    onVectorChanged(0f, 0f, true)
+                    latestOnVectorChanged(0f, 0f, true)
 
                     fun update(pos: Offset) {
                         val dx = pos.x - origin.x
@@ -99,31 +109,36 @@ fun FloatingMoveJoystickZone(
                         val ny = if (dist > 0.001f) dy / dist else 0f
                         knobOffset = Offset(nx * clampedDist, ny * clampedDist)
                         val normMag = (clampedDist / knobMaxTravel).coerceIn(0f, 1f)
-                        onVectorChanged(nx * normMag, ny * normMag, true)
+                        latestOnVectorChanged(nx * normMag, ny * normMag, true)
                     }
 
                     val pointerId = down.id
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        if (!change.pressed) break
-                        update(change.position)
-                        change.consume()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (!change.pressed) break
+                            update(change.position)
+                            change.consume()
+                        }
+                    } finally {
+                        active = false
+                        touchOrigin = null
+                        knobOffset = Offset.Zero
+                        latestOnVectorChanged(0f, 0f, false)
                     }
-                    active = false
-                    touchOrigin = null
-                    knobOffset = Offset.Zero
-                    onVectorChanged(0f, 0f, false)
                 }
             }
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val maxCenterX = (size.width - radiusPx).coerceAtLeast(radiusPx)
+            val maxCenterY = (size.height - radiusPx).coerceAtLeast(radiusPx)
             val restCenterX = if (leftHanded) {
-                (size.width - radiusPx - 14f + restOffXPx).coerceIn(radiusPx, size.width - radiusPx)
+                (size.width - radiusPx - 14f + restOffXPx).coerceIn(radiusPx, maxCenterX)
             } else {
-                (radiusPx + 14f + restOffXPx).coerceIn(radiusPx, size.width - radiusPx)
+                (radiusPx + 14f + restOffXPx).coerceIn(radiusPx, maxCenterX)
             }
-            val restCenterY = (size.height - radiusPx - 10f + restOffYPx).coerceIn(radiusPx, size.height - radiusPx)
+            val restCenterY = (size.height - radiusPx - 10f + restOffYPx).coerceIn(radiusPx, maxCenterY)
             val c = touchOrigin ?: Offset(restCenterX, restCenterY)
 
             // Subtle translucent outer halo when active, ultra-clean idle anchor hint when resting
@@ -176,6 +191,13 @@ fun VirtualJoystick(
     val knobMaxTravel = radiusPx * 0.62f
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
     var active by remember { mutableStateOf(false) }
+    val latestOnVectorChanged by rememberUpdatedState(onVectorChanged)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            latestOnVectorChanged(0f, 0f, false)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -183,7 +205,7 @@ fun VirtualJoystick(
             .testTag(testTagName)
             .pointerInput(outerSize) {
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = true)
                     val center = Offset(radiusPx, radiusPx)
                     active = true
 
@@ -196,21 +218,24 @@ fun VirtualJoystick(
                         val ny = if (dist > 0.001f) dy / dist else 0f
                         knobOffset = Offset(nx * clampedDist, ny * clampedDist)
                         val normMag = (clampedDist / knobMaxTravel).coerceIn(0f, 1f)
-                        onVectorChanged(nx * normMag, ny * normMag, true)
+                        latestOnVectorChanged(nx * normMag, ny * normMag, true)
                     }
 
-                    update(down.position)
                     val pointerId = down.id
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        if (!change.pressed) break
-                        update(change.position)
-                        change.consume()
+                    try {
+                        update(down.position)
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (!change.pressed) break
+                            update(change.position)
+                            change.consume()
+                        }
+                    } finally {
+                        active = false
+                        knobOffset = Offset.Zero
+                        latestOnVectorChanged(0f, 0f, false)
                     }
-                    active = false
-                    knobOffset = Offset.Zero
-                    onVectorChanged(0f, 0f, false)
                 }
             },
         contentAlignment = Alignment.Center
@@ -280,6 +305,14 @@ fun BrawlAimJoystick(
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
     var active by remember { mutableStateOf(false) }
     var inCancel by remember { mutableStateOf(false) }
+    val latestOnAutoAimTap by rememberUpdatedState(onAutoAimTap)
+    val latestOnManualAimChanged by rememberUpdatedState(onManualAimChanged)
+
+    DisposableEffect(Unit) {
+        onDispose {
+            latestOnManualAimChanged(0f, 0f, 0f, false, true)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -287,10 +320,11 @@ fun BrawlAimJoystick(
             .testTag(testTagName)
             .pointerInput(outerSize, releaseToFireMode) {
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown(requireUnconsumed = true)
                     val downTimeMs = System.currentTimeMillis()
                     val center = Offset(radiusPx, radiusPx)
                     var maxDragDist = 0f
+                    var completedNormally = false
                     active = true
                     inCancel = false
 
@@ -306,28 +340,34 @@ fun BrawlAimJoystick(
                         val normMag = (clampedDist / knobMaxTravel).coerceIn(0f, 1f)
                         val cancelNow = releaseToFireMode && normMag < 0.24f && maxDragDist > radiusPx * 0.28f
                         inCancel = cancelNow
-                        onManualAimChanged(nx, ny, normMag, true, cancelNow)
+                        latestOnManualAimChanged(nx, ny, normMag, true, cancelNow)
                     }
 
-                    update(down.position)
                     val pointerId = down.id
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                        if (!change.pressed) break
-                        update(change.position)
-                        change.consume()
-                    }
-                    val elapsedMs = System.currentTimeMillis() - downTimeMs
-                    val wasQuickTap = elapsedMs <= 220L && maxDragDist < radiusPx * 0.30f
-                    active = false
-                    inCancel = false
-                    knobOffset = Offset.Zero
-                    if (wasQuickTap) {
-                        onManualAimChanged(0f, 0f, 0f, false, true)
-                        onAutoAimTap()
-                    } else {
-                        onManualAimChanged(0f, 0f, 0f, false, false)
+                    try {
+                        update(down.position)
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (!change.pressed) break
+                            update(change.position)
+                            change.consume()
+                        }
+                        completedNormally = true
+                    } finally {
+                        val elapsedMs = System.currentTimeMillis() - downTimeMs
+                        val wasQuickTap = completedNormally && elapsedMs <= 220L && maxDragDist < radiusPx * 0.30f
+                        active = false
+                        inCancel = false
+                        knobOffset = Offset.Zero
+                        if (!completedNormally) {
+                            latestOnManualAimChanged(0f, 0f, 0f, false, true)
+                        } else if (wasQuickTap) {
+                            latestOnManualAimChanged(0f, 0f, 0f, false, true)
+                            latestOnAutoAimTap()
+                        } else {
+                            latestOnManualAimChanged(0f, 0f, 0f, false, false)
+                        }
                     }
                 }
             },
@@ -537,7 +577,7 @@ fun BoxScope.CustomizableCombatControls(
     ActionRoundButton(
         label = "闪避",
         accent = EmeraldVital,
-        cooldownText = if (dashCooldownRemaining > 0.05f) String.format("%.1f", dashCooldownRemaining) else null,
+        cooldownText = if (dashCooldownRemaining > 0.05f) String.format(Locale.US, "%.1f", dashCooldownRemaining) else null,
         icon = Icons.Default.Bolt,
         size = actionSize,
         tag = "dash_button",
@@ -646,7 +686,7 @@ private fun SkillRingButton(
                     Text(shortLabel, style = MaterialTheme.typography.labelSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
                 } else {
                     Text(
-                        text = String.format("%.1f", cooldownRemaining),
+                        text = String.format(Locale.US, "%.1f", cooldownRemaining),
                         style = MaterialTheme.typography.titleMedium,
                         color = AmberGold,
                         fontWeight = FontWeight.Bold

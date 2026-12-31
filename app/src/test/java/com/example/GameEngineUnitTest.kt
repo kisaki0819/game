@@ -713,6 +713,52 @@ class GameEngineUnitTest {
         val defaults = com.example.data.PlayerControlSettings()
         assertTrue("Floating movement joystick should be enabled by default", defaults.floatingMoveJoystick)
     }
+
+    @Test
+    fun `engine rejects non-finite dt and clearActiveInputs resets all held controls cleanly`() {
+        var stopCalled = 0
+        val listener = object : com.example.game.audio.CombatFeedbackListener {
+            override fun onAttack(isMelee: Boolean) {}
+            override fun onStopAttacking() { stopCalled++ }
+            override fun onHit(isCrit: Boolean) {}
+            override fun onKill(isBoss: Boolean) {}
+            override fun onPlayerHurt(tookHpDamage: Boolean, shieldBroken: Boolean) {}
+        }
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 1100L,
+            feedback = listener
+        )
+        val x0 = engine.playerX
+        val y0 = engine.playerY
+        engine.moveInputX = 1f
+        engine.moveInputY = -0.5f
+        engine.isFiringInput = true
+        engine.updateManualAimStick(1f, 0f, 0.8f, active = true, inCancelZone = false)
+
+        // NaN, negative, zero, and infinite frame deltas must be safely ignored without poisoning coordinates
+        engine.step(Float.NaN)
+        engine.step(-0.1f)
+        engine.step(0f)
+        engine.step(Float.POSITIVE_INFINITY)
+        assertEquals(x0, engine.playerX, 0.001f)
+        assertEquals(y0, engine.playerY, 0.001f)
+        assertTrue(engine.playerX.isFinite() && engine.playerY.isFinite())
+
+        // Clearing active inputs (as done when pause/modal opens) must reset all stick & firing flags
+        engine.clearActiveInputs()
+        assertEquals(0f, engine.moveInputX, 0.001f)
+        assertEquals(0f, engine.moveInputY, 0.001f)
+        assertEquals(0f, engine.aimInputX, 0.001f)
+        assertEquals(0f, engine.aimInputY, 0.001f)
+        assertTrue(!engine.isFiringInput)
+        assertTrue(!engine.isManualAiming)
+        assertTrue("clearActiveInputs must notify feedback.onStopAttacking()", stopCalled >= 1)
+    }
 }
 
 

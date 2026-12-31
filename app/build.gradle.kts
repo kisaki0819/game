@@ -18,10 +18,10 @@ android {
     targetSdk = 37
     val ciRunNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 0
     val resolvedVersionCode =
-      providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: (1 + ciRunNumber)
-    versionCode = resolvedVersionCode.coerceAtLeast(1)
+      providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: (2 + ciRunNumber)
+    versionCode = resolvedVersionCode.coerceAtLeast(2)
     versionName =
-      providers.environmentVariable("APP_VERSION_NAME").orNull ?: "1.0.$resolvedVersionCode"
+      providers.environmentVariable("APP_VERSION_NAME").orNull ?: "1.1.$ciRunNumber"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

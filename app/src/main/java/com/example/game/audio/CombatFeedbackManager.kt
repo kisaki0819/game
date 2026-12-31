@@ -323,14 +323,15 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
 
                 // Pause/sleep OUTSIDE mixerLock so game thread never stalls on AudioFlinger IPC!
                 if (shouldPauseAndWait) {
-                    if (playing && track != null) {
+                    val curTrack = track
+                    if (playing && curTrack != null) {
                         val pauseOk = runCatching {
-                            track!!.pause()
-                            track!!.flush()
+                            curTrack.pause()
+                            curTrack.flush()
                         }.isSuccess
                         playing = false
                         if (!pauseOk) {
-                            safeReleaseTrack(track)
+                            safeReleaseTrack(curTrack)
                             track = null
                         }
                     }
@@ -343,10 +344,11 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
                     if (released.get()) break
                     if (needsTrackRevalidate.compareAndSet(true, false)) {
                         // Force clean AudioTrack recreation on resume if system reclaimed audio session
-                        val unhealthy = track == null ||
-                            runCatching { track!!.state != AudioTrack.STATE_INITIALIZED }.getOrDefault(true)
+                        val t = track
+                        val unhealthy = t == null ||
+                            runCatching { t.state != AudioTrack.STATE_INITIALIZED }.getOrDefault(true)
                         if (unhealthy) {
-                            safeReleaseTrack(track)
+                            safeReleaseTrack(t)
                             track = null
                             playing = false
                         }
@@ -355,10 +357,11 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
                 }
 
                 if (needsTrackRevalidate.compareAndSet(true, false)) {
-                    val unhealthy = track == null ||
-                        runCatching { track!!.state != AudioTrack.STATE_INITIALIZED }.getOrDefault(true)
+                    val t = track
+                    val unhealthy = t == null ||
+                        runCatching { t.state != AudioTrack.STATE_INITIALIZED }.getOrDefault(true)
                     if (unhealthy) {
-                        safeReleaseTrack(track)
+                        safeReleaseTrack(t)
                         track = null
                         playing = false
                     }
@@ -366,8 +369,9 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
 
                 if (hasAudio || playing) {
                     // Ensure we always have a live, initialized AudioTrack (auto-recreate if dead!)
-                    if (track == null || runCatching { track!!.state != AudioTrack.STATE_INITIALIZED }.getOrDefault(true)) {
-                        safeReleaseTrack(track)
+                    val existing = track
+                    if (existing == null || runCatching { existing.state != AudioTrack.STATE_INITIALIZED }.getOrDefault(true)) {
+                        safeReleaseTrack(existing)
                         track = createAudioTrack(bufferBytes)
                         playing = false
                         consecutiveZeroWrites = 0
@@ -377,7 +381,7 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
                         }
                     }
 
-                    val activeTrack = track!!
+                    val activeTrack = track ?: continue
                     val isCurrentlyPlaying = runCatching {
                         activeTrack.playState == AudioTrack.PLAYSTATE_PLAYING
                     }.getOrDefault(false)

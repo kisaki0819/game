@@ -33,9 +33,10 @@ class BossBgmPlayer(context: Context) {
     @Volatile var currentTrackTitle: String? = null
         private set
 
+    private val lock = Any()
     private var mediaPlayer: MediaPlayer? = null
     private var synthThread: Thread? = null
-    private val synthStopFlag = AtomicBoolean(false)
+    private var activeSynthStopToken: AtomicBoolean? = null
 
     private val builtInThemeNames = listOf(
         "内置曲目 · 血月狂想曲",
@@ -52,67 +53,80 @@ class BossBgmPlayer(context: Context) {
         masterVolume = master.coerceIn(0f, 1f)
         bgmVolume = bgm.coerceIn(0f, 1f)
         val vol = effectiveVolume()
-        runCatching { mediaPlayer?.setVolume(vol, vol) }
+        synchronized(lock) {
+            runCatching { mediaPlayer?.setVolume(vol, vol) }
+        }
     }
 
     /** Starts a randomly selected Boss BGM if not already active. */
     fun startBossBgm() {
-        if (released.get()) return
-        if (!playingBoss.compareAndSet(false, true)) return
-        paused.set(false)
+        synchronized(lock) {
+            if (released.get()) return
+            if (!playingBoss.compareAndSet(false, true)) return
+            paused.set(false)
 
-        // 1. Try user-imported custom Boss music tracks first (random selection!)
-        val uris = customTrackUris
-        if (uris.isNotEmpty()) {
-            val shuffled = uris.shuffled(Random.Default)
-            for (rawUri in shuffled) {
-                if (tryStartMediaPlayer(rawUri)) {
-                    currentTrackTitle = "自定义 Boss BGM"
-                    return
+            // 1. Try user-imported custom Boss music tracks first (random selection!)
+            val uris = customTrackUris
+            if (uris.isNotEmpty()) {
+                val shuffled = uris.shuffled(Random.Default)
+                for (rawUri in shuffled) {
+                    if (tryStartMediaPlayer(rawUri)) {
+                        currentTrackTitle = "自定义 Boss BGM"
+                        return
+                    }
                 }
             }
-        }
 
-        // 2. Fallback to one of 3 built-in procedural chiptune-rock Boss themes
-        val themeIdx = Random.nextInt(builtInThemeNames.size)
-        currentTrackTitle = builtInThemeNames[themeIdx]
-        startProceduralTheme(themeIdx)
+            // 2. Fallback to one of 3 built-in procedural chiptune-rock Boss themes
+            val themeIdx = Random.nextInt(builtInThemeNames.size)
+            currentTrackTitle = builtInThemeNames[themeIdx]
+            startProceduralTheme(themeIdx)
+        }
     }
 
     fun pauseBgm() {
-        paused.set(true)
-        runCatching {
-            if (mediaPlayer?.isPlaying == true) mediaPlayer?.pause()
+        synchronized(lock) {
+            paused.set(true)
+            runCatching {
+                if (mediaPlayer?.isPlaying == true) mediaPlayer?.pause()
+            }
         }
     }
 
     fun resumeBgm() {
-        if (released.get() || !playingBoss.get()) return
-        paused.set(false)
-        val vol = effectiveVolume()
-        runCatching {
-            mediaPlayer?.let { mp ->
-                mp.setVolume(vol, vol)
-                if (!mp.isPlaying) mp.start()
+        synchronized(lock) {
+            if (released.get() || !playingBoss.get()) return
+            paused.set(false)
+            val vol = effectiveVolume()
+            runCatching {
+                mediaPlayer?.let { mp ->
+                    mp.setVolume(vol, vol)
+                    if (!mp.isPlaying) mp.start()
+                }
             }
         }
     }
 
     fun stopBossBgm() {
-        if (!playingBoss.compareAndSet(true, false)) return
-        currentTrackTitle = null
-        stopInternal()
+        synchronized(lock) {
+            if (!playingBoss.compareAndSet(true, false)) return
+            currentTrackTitle = null
+            stopInternalLocked()
+        }
     }
 
     fun release() {
-        if (!released.compareAndSet(false, true)) return
-        playingBoss.set(false)
-        currentTrackTitle = null
-        stopInternal()
+        synchronized(lock) {
+            if (!released.compareAndSet(false, true)) return
+            playingBoss.set(false)
+            currentTrackTitle = null
+            stopInternalLocked()
+        }
     }
 
-    private fun stopInternal() {
-        synthStopFlag.set(true)
+    private fun stopInternalLocked() {
+        activeSynthStopToken?.set(true)
+        activeSynthStopToken = null
         runCatching {
             mediaPlayer?.let { mp ->
                 if (mp.isPlaying) mp.stop()
@@ -124,9 +138,10 @@ class BossBgmPlayer(context: Context) {
     }
 
     private fun tryStartMediaPlayer(rawUri: String): Boolean {
-        return runCatching {
+        var mp: MediaPlayer? = null
+        return try {
             val uri = Uri.parse(rawUri)
-            val mp = MediaPlayer().apply {
+            mp = MediaPlayer().apply {
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_GAME)
@@ -142,19 +157,24 @@ class BossBgmPlayer(context: Context) {
             }
             mediaPlayer = mp
             true
-        }.getOrDefault(false)
+        } catch (_: Throwable) {
+            runCatching { mp?.release() }
+            false
+        }
     }
 
     private fun startProceduralTheme(themeIdx: Int) {
-        synthStopFlag.set(false)
-        val t = Thread({ runProceduralLoop(themeIdx) }, "spire-boss-bgm").apply {
+        activeSynthStopToken?.set(true)
+        val token = AtomicBoolean(false)
+        activeSynthStopToken = token
+        val t = Thread({ runProceduralLoop(themeIdx, token) }, "spire-boss-bgm").apply {
             isDaemon = true
         }
         synthThread = t
         t.start()
     }
 
-    private fun runProceduralLoop(themeIdx: Int) {
+    private fun runProceduralLoop(themeIdx: Int, stopToken: AtomicBoolean) {
         val sampleRate = 22050
         val loopPcm = synthBossThemeLoop(themeIdx, sampleRate)
         val chunkSamples = 1024
@@ -173,20 +193,22 @@ class BossBgmPlayer(context: Context) {
             if (minBuf <= 0) return
             val bufferBytes = maxOf(minBuf * 2, chunkSamples * 8)
 
-            while (!released.get() && !synthStopFlag.get() && playingBoss.get()) {
+            while (!released.get() && !stopToken.get() && playingBoss.get()) {
                 if (paused.get() || effectiveVolume() <= 0.005f) {
                     runCatching {
-                        if (track?.playState == AudioTrack.PLAYSTATE_PLAYING) {
-                            track?.pause()
-                            track?.flush()
+                        val t = track
+                        if (t != null && t.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                            t.pause()
+                            t.flush()
                         }
                     }
                     runCatching { Thread.sleep(80L) }
                     continue
                 }
 
-                if (track == null || runCatching { track!!.state != AudioTrack.STATE_INITIALIZED }.getOrDefault(true)) {
-                    runCatching { track?.release() }
+                val existing = track
+                if (existing == null || runCatching { existing.state != AudioTrack.STATE_INITIALIZED }.getOrDefault(true)) {
+                    runCatching { existing?.release() }
                     track = runCatching {
                         AudioTrack.Builder()
                             .setAudioAttributes(
@@ -206,16 +228,20 @@ class BossBgmPlayer(context: Context) {
                             .setBufferSizeInBytes(bufferBytes)
                             .build()
                     }.getOrNull()
-                    if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
+                    val created = track
+                    if (created == null || created.state != AudioTrack.STATE_INITIALIZED) {
+                        runCatching { created?.release() }
+                        track = null
                         runCatching { Thread.sleep(150L) }
                         continue
                     }
                 }
 
-                if (runCatching { track!!.playState != AudioTrack.PLAYSTATE_PLAYING }.getOrDefault(true)) {
-                    val ok = runCatching { track!!.play() }.isSuccess
+                val activeTrack = track ?: continue
+                if (runCatching { activeTrack.playState != AudioTrack.PLAYSTATE_PLAYING }.getOrDefault(true)) {
+                    val ok = runCatching { activeTrack.play() }.isSuccess
                     if (!ok) {
-                        runCatching { track?.release() }
+                        runCatching { activeTrack.release() }
                         track = null
                         runCatching { Thread.sleep(100L) }
                         continue
@@ -229,9 +255,9 @@ class BossBgmPlayer(context: Context) {
                     if (cursor >= loopPcm.size) cursor = 0
                 }
 
-                val written = runCatching { track!!.write(outBuf, 0, chunkSamples) }.getOrDefault(-1)
+                val written = runCatching { activeTrack.write(outBuf, 0, chunkSamples) }.getOrDefault(-1)
                 if (written < 0) {
-                    runCatching { track?.release() }
+                    runCatching { activeTrack.release() }
                     track = null
                     runCatching { Thread.sleep(60L) }
                 }
