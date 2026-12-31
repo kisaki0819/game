@@ -330,7 +330,7 @@ fun HeroAndSkinPanel(
                                 )
                             }
                             Text(
-                                text = skin.name,
+                                text = skin.displayName,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = skin.accentColor,
                                 fontWeight = FontWeight.Bold,

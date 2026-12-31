@@ -981,6 +981,162 @@ class GameEngineUnitTest {
         val ratio = engine.snapshotHud(60).comboTimerRatio
         assertTrue("Expected comboTimerRatio >= 0.98f immediately after hit, got $ratio", ratio >= 0.98f)
     }
+
+    @Test
+    fun `high tier catalyst into low tier primary reliably upgrades with ultra rare breakthrough cap`() {
+        val commonPrimary = WeaponInstance(
+            uid = "p_common",
+            template = WeaponCatalog.templateById("wpn_pulse_katana"),
+            rarity = WeaponRarity.COMMON,
+            affixes = listOf(WeaponAffix.FURY),
+            isSignature = true
+        )
+        val epicCatalyst = WeaponInstance(
+            uid = "c_epic",
+            template = WeaponCatalog.templateById("wpn_blood_greatsword"),
+            rarity = WeaponRarity.EPIC,
+            affixes = listOf(WeaponAffix.HOMING, WeaponAffix.MULTISHOT)
+        )
+        val preview = WeaponCatalog.previewForge(commonPrimary, epicCatalyst)
+        val sum = preview.outcomes.sumOf { it.probability.toDouble() }.toFloat()
+        assertTrue("Outcome probabilities must sum to 1.0 (got $sum)", kotlin.math.abs(sum - 1f) < 0.001f)
+        assertTrue("High-tier catalyst into low-tier primary must have high upgrade chance (>=90%), got ${preview.successChance}", preview.successChance >= 0.90f)
+        assertEquals("Max tier must be capped at catalyst + 1 (LEGENDARY)", WeaponRarity.LEGENDARY, preview.targetRarity)
+        val legOutcome = preview.outcomes.firstOrNull { it.targetRarity == WeaponRarity.LEGENDARY }
+        assertNotNull("Expected ultra-rare breakthrough outcome to LEGENDARY", legOutcome)
+        assertTrue("Jackpot breakthrough probability (${legOutcome!!.probability}) must be ultra-rare (<=1%)", legOutcome.probability in 0.0001f..0.01f)
+        assertTrue("resultNamePreview must not contain duplicate rarity brackets: ${preview.resultNamePreview}", !preview.resultNamePreview.contains("["))
+
+        val results = (1..200).mapNotNull { s -> WeaponCatalog.attemptForge(commonPrimary, epicCatalyst, Random(s)).forgedWeapon }
+        assertTrue("Expected both RARE (+1) and EPIC (+2) outcomes across 200 trials", results.any { it.rarity == WeaponRarity.RARE } && results.any { it.rarity == WeaponRarity.EPIC })
+        assertTrue("Must NEVER exceed catalyst + 1 (MYTHIC)", results.none { it.rarity == WeaponRarity.MYTHIC })
+    }
+
+    @Test
+    fun `zone creating enemies summon expiring temporary hazard zones`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 3001L
+        )
+        engine.obstacles.clear()
+        engine.enemies.clear()
+        engine.hazardZones.clear()
+        engine.pet.attackTimer = 999f
+        engine.invulnTimer = 30f
+
+        val magma = com.example.game.engine.EnemyEntity(
+            id = 80001,
+            kind = com.example.game.render.EnemyKind.MAGMA_GEOMANCER,
+            x = engine.playerX + 260f,
+            y = engine.playerY,
+            radius = 23f,
+            hp = 10_000,
+            maxHp = 10_000,
+            speed = 0f,
+            contactDamage = 0,
+            scoreValue = 10,
+            attackTimer = 999f,
+            specialTimer = 0f
+        )
+        val frost = com.example.game.engine.EnemyEntity(
+            id = 80002,
+            kind = com.example.game.render.EnemyKind.FROST_WEAVER,
+            x = engine.playerX - 260f,
+            y = engine.playerY,
+            radius = 23f,
+            hp = 10_000,
+            maxHp = 10_000,
+            speed = 0f,
+            contactDamage = 0,
+            scoreValue = 10,
+            attackTimer = 999f,
+            specialTimer = 0f
+        )
+        engine.enemies.add(magma)
+        engine.enemies.add(frost)
+
+        engine.step(0.016f)
+        assertTrue(
+            "MAGMA_GEOMANCER must summon a temporary LAVA hazard zone",
+            engine.hazardZones.any { it.kind == com.example.game.engine.HazardTileKind.LAVA && it.lifeTimer > 0f }
+        )
+        assertTrue(
+            "FROST_WEAVER must summon a temporary FROST hazard zone",
+            engine.hazardZones.any { it.kind == com.example.game.engine.HazardTileKind.FROST && it.lifeTimer > 0f }
+        )
+
+        magma.specialTimer = 999f
+        frost.specialTimer = 999f
+        repeat(300) { engine.step(0.03f) }
+        assertTrue("Temporary enemy hazard zones must expire and be removed", engine.hazardZones.none { it.lifeTimer > 0f })
+    }
+
+    @Test
+    fun `floor clear props never overlap obstacles and spawn forge or merchant probabilistically`() {
+        var sawAnvil = false
+        var missedAnvil = false
+        var sawMerchant = false
+        var missedMerchant = false
+
+        for (s in 1L..30L) {
+            val engine = RoguelikeEngine(
+                hero = HeroCatalog.heroById("iceya"),
+                skinId = "iceya_default",
+                petSpec = HeroCatalog.petById("pet_wisp"),
+                mode = GameMode.ENDLESS,
+                meta = MetaBonuses(),
+                seed = s * 97L
+            )
+            assertTrue("No fixed anvil should spawn before floor clear", engine.props.none { it.kind == "anvil" })
+            engine.enemies.clear()
+            engine.wave = engine.totalWaves
+            engine.step(0.016f)
+
+            for (prop in engine.props) {
+                val overlaps = engine.obstacles.any { o ->
+                    prop.x in (o.x - 16f)..(o.x + o.w + 16f) &&
+                        prop.y in (o.y - 16f)..(o.y + o.h + 16f)
+                }
+                assertTrue("Prop ${prop.id} at (${prop.x},${prop.y}) must not overlap obstacle on seed $s", !overlaps)
+            }
+            if (engine.props.any { it.kind == "anvil" }) sawAnvil = true else missedAnvil = true
+            if (engine.props.any { it.kind == "merchant" }) sawMerchant = true else missedMerchant = true
+        }
+        assertTrue("Forge anvil must appear probabilistically across runs (saw=$sawAnvil, missed=$missedAnvil)", sawAnvil && missedAnvil)
+        assertTrue("Dungeon merchant must appear probabilistically across runs (saw=$sawMerchant, missed=$missedMerchant)", sawMerchant && missedMerchant)
+    }
+
+    @Test
+    fun `economy curves grow between linear and exponential with easy early levels and expensive buyout skins`() {
+        val t0 = com.example.ui.MainViewModel.computeTalentCost(0L)
+        val t10 = com.example.ui.MainViewModel.computeTalentCost(10L)
+        val t19 = com.example.ui.MainViewModel.computeTalentCost(19L)
+        assertTrue("Early talent upgrade (lv0=$t0) must be affordable (<= 100)", t0 <= 100L)
+        assertTrue("Late talent upgrade (lv19=$t19) must be steeply priced (>= 30000)", t19 >= 30_000L)
+        assertTrue("Marginal delta must strictly accelerate", (t19 - t10) > (t10 - t0) * 3L)
+
+        val b0 = com.example.ui.MainViewModel.computeBackpackUpgradeCost(0)
+        val b4 = com.example.ui.MainViewModel.computeBackpackUpgradeCost(4)
+        assertTrue("Early bag upgrade ($b0) should be easy (<= 220)", b0 <= 220L)
+        assertTrue("Late bag upgrade ($b4) should be costly (>= 5000)", b4 >= 5_000L)
+
+        val rareItem = com.example.game.catalog.EquipmentCatalog.generateEquipment(
+            com.example.game.catalog.EquipSlot.HELMET,
+            com.example.game.catalog.EquipRarity.RARE,
+            Random(5)
+        )
+        assertTrue("Equipment +0 enhance cost (${rareItem.enhanceCost()}) must be <= 100", rareItem.enhanceCost() <= 100L)
+        val rarePlus9 = rareItem.copy(enhanceLevel = 9)
+        assertTrue("Equipment +9 enhance cost (${rarePlus9.enhanceCost()}) must be >= 10000", rarePlus9.enhanceCost() >= 10_000L)
+
+        val paidSkins = HeroCatalog.skins.filter { !it.isDefault }
+        assertTrue("All paid skins must be priced >= 2000", paidSkins.all { it.costShards >= 2_000L })
+        assertTrue("All skins must include quality prefix in displayName", HeroCatalog.skins.all { it.displayName.startsWith("[") && it.displayName.contains("]") })
+    }
 }
 
 

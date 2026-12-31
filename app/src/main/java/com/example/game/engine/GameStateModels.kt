@@ -50,7 +50,9 @@ data class FloorHazardZone(
     val x: Float,
     val y: Float,
     val radius: Float,
-    val kind: HazardTileKind
+    val kind: HazardTileKind,
+    var lifeTimer: Float = -1f,
+    val maxLife: Float = -1f
 )
 
 data class MetaBonuses(

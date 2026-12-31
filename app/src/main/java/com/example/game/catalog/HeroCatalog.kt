@@ -3,6 +3,19 @@ package com.example.game.catalog
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
 import com.example.R
+import com.example.ui.theme.RarityCommon
+import com.example.ui.theme.RarityEpic
+import com.example.ui.theme.RarityLegendary
+import com.example.ui.theme.RarityMythic
+import com.example.ui.theme.RarityRare
+
+enum class SkinQuality(val label: String, val color: Color) {
+    COMMON("普通", RarityCommon),
+    RARE("精良", RarityRare),
+    EPIC("史诗", RarityEpic),
+    LEGENDARY("传说", RarityLegendary),
+    MYTHIC("神话", RarityMythic)
+}
 
 data class SkinPalette(
     val hair: Int,
@@ -23,8 +36,12 @@ data class HeroSkin(
     val palette: SkinPalette,
     @DrawableRes val spriteRes: Int,
     @DrawableRes val animSheetRes: Int,
-    val isDefault: Boolean = false
-)
+    val isDefault: Boolean = false,
+    val quality: SkinQuality = SkinQuality.RARE
+) {
+    val displayName: String
+        get() = "[${quality.label}] $name"
+}
 
 data class HeroSpec(
     val id: String,
@@ -111,7 +128,7 @@ object HeroCatalog {
             skill2Desc = "向瞄准区域投掷三枚越障高爆空袭弹，大范围灼烧炸裂。",
             skill2Cooldown = 10.5f,
             startingWeaponId = "wpn_crimson_pistols",
-            unlockCostShards = 600L,
+            unlockCostShards = 1_800L,
             accentColor = Color(0xFFFF4D6D),
             portraitRes = R.drawable.sprite_hero_lumina
         ),
@@ -132,7 +149,7 @@ object HeroCatalog {
             skill2Desc = "在前方展开星界奇点强力聚怪，并引爆连锁紫雷坍缩。",
             skill2Cooldown = 10.0f,
             startingWeaponId = "wpn_astral_staff",
-            unlockCostShards = 950L,
+            unlockCostShards = 4_200L,
             accentColor = Color(0xFFB366FF),
             portraitRes = R.drawable.sprite_hero_nova
         ),
@@ -153,7 +170,7 @@ object HeroCatalog {
             skill2Desc = "360°绯红双环血镰横扫灼烧敌群，按命中数回复生命与能量。",
             skill2Cooldown = 10.5f,
             startingWeaponId = "wpn_shadow_scythe",
-            unlockCostShards = 1350L,
+            unlockCostShards = 8_800L,
             accentColor = Color(0xFFFF2E63),
             portraitRes = R.drawable.sprite_hero_lilith
         )
@@ -171,17 +188,19 @@ object HeroCatalog {
         ),
         HeroSkin(
             id = "iceya_crimson", heroId = "iceya", name = "鬼面猎手", subtitle = "红鬼面与暗红猎装",
-            costShards = 480L, accentColor = Color(0xFFFF2E63),
+            costShards = 2_400L, accentColor = Color(0xFFFF2E63),
             palette = SkinPalette(0xFFFFDCE5.toInt(), 0xFFFFFFFF.toInt(), 0xFFFF2E63.toInt(), 0xFF2B111E.toInt(), 0xFFFF2E63.toInt(), 0xFFFF5C8A.toInt()),
             spriteRes = R.drawable.sprite_skin_iceya_crimson,
-            animSheetRes = R.drawable.anim_iceya_crimson
+            animSheetRes = R.drawable.anim_iceya_crimson,
+            quality = SkinQuality.RARE
         ),
         HeroSkin(
             id = "iceya_sakura", heroId = "iceya", name = "狐面樱巫", subtitle = "狐狸面具与绯樱和服",
-            costShards = 760L, accentColor = Color(0xFFFF85D0),
+            costShards = 5_200L, accentColor = Color(0xFFFF85D0),
             palette = SkinPalette(0xFFFFB7E5.toInt(), 0xFFFFE3F5.toInt(), 0xFFFF5EC4.toInt(), 0xFF281A3B.toInt(), 0xFFFF85D0.toInt(), 0xFFFFA6E2.toInt()),
             spriteRes = R.drawable.sprite_skin_iceya_sakura,
-            animSheetRes = R.drawable.anim_iceya_sakura
+            animSheetRes = R.drawable.anim_iceya_sakura,
+            quality = SkinQuality.EPIC
         ),
         // Lumina — 3 distinct unarmed 4-pose outfits
         HeroSkin(
@@ -194,17 +213,19 @@ object HeroCatalog {
         ),
         HeroSkin(
             id = "lumina_cyber", heroId = "lumina", name = "苍穹机娘", subtitle = "猫耳目镜与浮游推进翼",
-            costShards = 540L, accentColor = Color(0xFF38BDF8),
+            costShards = 2_800L, accentColor = Color(0xFF38BDF8),
             palette = SkinPalette(0xFF38BDF8.toInt(), 0xFFBAE6FD.toInt(), 0xFF00F0FF.toInt(), 0xFF16243A.toInt(), 0xFF38BDF8.toInt(), 0xFF7DD3FC.toInt()),
             spriteRes = R.drawable.sprite_skin_lumina_cyber,
-            animSheetRes = R.drawable.anim_lumina_cyber
+            animSheetRes = R.drawable.anim_lumina_cyber,
+            quality = SkinQuality.RARE
         ),
         HeroSkin(
             id = "lumina_gold", heroId = "lumina", name = "黑金女仆", subtitle = "皇冠蕾丝哥特女仆装",
-            costShards = 820L, accentColor = Color(0xFFFFB830),
+            costShards = 5_800L, accentColor = Color(0xFFFFB830),
             palette = SkinPalette(0xFFFFD166.toInt(), 0xFFFFF3C4.toInt(), 0xFFFF5E5B.toInt(), 0xFF2D1E19.toInt(), 0xFFFFB830.toInt(), 0xFFFFD166.toInt()),
             spriteRes = R.drawable.sprite_skin_lumina_gold,
-            animSheetRes = R.drawable.anim_lumina_gold
+            animSheetRes = R.drawable.anim_lumina_gold,
+            quality = SkinQuality.EPIC
         ),
         // Nova — 3 distinct unarmed 4-pose outfits
         HeroSkin(
@@ -217,17 +238,19 @@ object HeroCatalog {
         ),
         HeroSkin(
             id = "nova_frost", heroId = "nova", name = "霜雪冬姬", subtitle = "冰晶发饰与毛领大衣",
-            costShards = 600L, accentColor = Color(0xFF67E8F9),
+            costShards = 3_200L, accentColor = Color(0xFF67E8F9),
             palette = SkinPalette(0xFFCFFAFE.toInt(), 0xFFFFFFFF.toInt(), 0xFF22D3EE.toInt(), 0xFF112A3E.toInt(), 0xFF67E8F9.toInt(), 0xFFA5F3FC.toInt()),
             spriteRes = R.drawable.sprite_skin_nova_frost,
-            animSheetRes = R.drawable.anim_nova_frost
+            animSheetRes = R.drawable.anim_nova_frost,
+            quality = SkinQuality.RARE
         ),
         HeroSkin(
             id = "nova_eclipse", heroId = "nova", name = "蚀月大魔女", subtitle = "新月尖帽与星空披风",
-            costShards = 900L, accentColor = Color(0xFFFFB830),
+            costShards = 6_600L, accentColor = Color(0xFFFFB830),
             palette = SkinPalette(0xFF2A183B.toInt(), 0xFF7E22CE.toInt(), 0xFFFF2E63.toInt(), 0xFF150D21.toInt(), 0xFFFFB830.toInt(), 0xFFFFB830.toInt()),
             spriteRes = R.drawable.sprite_skin_nova_eclipse,
-            animSheetRes = R.drawable.anim_nova_eclipse
+            animSheetRes = R.drawable.anim_nova_eclipse,
+            quality = SkinQuality.EPIC
         ),
         // Lilith — 3 distinct unarmed 4-pose outfits
         HeroSkin(
@@ -240,17 +263,19 @@ object HeroCatalog {
         ),
         HeroSkin(
             id = "lilith_valkyrie", heroId = "lilith", name = "炽天使圣甲", subtitle = "光环羽翼白银圣铠",
-            costShards = 680L, accentColor = Color(0xFFE2E8F0),
+            costShards = 3_600L, accentColor = Color(0xFFE2E8F0),
             palette = SkinPalette(0xFFF1F5F9.toInt(), 0xFFFFFFFF.toInt(), 0xFFFFB830.toInt(), 0xFF2C354A.toInt(), 0xFFFFD166.toInt(), 0xFFFFD166.toInt()),
             spriteRes = R.drawable.sprite_skin_lilith_valkyrie,
-            animSheetRes = R.drawable.anim_lilith_valkyrie
+            animSheetRes = R.drawable.anim_lilith_valkyrie,
+            quality = SkinQuality.RARE
         ),
         HeroSkin(
             id = "lilith_emerald", heroId = "lilith", name = "静默骨姬", subtitle = "兽骨面罩与翡翠披风",
-            costShards = 920L, accentColor = Color(0xFF2EE59D),
+            costShards = 6_800L, accentColor = Color(0xFF2EE59D),
             palette = SkinPalette(0xFF134E4A.toInt(), 0xFF2DD4BF.toInt(), 0xFF2EE59D.toInt(), 0xFF102A27.toInt(), 0xFF2EE59D.toInt(), 0xFF5EEAD4.toInt()),
             spriteRes = R.drawable.sprite_skin_lilith_emerald,
-            animSheetRes = R.drawable.anim_lilith_emerald
+            animSheetRes = R.drawable.anim_lilith_emerald,
+            quality = SkinQuality.EPIC
         )
     )
 
@@ -279,7 +304,7 @@ object HeroCatalog {
             abilityType = PetAbilityType.INTERCEPT_LASER,
             baseDamage = 18,
             fireInterval = 0.65f,
-            unlockCostShards = 520L,
+            unlockCostShards = 1_600L,
             primaryColor = 0xFF38BDF8.toInt(),
             glowColor = 0xFFFFB830.toInt(),
             accentColor = Color(0xFF38BDF8),
@@ -294,7 +319,7 @@ object HeroCatalog {
             abilityType = PetAbilityType.SHADOW_CLAW,
             baseDamage = 26,
             fireInterval = 1.05f,
-            unlockCostShards = 850L,
+            unlockCostShards = 3_800L,
             primaryColor = 0xFFB366FF.toInt(),
             glowColor = 0xFFFF2E63.toInt(),
             accentColor = Color(0xFFB366FF),
@@ -309,7 +334,7 @@ object HeroCatalog {
             abilityType = PetAbilityType.CRIMSON_BREATH,
             baseDamage = 32,
             fireInterval = 1.25f,
-            unlockCostShards = 1280L,
+            unlockCostShards = 7_600L,
             primaryColor = 0xFFFF4D6D.toInt(),
             glowColor = 0xFFFFB830.toInt(),
             accentColor = Color(0xFFFFB830),

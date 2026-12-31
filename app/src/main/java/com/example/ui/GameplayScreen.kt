@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,11 +34,13 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Handyman
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material3.Button
@@ -176,7 +180,9 @@ fun GameplayScreen(
     var frameTick by remember { mutableLongStateOf(0L) }
     var measuredFps by remember { mutableIntStateOf(profile.targetFps.toInt()) }
     var hud by remember { mutableStateOf(engine.snapshotHud(measuredFps)) }
+    var showBagModal by remember { mutableStateOf(false) }
     var showForgeModal by remember { mutableStateOf(false) }
+    var showMerchantModal by remember { mutableStateOf(false) }
     var showKeybindEditor by remember { mutableStateOf(false) }
     var summarySubmitted by remember { mutableStateOf(false) }
 
@@ -222,10 +228,10 @@ fun GameplayScreen(
         }
     }
 
-    LaunchedEffect(hud.isPaused, showForgeModal, showKeybindEditor, hud.pendingSkillBook != null, hud.runSummary != null) {
+    LaunchedEffect(hud.isPaused, showBagModal, showForgeModal, showMerchantModal, showKeybindEditor, hud.pendingSkillBook != null, hud.runSummary != null) {
         if (hud.runSummary != null) {
             bossBgmPlayer.stopBossBgm()
-        } else if (hud.isPaused || showForgeModal || showKeybindEditor || hud.pendingSkillBook != null) {
+        } else if (hud.isPaused || showBagModal || showForgeModal || showMerchantModal || showKeybindEditor || hud.pendingSkillBook != null) {
             bossBgmPlayer.pauseBgm()
         } else if (hud.bossName != null) {
             bossBgmPlayer.resumeBgm()
@@ -237,8 +243,14 @@ fun GameplayScreen(
             showKeybindEditor = false
         } else if (hud.pendingSkillBook != null) {
             // Keep Skill Book decision modal active until player chooses a slot or discards
+        } else if (showBagModal) {
+            showBagModal = false
+            engine.isPaused = false
         } else if (showForgeModal) {
             showForgeModal = false
+            engine.isPaused = false
+        } else if (showMerchantModal) {
+            showMerchantModal = false
             engine.isPaused = false
         } else if (hud.runSummary != null) {
             onExitToLobby()
@@ -278,7 +290,9 @@ fun GameplayScreen(
         var wasModalOrPaused = false
         while (true) {
             val modalOrPaused = engine.isPaused ||
+                showBagModal ||
                 showForgeModal ||
+                showMerchantModal ||
                 showKeybindEditor ||
                 engine.pendingSkillBook != null ||
                 engine.activeEvent != null ||
@@ -395,19 +409,27 @@ fun GameplayScreen(
                 onInteractClick = {
                     val hasDrop = engine.findNearbySkillBookDrop() != null || engine.findNearbyWeaponDrop() != null
                     val prop = engine.findNearbyProp()
-                    if (!hasDrop && prop?.kind == "anvil") {
-                        engine.isPaused = true
-                        feedbackManager.stopAll()
-                        showForgeModal = true
-                    } else {
-                        engine.interactNearby()
+                    when {
+                        !hasDrop && prop?.kind == "anvil" -> {
+                            engine.isPaused = true
+                            feedbackManager.stopAll()
+                            showForgeModal = true
+                        }
+                        !hasDrop && prop?.kind == "merchant" -> {
+                            engine.isPaused = true
+                            feedbackManager.stopAll()
+                            showMerchantModal = true
+                        }
+                        else -> {
+                            engine.interactNearby()
+                        }
                     }
                     hud = engine.snapshotHud(measuredFps)
                 },
                 onOpenForgeClick = {
                     engine.isPaused = true
                     feedbackManager.stopAll()
-                    showForgeModal = true
+                    showBagModal = true
                 }
             )
 
@@ -428,7 +450,7 @@ fun GameplayScreen(
                         onClick = {
                             engine.isPaused = true
                             feedbackManager.stopAll()
-                            showForgeModal = true
+                            showBagModal = true
                         },
                         color = Color(0xDC141024),
                         border = BorderStroke(1.3.dp, activeWpn.rarity.color),
@@ -750,12 +772,20 @@ fun GameplayScreen(
                 onInteractClick = {
                     val hasDrop = engine.findNearbySkillBookDrop() != null || engine.findNearbyWeaponDrop() != null
                     val prop = engine.findNearbyProp()
-                    if (!hasDrop && prop?.kind == "anvil") {
-                        engine.isPaused = true
-                        feedbackManager.stopAll()
-                        showForgeModal = true
-                    } else {
-                        engine.interactNearby()
+                    when {
+                        !hasDrop && prop?.kind == "anvil" -> {
+                            engine.isPaused = true
+                            feedbackManager.stopAll()
+                            showForgeModal = true
+                        }
+                        !hasDrop && prop?.kind == "merchant" -> {
+                            engine.isPaused = true
+                            feedbackManager.stopAll()
+                            showMerchantModal = true
+                        }
+                        else -> {
+                            engine.interactNearby()
+                        }
                     }
                     hud = engine.snapshotHud(measuredFps)
                 },
@@ -766,15 +796,12 @@ fun GameplayScreen(
         }
 
         // --- IN-RUN MODALS ---
-        if (showForgeModal) {
-            WeaponSynthesisModal(
+        if (showBagModal) {
+            BackpackModal(
                 weapons = hud.weapons,
                 activeIndex = hud.activeWeaponIndex,
                 maxBagSlots = hud.maxBagSlots,
                 ownedRelics = hud.relicsOwned,
-                gold = hud.gold,
-                merchantOffers = hud.merchantOffers,
-                merchantRefreshCost = hud.merchantRefreshCost,
                 onSelectWeapon = {
                     engine.selectWeapon(it)
                     hud = engine.snapshotHud(measuredFps)
@@ -783,16 +810,39 @@ fun GameplayScreen(
                     engine.dropWeaponFromBag(it)
                     hud = engine.snapshotHud(measuredFps)
                 },
+                onDismiss = {
+                    showBagModal = false
+                    engine.isPaused = false
+                }
+            )
+        }
+
+        if (showForgeModal) {
+            ForgeAnvilModal(
+                weapons = hud.weapons,
+                activeIndex = hud.activeWeaponIndex,
                 onForge = { primaryIdx, catalystIdx ->
                     val outcome = engine.forgeWeapons(primaryIdx, catalystIdx)
                     hud = engine.snapshotHud(measuredFps)
                     outcome
                 },
+                onDismiss = {
+                    showForgeModal = false
+                    engine.isPaused = false
+                }
+            )
+        }
+
+        if (showMerchantModal) {
+            MerchantShopModal(
+                gold = hud.gold,
+                merchantOffers = hud.merchantOffers,
+                merchantRefreshCost = hud.merchantRefreshCost,
                 onBuyMerchantOffer = { offerId ->
                     val bought = engine.buyMerchantOffer(offerId)
                     hud = engine.snapshotHud(measuredFps)
                     if (bought && engine.pendingSkillBook != null) {
-                        showForgeModal = false
+                        showMerchantModal = false
                     }
                 },
                 onRefreshMerchant = {
@@ -800,7 +850,7 @@ fun GameplayScreen(
                     hud = engine.snapshotHud(measuredFps)
                 },
                 onDismiss = {
-                    showForgeModal = false
+                    showMerchantModal = false
                     engine.isPaused = false
                 }
             )
@@ -847,7 +897,7 @@ fun GameplayScreen(
             )
         }
 
-        if (hud.isPaused && !showForgeModal && !showKeybindEditor && hud.pendingSkillBook == null && hud.activeEvent == null && hud.relicChoices.isEmpty() && hud.runSummary == null) {
+        if (hud.isPaused && !showBagModal && !showForgeModal && !showMerchantModal && !showKeybindEditor && hud.pendingSkillBook == null && hud.activeEvent == null && hud.relicChoices.isEmpty() && hud.runSummary == null) {
             PauseOverlayModal(
                 hud = hud,
                 controlSettings = controlSettings,
@@ -1244,36 +1294,25 @@ private fun PixelVitalBar(
 }
 
 @Composable
-private fun WeaponSynthesisModal(
+private fun BackpackModal(
     weapons: List<WeaponInstance>,
     activeIndex: Int,
     maxBagSlots: Int,
     ownedRelics: List<RoguelikeRelic>,
-    gold: Int,
-    merchantOffers: List<InRunShopOffer>,
-    merchantRefreshCost: Int,
     onSelectWeapon: (Int) -> Unit,
     onDropWeapon: (Int) -> Unit,
-    onForge: (primaryIndex: Int, catalystIndex: Int) -> ForgeOutcome,
-    onBuyMerchantOffer: (String) -> Unit,
-    onRefreshMerchant: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
-    var primaryIdx by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.isNotEmpty()) 0 else null) }
-    var catalystIdx by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.size >= 2) 1 else null) }
-    var lastOutcome by remember { mutableStateOf<ForgeOutcome?>(null) }
-    var forgeFxEvent by remember { mutableStateOf<CelebrationFxEvent?>(null) }
-    val hasBookInShop = merchantOffers.any { !it.sold && it.skillBook != null }
 
     Box(
         modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.90f).widthIn(max = 750.dp),
+            modifier = Modifier.fillMaxWidth(0.86f).widthIn(max = 680.dp),
             color = SpireSurface,
-            border = BorderStroke(1.5.dp, AmberGold),
+            border = BorderStroke(1.5.dp, CyberCyan.copy(alpha = 0.85f)),
             shape = RoundedCornerShape(14.dp)
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1282,12 +1321,12 @@ private fun WeaponSynthesisModal(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Default.Handyman, contentDescription = "背包与星炉", tint = AmberGold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Inventory2, contentDescription = "背包", tint = CyberCyan)
                         Text(
-                            text = "背包(${weapons.size}/$maxBagSlots)",
+                            text = "行囊 (${weapons.size}/$maxBagSlots)",
                             style = MaterialTheme.typography.titleMedium,
-                            color = AmberGold,
+                            color = CyberCyan,
                             fontWeight = FontWeight.Bold
                         )
                         Button(
@@ -1298,7 +1337,7 @@ private fun WeaponSynthesisModal(
                             ),
                             modifier = Modifier.height(48.dp).testTag("bag_tab_weapons")
                         ) {
-                            Text("武器锻造", fontWeight = FontWeight.Bold)
+                            Text("武器行囊", fontWeight = FontWeight.Bold)
                         }
                         Button(
                             onClick = { selectedTab = 1 },
@@ -1308,307 +1347,127 @@ private fun WeaponSynthesisModal(
                             ),
                             modifier = Modifier.height(48.dp).testTag("bag_tab_buffs")
                         ) {
-                            Text("Buff(${ownedRelics.size})", fontWeight = FontWeight.Bold)
-                        }
-                        Button(
-                            onClick = { selectedTab = 2 },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selectedTab == 2) EmeraldVital else SpireSurfaceElevated,
-                                contentColor = if (selectedTab == 2) SpireVoid else TextPrimary
-                            ),
-                            modifier = Modifier.height(48.dp).testTag("bag_tab_merchant")
-                        ) {
-                            Text(if (hasBookInShop) "行商(秘籍)" else "地牢行商", fontWeight = FontWeight.Bold)
+                            Text("已获 Buff (${ownedRelics.size})", fontWeight = FontWeight.Bold)
                         }
                     }
-                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_forge_button")) {
+                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_bag_button")) {
                         Icon(Icons.Default.Close, contentDescription = "关闭", tint = TextSecondary)
                     }
                 }
 
                 if (selectedTab == 0) {
                     Text(
-                        text = "选择主武器与祭品即可开炉升阶，初始专属武器不可丢弃或作为祭品。",
+                        text = "锻造武器与购买秘籍请前往地图中偶遇的「星炉锻造台」或「地牢行商」。",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
-
-                    lastOutcome?.let { out ->
-                        Surface(
-                            color = if (out.success) EmeraldVital.copy(alpha = 0.16f) else CrimsonMoon.copy(alpha = 0.18f),
-                            border = BorderStroke(1.2.dp, if (out.success) EmeraldVital else CrimsonMoon),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("forge_outcome_banner")
-                        ) {
-                            Text(
-                                text = out.message,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (out.success) EmeraldVital else Color(0xFFFF9FB2),
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        LazyColumn(
-                            modifier = Modifier.weight(1.32f).height(205.dp),
-                            verticalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            itemsIndexed(weapons) { idx, wpn ->
-                                val isPrimary = idx == primaryIdx
-                                val isCatalyst = idx == catalystIdx
-                                val wpnBmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
-                                Surface(
-                                    color = when {
-                                        isPrimary -> AmberGold.copy(alpha = 0.18f)
-                                        isCatalyst -> ArcaneViolet.copy(alpha = 0.22f)
-                                        else -> SpireSurfaceElevated
-                                    },
-                                    border = BorderStroke(
-                                        1.3.dp,
-                                        when {
-                                            isPrimary -> AmberGold
-                                            isCatalyst -> ArcaneViolet
-                                            else -> wpn.rarity.color.copy(alpha = 0.65f)
-                                        }
-                                    ),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable {
-                                            onSelectWeapon(idx)
-                                            when {
-                                                primaryIdx == idx -> primaryIdx = null
-                                                catalystIdx == idx -> catalystIdx = null
-                                                wpn.isSignature -> {
-                                                    // Exclusive signature weapon can only be primary, never catalyst!
-                                                    primaryIdx = idx
-                                                }
-                                                primaryIdx == null -> primaryIdx = idx
-                                                catalystIdx == null -> catalystIdx = idx
-                                                else -> {
-                                                    if (weapons.getOrNull(catalystIdx ?: -1)?.isSignature == true) {
-                                                        catalystIdx = idx
-                                                    } else {
-                                                        primaryIdx = catalystIdx
-                                                        catalystIdx = idx
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        .testTag("bag_weapon_$idx")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(42.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(wpn.rarity.color.copy(alpha = 0.18f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Image(
-                                                bitmap = wpnBmp,
-                                                contentDescription = wpn.displayName,
-                                                contentScale = ContentScale.Fit,
-                                                filterQuality = FilterQuality.None,
-                                                modifier = Modifier.fillMaxSize().padding(3.dp)
-                                            )
-                                        }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "[${wpn.rarity.label}] ${wpn.displayName}${if (idx == activeIndex) " (装备中)" else ""}",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = wpn.rarity.color,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            val affixStr = if (wpn.affixes.isNotEmpty()) "  ${wpn.affixes.joinToString("/") { it.label }}" else ""
-                                            Text(
-                                                text = "${wpn.template.trajectory.label}  攻${wpn.effectiveDamage}  弹${wpn.effectiveProjectileCount}$affixStr",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = TextSecondary
-                                            )
-                                        }
-                                        if (isPrimary) {
-                                            Surface(color = AmberGold.copy(alpha = 0.25f), shape = RoundedCornerShape(5.dp)) {
-                                                Text("主武", style = MaterialTheme.typography.labelSmall, color = AmberGold, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                            }
-                                        } else if (isCatalyst) {
-                                            Surface(color = ArcaneViolet.copy(alpha = 0.28f), shape = RoundedCornerShape(5.dp)) {
-                                                Text("祭品", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD8B4FE), fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                            }
-                                        }
-                                        if (wpn.isSignature) {
-                                            val lockIcon = remember { PixelSpriteAtlas.hudIcon("lock") }
-                                            Surface(
-                                                color = AmberGold.copy(alpha = 0.18f),
-                                                border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.75f)),
-                                                shape = RoundedCornerShape(6.dp),
-                                                modifier = Modifier.testTag("signature_lock_badge_$idx")
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                                ) {
-                                                    Image(
-                                                        bitmap = lockIcon,
-                                                        contentDescription = "专属绑定",
-                                                        filterQuality = FilterQuality.None,
-                                                        modifier = Modifier.size(12.dp)
-                                                    )
-                                                    Text(
-                                                        text = "专属",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = AmberGold,
-                                                        fontWeight = FontWeight.Black
-                                                    )
-                                                }
-                                            }
-                                        } else if (weapons.size > 1) {
-                                            IconButton(
-                                                onClick = { onDropWeapon(idx) },
-                                                modifier = Modifier.testTag("drop_weapon_$idx")
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.DeleteOutline,
-                                                    contentDescription = "丢弃武器",
-                                                    tint = CrimsonMoon.copy(alpha = 0.85f)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(0.95f),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val wPrimary = primaryIdx?.let { weapons.getOrNull(it) }
-                            val wCatalyst = catalystIdx?.let { weapons.getOrNull(it) }
-                            val preview = if (wPrimary != null && wCatalyst != null && primaryIdx != catalystIdx) {
-                                WeaponCatalog.previewForge(wPrimary, wCatalyst)
-                            } else null
-
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().height(230.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        itemsIndexed(weapons) { idx, wpn ->
+                            val isActive = idx == activeIndex
+                            val wpnBmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
                             Surface(
-                                color = SpireVoid,
-                                border = BorderStroke(1.2.dp, preview?.targetRarity?.color ?: SpireBorder),
+                                color = if (isActive) wpn.rarity.color.copy(alpha = 0.16f) else SpireSurfaceElevated,
+                                border = BorderStroke(
+                                    if (isActive) 1.6.dp else 1.1.dp,
+                                    wpn.rarity.color.copy(alpha = if (isActive) 0.95f else 0.6f)
+                                ),
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelectWeapon(idx) }
+                                    .testTag("bag_weapon_$idx")
                             ) {
-                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text("阶梯星炉预览", style = MaterialTheme.typography.labelLarge, color = AmberGold, fontWeight = FontWeight.Bold)
-                                    if (preview != null) {
-                                        val rateColor = when {
-                                            preview.successPercent >= 60 -> EmeraldVital
-                                            preview.successPercent >= 32 -> AmberGold
-                                            else -> CrimsonMoon
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(wpn.rarity.color.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            bitmap = wpnBmp,
+                                            contentDescription = wpn.displayName,
+                                            contentScale = ContentScale.Fit,
+                                            filterQuality = FilterQuality.None,
+                                            modifier = Modifier.fillMaxSize().padding(3.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "[${wpn.rarity.label}] ${wpn.displayName}${if (isActive) " (装备中)" else ""}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = wpn.rarity.color,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        val affixStr = if (wpn.affixes.isNotEmpty()) "  ${wpn.affixes.joinToString("/") { it.label }}" else ""
+                                        Text(
+                                            text = "${wpn.template.trajectory.label}  攻${wpn.effectiveDamage}  弹${wpn.effectiveProjectileCount}  耗蓝${wpn.effectiveEnergyCost}$affixStr",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                    if (wpn.isSignature) {
+                                        val lockIcon = remember { PixelSpriteAtlas.hudIcon("lock") }
+                                        Surface(
+                                            color = AmberGold.copy(alpha = 0.18f),
+                                            border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.75f)),
+                                            shape = RoundedCornerShape(6.dp),
+                                            modifier = Modifier.testTag("signature_lock_badge_$idx")
                                         ) {
-                                            Text(
-                                                text = "目标：[${preview.targetRarity.label}] ${preview.resultNamePreview}",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = preview.targetRarity.color,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Surface(
-                                                color = rateColor.copy(alpha = 0.2f),
-                                                border = BorderStroke(1.dp, rateColor),
-                                                shape = RoundedCornerShape(6.dp)
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                                             ) {
+                                                Image(
+                                                    bitmap = lockIcon,
+                                                    contentDescription = "专属绑定",
+                                                    filterQuality = FilterQuality.None,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
                                                 Text(
-                                                    text = "成功率 ${preview.successPercent}%",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = rateColor,
-                                                    fontWeight = FontWeight.Black,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    text = "专属",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = AmberGold,
+                                                    fontWeight = FontWeight.Black
                                                 )
                                             }
                                         }
-                                        Text(
-                                            text = preview.breakdown.joinToString("  "),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = CyberCyan
-                                        )
-                                        Text(
-                                            text = "失败时祭品碎裂并返还少量金币魂晶，主武器保留。",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextSecondary
-                                        )
-                                    } else {
-                                        Text(
-                                            "选择主武器与祭品查看升阶成功率，同品质锻造成功率更高。",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = TextSecondary
-                                        )
+                                    } else if (weapons.size > 1) {
+                                        IconButton(
+                                            onClick = { onDropWeapon(idx) },
+                                            modifier = Modifier.testTag("drop_weapon_$idx")
+                                        ) {
+                                            Icon(
+                                                Icons.Default.DeleteOutline,
+                                                contentDescription = "丢弃武器",
+                                                tint = CrimsonMoon.copy(alpha = 0.85f)
+                                            )
+                                        }
                                     }
                                 }
                             }
-
-                            Button(
-                                onClick = {
-                                    val a = primaryIdx
-                                    val b = catalystIdx
-                                    if (a != null && b != null && a != b) {
-                                        val res = onForge(a, b)
-                                        lastOutcome = res
-                                        forgeFxEvent = if (res.success && res.forgedWeapon != null) {
-                                            val fw = res.forgedWeapon
-                                            val isMythic = fw.rarity == com.example.game.catalog.WeaponRarity.MYTHIC
-                                            CelebrationFxEvent(
-                                                id = System.nanoTime(),
-                                                kind = if (isMythic) CelebrationKind.FORGE_MYTHIC else CelebrationKind.FORGE_SUCCESS,
-                                                title = if (isMythic) "✦ 神话神兵诞世！" else "★ 锻造升阶成功！",
-                                                subtitle = "[${fw.rarity.label}] ${fw.displayName}",
-                                                accentColor = fw.rarity.color
-                                            )
-                                        } else {
-                                            CelebrationFxEvent(
-                                                id = System.nanoTime(),
-                                                kind = CelebrationKind.FORGE_FAIL,
-                                                title = "✖ 星炉熔铸碎裂",
-                                                subtitle = "祭品化作 +${res.refundGold}金 +${res.refundShards}魂晶（主武保留）",
-                                                accentColor = CrimsonMoon
-                                            )
-                                        }
-                                        primaryIdx = 0
-                                        catalystIdx = null
-                                    }
-                                },
-                                enabled = primaryIdx != null && catalystIdx != null && primaryIdx != catalystIdx && wCatalyst?.isSignature != true,
-                                colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("confirm_synthesize_button")
-                            ) {
-                                Icon(Icons.Default.AutoAwesome, contentDescription = "开炉锻造", modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = if (preview != null) "开炉锻造 (${preview.successPercent}%)" else "开炉锻造",
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
                         }
                     }
-                } else if (selectedTab == 1) {
+                } else {
                     if (ownedRelics.isEmpty()) {
                         Box(
-                            modifier = Modifier.fillMaxWidth().height(190.dp),
+                            modifier = Modifier.fillMaxWidth().height(210.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text("暂未获得增益 Buff，通关每层传送门即可三选一获取！", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
                         }
                     } else {
                         LazyColumn(
-                            modifier = Modifier.fillMaxWidth().height(195.dp),
+                            modifier = Modifier.fillMaxWidth().height(230.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             itemsIndexed(ownedRelics) { idx, relic ->
@@ -1635,14 +1494,335 @@ private fun WeaponSynthesisModal(
                             }
                         }
                     }
-                } else {
-                    InRunMerchantShopPane(
-                        gold = gold,
-                        refreshCost = merchantRefreshCost,
-                        offers = merchantOffers,
-                        onBuyOffer = onBuyMerchantOffer,
-                        onRefreshShop = onRefreshMerchant
-                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ForgeAnvilModal(
+    weapons: List<WeaponInstance>,
+    activeIndex: Int,
+    onForge: (primaryIndex: Int, catalystIndex: Int) -> ForgeOutcome,
+    onDismiss: () -> Unit
+) {
+    var primaryIdx by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.isNotEmpty()) 0 else null) }
+    var catalystIdx by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.size >= 2) 1 else null) }
+    var lastOutcome by remember { mutableStateOf<ForgeOutcome?>(null) }
+    var forgeFxEvent by remember { mutableStateOf<CelebrationFxEvent?>(null) }
+
+    Box(
+        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 760.dp),
+            color = SpireSurface,
+            border = BorderStroke(1.5.dp, AmberGold),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Handyman, contentDescription = "星炉锻造台", tint = AmberGold)
+                        Column {
+                            Text(
+                                text = "星炉锻造台",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = AmberGold,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "高阶祭品可稳定升阶并有极小概率跳阶突破（上限为高阶+1），专属武器不可作为祭品。",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_forge_button")) {
+                        Icon(Icons.Default.Close, contentDescription = "关闭", tint = TextSecondary)
+                    }
+                }
+
+                lastOutcome?.let { out ->
+                    Surface(
+                        color = if (out.success) EmeraldVital.copy(alpha = 0.16f) else CrimsonMoon.copy(alpha = 0.18f),
+                        border = BorderStroke(1.2.dp, if (out.success) EmeraldVital else CrimsonMoon),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("forge_outcome_banner")
+                    ) {
+                        Text(
+                            text = out.message,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (out.success) EmeraldVital else Color(0xFFFF9FB2),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyColumn(
+                        modifier = Modifier.weight(1.28f).height(215.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        itemsIndexed(weapons) { idx, wpn ->
+                            val isPrimary = idx == primaryIdx
+                            val isCatalyst = idx == catalystIdx
+                            val wpnBmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
+                            Surface(
+                                color = when {
+                                    isPrimary -> AmberGold.copy(alpha = 0.18f)
+                                    isCatalyst -> ArcaneViolet.copy(alpha = 0.22f)
+                                    else -> SpireSurfaceElevated
+                                },
+                                border = BorderStroke(
+                                    1.3.dp,
+                                    when {
+                                        isPrimary -> AmberGold
+                                        isCatalyst -> ArcaneViolet
+                                        else -> wpn.rarity.color.copy(alpha = 0.65f)
+                                    }
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        when {
+                                            primaryIdx == idx -> primaryIdx = null
+                                            catalystIdx == idx -> catalystIdx = null
+                                            wpn.isSignature -> primaryIdx = idx
+                                            primaryIdx == null -> primaryIdx = idx
+                                            catalystIdx == null -> catalystIdx = idx
+                                            else -> {
+                                                if (weapons.getOrNull(catalystIdx ?: -1)?.isSignature == true) {
+                                                    catalystIdx = idx
+                                                } else {
+                                                    primaryIdx = catalystIdx
+                                                    catalystIdx = idx
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .testTag("forge_weapon_$idx")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(wpn.rarity.color.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            bitmap = wpnBmp,
+                                            contentDescription = wpn.displayName,
+                                            contentScale = ContentScale.Fit,
+                                            filterQuality = FilterQuality.None,
+                                            modifier = Modifier.fillMaxSize().padding(3.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "[${wpn.rarity.label}] ${wpn.displayName}${if (idx == activeIndex) " (装备中)" else ""}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = wpn.rarity.color,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        val affixStr = if (wpn.affixes.isNotEmpty()) "  ${wpn.affixes.joinToString("/") { it.label }}" else ""
+                                        Text(
+                                            text = "${wpn.template.trajectory.label}  攻${wpn.effectiveDamage}  弹${wpn.effectiveProjectileCount}$affixStr",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = TextSecondary
+                                        )
+                                    }
+                                    if (isPrimary) {
+                                        Surface(color = AmberGold.copy(alpha = 0.25f), shape = RoundedCornerShape(5.dp)) {
+                                            Text("主武", style = MaterialTheme.typography.labelSmall, color = AmberGold, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                        }
+                                    } else if (isCatalyst) {
+                                        Surface(color = ArcaneViolet.copy(alpha = 0.28f), shape = RoundedCornerShape(5.dp)) {
+                                            Text("祭品", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD8B4FE), fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                        }
+                                    }
+                                    if (wpn.isSignature) {
+                                        val lockIcon = remember { PixelSpriteAtlas.hudIcon("lock") }
+                                        Surface(
+                                            color = AmberGold.copy(alpha = 0.18f),
+                                            border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.75f)),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Image(
+                                                    bitmap = lockIcon,
+                                                    contentDescription = "专属绑定",
+                                                    filterQuality = FilterQuality.None,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Text("专属", style = MaterialTheme.typography.labelSmall, color = AmberGold, fontWeight = FontWeight.Black)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1.02f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val wPrimary = primaryIdx?.let { weapons.getOrNull(it) }
+                        val wCatalyst = catalystIdx?.let { weapons.getOrNull(it) }
+                        val preview = if (wPrimary != null && wCatalyst != null && primaryIdx != catalystIdx) {
+                            WeaponCatalog.previewForge(wPrimary, wCatalyst)
+                        } else null
+
+                        Surface(
+                            color = SpireVoid,
+                            border = BorderStroke(1.2.dp, preview?.targetRarity?.color ?: SpireBorder),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (preview != null) {
+                                    val rateColor = when {
+                                        preview.successChance >= 0.65f -> EmeraldVital
+                                        preview.successChance >= 0.30f -> AmberGold
+                                        else -> CrimsonMoon
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "最高 [${preview.targetRarity.label}] ${preview.resultNamePreview}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = preview.targetRarity.color,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Surface(
+                                            color = rateColor.copy(alpha = 0.2f),
+                                            border = BorderStroke(1.dp, rateColor),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "升阶概率 ${preview.formattedTotalSuccess()}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = rateColor,
+                                                fontWeight = FontWeight.Black,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    // Multi-tier probability breakdown row
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        items(preview.outcomes) { outcome ->
+                                            val isFail = outcome.tierGain <= 0
+                                            val isJackpot = outcome.tierGain >= 2 && outcome.probability < 0.05f
+                                            val chipColor = when {
+                                                isFail -> TextSecondary
+                                                isJackpot -> AmberGold
+                                                else -> outcome.targetRarity.color
+                                            }
+                                            val labelText = if (isFail) {
+                                                "不升阶 ${outcome.formattedPercent()}"
+                                            } else {
+                                                "${if (isJackpot) "★" else "→"}${outcome.targetRarity.label} ${outcome.formattedPercent()}"
+                                            }
+                                            Surface(
+                                                color = chipColor.copy(alpha = if (isFail) 0.14f else 0.20f),
+                                                border = BorderStroke(1.dp, chipColor.copy(alpha = 0.72f)),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = labelText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = chipColor,
+                                                    fontWeight = if (isJackpot) FontWeight.Black else FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = preview.breakdown.joinToString("  "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CyberCyan
+                                    )
+                                    Text(
+                                        text = "未升阶时祭品碎裂并返还金币与魂晶，主武器始终保留。",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary
+                                    )
+                                } else {
+                                    Text("阶梯星炉预览", style = MaterialTheme.typography.labelLarge, color = AmberGold, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "选择主武器与祭品即可查看各品质升阶概率分布。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = {
+                                val a = primaryIdx
+                                val b = catalystIdx
+                                if (a != null && b != null && a != b) {
+                                    val res = onForge(a, b)
+                                    lastOutcome = res
+                                    forgeFxEvent = if (res.success && res.forgedWeapon != null) {
+                                        val fw = res.forgedWeapon
+                                        val isMythic = fw.rarity == com.example.game.catalog.WeaponRarity.MYTHIC
+                                        CelebrationFxEvent(
+                                            id = System.nanoTime(),
+                                            kind = if (isMythic) CelebrationKind.FORGE_MYTHIC else CelebrationKind.FORGE_SUCCESS,
+                                            title = if (isMythic) "✦ 神话神兵诞世！" else "★ 锻造升阶成功！",
+                                            subtitle = "[${fw.rarity.label}] ${fw.displayName}",
+                                            accentColor = fw.rarity.color
+                                        )
+                                    } else {
+                                        CelebrationFxEvent(
+                                            id = System.nanoTime(),
+                                            kind = CelebrationKind.FORGE_FAIL,
+                                            title = "✖ 星炉未触发升阶",
+                                            subtitle = "祭品化作 +${res.refundGold}金 +${res.refundShards}魂晶（主武保留）",
+                                            accentColor = CrimsonMoon
+                                        )
+                                    }
+                                    primaryIdx = 0
+                                    catalystIdx = null
+                                }
+                            },
+                            enabled = primaryIdx != null && catalystIdx != null && primaryIdx != catalystIdx && wCatalyst?.isSignature != true,
+                            colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
+                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("confirm_synthesize_button")
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = "开炉锻造", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (preview != null) "开炉锻造 (升阶 ${preview.formattedTotalSuccess()})" else "开炉锻造",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1651,6 +1831,51 @@ private fun WeaponSynthesisModal(
             event = forgeFxEvent,
             onFinished = { forgeFxEvent = null }
         )
+    }
+}
+
+@Composable
+private fun MerchantShopModal(
+    gold: Int,
+    merchantOffers: List<InRunShopOffer>,
+    merchantRefreshCost: Int,
+    onBuyMerchantOffer: (String) -> Unit,
+    onRefreshMerchant: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(0.76f).widthIn(max = 560.dp),
+            color = SpireSurface,
+            border = BorderStroke(1.5.dp, EmeraldVital),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Storefront, contentDescription = "地牢行商", tint = EmeraldVital)
+                        Text("地牢行商", style = MaterialTheme.typography.titleMedium, color = EmeraldVital, fontWeight = FontWeight.Bold)
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_merchant_button")) {
+                        Icon(Icons.Default.Close, contentDescription = "关闭", tint = TextSecondary)
+                    }
+                }
+                InRunMerchantShopPane(
+                    gold = gold,
+                    refreshCost = merchantRefreshCost,
+                    offers = merchantOffers,
+                    onBuyOffer = onBuyMerchantOffer,
+                    onRefreshShop = onRefreshMerchant
+                )
+            }
+        }
     }
 }
 

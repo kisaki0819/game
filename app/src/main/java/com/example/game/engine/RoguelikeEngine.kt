@@ -897,7 +897,6 @@ class RoguelikeEngine(
         }
 
         buildProceduralMapGeometry(mapLayout)
-        props.add(InteractiveProp("anvil_$floor", "anvil", "武器熔炉", worldWidth * 0.14f, worldHeight * 0.5f))
 
         if (resumeCleared) {
             spawnFloorClearProps()
@@ -1056,7 +1055,9 @@ class RoguelikeEngine(
                 EnemyKind.FROST_ELEMENTAL,
                 EnemyKind.SHADOW_ASSASSIN,
                 EnemyKind.GOBLIN_BOMBER,
-                EnemyKind.SHIELD_JUGGERNAUT
+                EnemyKind.SHIELD_JUGGERNAUT,
+                EnemyKind.MAGMA_GEOMANCER,
+                EnemyKind.FROST_WEAVER
             )
             repeat((2 + floor / 4).coerceAtMost(4)) { idx ->
                 val gx = worldWidth * (0.22f + idx * 0.18f).coerceAtMost(0.84f)
@@ -1079,6 +1080,8 @@ class RoguelikeEngine(
                 add(EnemyKind.RAIL_SNIPER)
                 add(EnemyKind.FROST_ELEMENTAL)
                 add(EnemyKind.SHIELD_JUGGERNAUT)
+                add(EnemyKind.MAGMA_GEOMANCER)
+                add(EnemyKind.FROST_WEAVER)
             }
             if (floor >= 2) {
                 add(EnemyKind.VOID_KNIGHT)
@@ -1149,6 +1152,8 @@ class RoguelikeEngine(
             EnemyKind.GOBLIN_BOMBER -> 92
             EnemyKind.ABYSS_NECROMANCER -> 112
             EnemyKind.SHIELD_JUGGERNAUT -> 225
+            EnemyKind.MAGMA_GEOMANCER -> 104
+            EnemyKind.FROST_WEAVER -> 98
             EnemyKind.ELITE_VALKYRIE -> 240
             EnemyKind.BOSS_OVERLORD -> 1850
             EnemyKind.BOSS_CRIMSON_EMPRESS -> 1700
@@ -1168,6 +1173,8 @@ class RoguelikeEngine(
             EnemyKind.GOBLIN_BOMBER -> 126f
             EnemyKind.ABYSS_NECROMANCER -> 112f
             EnemyKind.SHIELD_JUGGERNAUT -> 104f
+            EnemyKind.MAGMA_GEOMANCER -> 114f
+            EnemyKind.FROST_WEAVER -> 118f
             EnemyKind.ELITE_VALKYRIE -> 188f
             EnemyKind.BOSS_OVERLORD -> 128f
             EnemyKind.BOSS_CRIMSON_EMPRESS -> 156f
@@ -1176,6 +1183,8 @@ class RoguelikeEngine(
         val baseDmg = when (kind) {
             EnemyKind.MECHA_TURRET, EnemyKind.SHIELD_JUGGERNAUT -> 17
             EnemyKind.GOBLIN_BOMBER, EnemyKind.ABYSS_NECROMANCER -> 15
+            EnemyKind.MAGMA_GEOMANCER -> 14
+            EnemyKind.FROST_WEAVER -> 13
             EnemyKind.SHADOW_ASSASSIN, EnemyKind.RAIL_SNIPER -> 14
             EnemyKind.ELITE_VALKYRIE -> 17
             else -> 11
@@ -1184,6 +1193,7 @@ class RoguelikeEngine(
             EnemyKind.SHIELD_JUGGERNAUT -> 31f
             EnemyKind.MECHA_TURRET, EnemyKind.ELITE_VALKYRIE -> 28f
             EnemyKind.GOBLIN_BOMBER, EnemyKind.ABYSS_NECROMANCER -> 24f
+            EnemyKind.MAGMA_GEOMANCER, EnemyKind.FROST_WEAVER -> 23f
             EnemyKind.VENOM_SPIDER, EnemyKind.SHADOW_ASSASSIN -> 20f
             else -> 22f
         }
@@ -1316,6 +1326,7 @@ class RoguelikeEngine(
         boostHazardTimer = max(0f, boostHazardTimer - dt)
 
         updateTemporaryObstacles(dt)
+        updateTemporaryHazardZones(dt)
         updatePlayerMovement(dt)
         updateAimAndFire(dt)
         updatePet(dt)
@@ -1347,6 +1358,41 @@ class RoguelikeEngine(
         }
     }
 
+    private fun updateTemporaryHazardZones(dt: Float) {
+        val iter = hazardZones.iterator()
+        while (iter.hasNext()) {
+            val hz = iter.next()
+            if (hz.lifeTimer > 0f) {
+                hz.lifeTimer -= dt
+                if (hz.lifeTimer <= 0f) {
+                    val burstCol = when (hz.kind) {
+                        HazardTileKind.LAVA -> 0xFFFF6B35.toInt()
+                        HazardTileKind.FROST -> 0xFF67E8F9.toInt()
+                        HazardTileKind.BOOST -> 0xFF34D399.toInt()
+                    }
+                    spawnBurst(hz.x, hz.y, burstCol, 6)
+                    iter.remove()
+                }
+            }
+        }
+    }
+
+    private fun addTemporaryHazardZone(x: Float, y: Float, radius: Float, kind: HazardTileKind, duration: Float) {
+        if (hazardZones.size >= 10) {
+            val oldestTempIdx = hazardZones.indexOfFirst { it.lifeTimer > 0f }
+            if (oldestTempIdx >= 0) hazardZones.removeAt(oldestTempIdx) else return
+        }
+        val zx = x.coerceIn(wallThickness + 68f, worldWidth - wallThickness - 68f)
+        val zy = y.coerceIn(wallThickness + 68f, worldHeight - wallThickness - 68f)
+        hazardZones.add(FloorHazardZone(zx, zy, radius, kind, lifeTimer = duration, maxLife = duration))
+        val col = when (kind) {
+            HazardTileKind.LAVA -> 0xFFFF6B35.toInt()
+            HazardTileKind.FROST -> 0xFF67E8F9.toInt()
+            HazardTileKind.BOOST -> 0xFF34D399.toInt()
+        }
+        spawnBurst(zx, zy, col, 12)
+    }
+
     private fun updatePlayerMovement(dt: Float) {
         // Check floor hazard/boost zones under the player
         for (hz in hazardZones.toList()) {
@@ -1361,6 +1407,22 @@ class RoguelikeEngine(
                     }
                     HazardTileKind.FROST -> {
                         frostHazardSlowTimer = 0.25f
+                        if (particles.size < 110 && rng.nextFloat() < dt * 10f) {
+                            particles.add(
+                                ParticleFx(
+                                    x = playerX + (rng.nextFloat() - 0.5f) * 20f,
+                                    y = playerY + 20f,
+                                    vx = (rng.nextFloat() - 0.5f) * 32f,
+                                    vy = -22f - rng.nextFloat() * 18f,
+                                    size = 4.5f,
+                                    colorHex = 0xFFBAE6FD.toInt(),
+                                    life = 0.28f,
+                                    maxLife = 0.28f,
+                                    isStreak = false,
+                                    drag = 3.5f
+                                )
+                            )
+                        }
                     }
                     HazardTileKind.BOOST -> {
                         boostHazardTimer = 0.35f
@@ -2103,6 +2165,38 @@ class RoguelikeEngine(
                     moveVx = ux * spd * f
                     moveVy = uy * spd * f
                 }
+                EnemyKind.MAGMA_GEOMANCER -> {
+                    // Zone caster: summons temporary molten lava pools ahead of the player
+                    val f = if (dist < 240f) -0.55f else if (dist > 430f) 0.85f else 0.10f
+                    moveVx = (ux * f + px * 0.55f) * spd
+                    moveVy = (uy * f + py * 0.55f) * spd
+                    if (e.specialTimer <= 0f) {
+                        e.specialTimer = 4.4f * floorFireCdScale()
+                        addTemporaryHazardZone(
+                            x = playerX + playerVelX * 0.35f,
+                            y = playerY + playerVelY * 0.35f,
+                            radius = 62f,
+                            kind = HazardTileKind.LAVA,
+                            duration = 7.5f
+                        )
+                    }
+                }
+                EnemyKind.FROST_WEAVER -> {
+                    // Zone caster: lays down temporary glacial frost slow fields
+                    val f = if (dist < 220f) -0.50f else if (dist > 400f) 0.82f else 0.10f
+                    moveVx = (ux * f + px * 0.70f) * spd
+                    moveVy = (uy * f + py * 0.70f) * spd
+                    if (e.specialTimer <= 0f) {
+                        e.specialTimer = 4.2f * floorFireCdScale()
+                        addTemporaryHazardZone(
+                            x = playerX + playerVelX * 0.35f,
+                            y = playerY + playerVelY * 0.35f,
+                            radius = 68f,
+                            kind = HazardTileKind.FROST,
+                            duration = 7.5f
+                        )
+                    }
+                }
                 EnemyKind.FROST_ELEMENTAL -> {
                     val radial = if (dist < 190f) -0.4f else if (dist > 340f) 0.75f else 0.1f
                     moveVx = (ux * radial + px * 0.85f) * spd
@@ -2312,6 +2406,17 @@ class RoguelikeEngine(
                     spawnEnemyBullet(e.x, e.y, angleToPlayer + i * 0.28f, 260f * spdScale, 12.5f, dmg + 3, 0xFF38BDF8.toInt())
                 }
             }
+            EnemyKind.MAGMA_GEOMANCER -> {
+                e.attackTimer = 2.05f * cdScale
+                for (i in -1..1) {
+                    spawnEnemyBullet(e.x, e.y, angleToPlayer + i * 0.24f, 290f * spdScale, 8f, dmg, 0xFFFF6B35.toInt())
+                }
+            }
+            EnemyKind.FROST_WEAVER -> {
+                e.attackTimer = 1.90f * cdScale
+                spawnEnemyBullet(e.x, e.y, angleToPlayer - 0.12f, 370f * spdScale, 6.5f, dmg, 0xFF67E8F9.toInt())
+                spawnEnemyBullet(e.x, e.y, angleToPlayer + 0.12f, 370f * spdScale, 6.5f, dmg, 0xFF67E8F9.toInt())
+            }
             EnemyKind.ELITE_VALKYRIE -> {
                 e.attackTimer = 1.45f * cdScale
                 e.patternPhase++
@@ -2503,14 +2608,13 @@ class RoguelikeEngine(
                     2 -> {
                         // Spawns temporary Frost/Lava Hazard Zone under player + Telegraphed Snipe!
                         e.attackTimer = 1.45f * cdScale * rageCd
-                        if (hazardZones.size < 7) {
-                            hazardZones.add(
-                                FloorHazardZone(
-                                    x = playerX.coerceIn(wallThickness + 80f, worldWidth - wallThickness - 80f),
-                                    y = playerY.coerceIn(wallThickness + 80f, worldHeight - wallThickness - 80f),
-                                    radius = 74f,
-                                    kind = if (p >= 2) HazardTileKind.LAVA else HazardTileKind.FROST
-                                )
+                        if (hazardZones.size < 10) {
+                            addTemporaryHazardZone(
+                                x = playerX,
+                                y = playerY,
+                                radius = 74f,
+                                kind = if (p >= 2) HazardTileKind.LAVA else HazardTileKind.FROST,
+                                duration = 10f
                             )
                         }
                         bossTelegraphs.add(
@@ -3241,11 +3345,71 @@ class RoguelikeEngine(
         }
     }
 
+    private fun findSafePropPos(prefX: Float, prefY: Float, minPropSpacing: Float = 96f): Pair<Float, Float> {
+        val minX = wallThickness + 80f
+        val maxX = worldWidth - wallThickness - 80f
+        val minY = wallThickness + 80f
+        val maxY = worldHeight - wallThickness - 80f
+
+        fun isValid(cx: Float, cy: Float, spacing: Float): Boolean {
+            if (cx !in minX..maxX || cy !in minY..maxY) return false
+            if (collidesObstacle(cx, cy, 46f)) return false
+            if (props.any { !it.used && hypot(it.x - cx, it.y - cy) < spacing }) return false
+            return true
+        }
+
+        val px = prefX.coerceIn(minX, maxX)
+        val py = prefY.coerceIn(minY, maxY)
+        if (isValid(px, py, minPropSpacing) && hypot(px - playerX, py - playerY) >= 72f) {
+            return px to py
+        }
+        val radii = floatArrayOf(60f, 110f, 165f, 220f, 290f)
+        for (r in radii) {
+            for (k in 0 until 12) {
+                val a = k * (PI.toFloat() * 2f / 12f)
+                val cx = (px + cos(a) * r).coerceIn(minX, maxX)
+                val cy = (py + sin(a) * r).coerceIn(minY, maxY)
+                if (isValid(cx, cy, minPropSpacing) && hypot(cx - playerX, cy - playerY) >= 72f) {
+                    return cx to cy
+                }
+            }
+        }
+        repeat(40) {
+            val rx = minX + rng.nextFloat() * (maxX - minX)
+            val ry = minY + rng.nextFloat() * (maxY - minY)
+            if (isValid(rx, ry, 72f)) return rx to ry
+        }
+        return px to py
+    }
+
     private fun spawnFloorClearProps() {
-        props.add(InteractiveProp("chest_$floor", "chest", "宝箱", worldWidth * 0.36f, worldHeight * 0.44f))
-        props.add(InteractiveProp("shrine_$floor", "shrine", "奇遇祭坛", worldWidth * 0.64f, worldHeight * 0.44f))
+        val portalPos = findSafePropPos(worldWidth * 0.5f, worldHeight * 0.22f)
         val portalLabel = if (mode == GameMode.CAMPAIGN && floor == 8) "通关传送门" else "下一层"
-        props.add(InteractiveProp("portal_$floor", "portal", portalLabel, worldWidth * 0.5f, worldHeight * 0.22f))
+        props.add(InteractiveProp("portal_$floor", "portal", portalLabel, portalPos.first, portalPos.second))
+
+        val chestPos = findSafePropPos(worldWidth * 0.36f, worldHeight * 0.44f)
+        props.add(InteractiveProp("chest_$floor", "chest", "宝箱", chestPos.first, chestPos.second))
+
+        val shrinePos = findSafePropPos(worldWidth * 0.64f, worldHeight * 0.44f)
+        props.add(InteractiveProp("shrine_$floor", "shrine", "奇遇祭坛", shrinePos.first, shrinePos.second))
+
+        val isBossFloor = (floor % 2 == 0)
+        val spawnedEvents = mutableListOf<String>()
+        if (rng.nextFloat() < if (isBossFloor) 0.60f else 0.45f) {
+            val anvilPos = findSafePropPos(worldWidth * 0.20f, worldHeight * 0.48f)
+            props.add(InteractiveProp("anvil_$floor", "anvil", "星炉锻造台", anvilPos.first, anvilPos.second))
+            spawnedEvents.add("星炉锻造台")
+        }
+        if (rng.nextFloat() < if (isBossFloor) 0.55f else 0.40f) {
+            val merchPos = findSafePropPos(worldWidth * 0.80f, worldHeight * 0.48f)
+            props.add(InteractiveProp("merchant_$floor", "merchant", "地牢行商", merchPos.first, merchPos.second))
+            spawnedEvents.add("地牢行商")
+        }
+        if (spawnedEvents.isNotEmpty()) {
+            showBanner("本层清空！偶遇 ${spawnedEvents.joinToString(" & ")} (已自动存档)")
+        } else {
+            showBanner("本层清空！搜刮宝箱或踏入传送门 (已自动存档)")
+        }
     }
 
     private fun checkWaveProgression() {
@@ -3261,7 +3425,6 @@ class RoguelikeEngine(
             score += (500L * floor)
             runShards += (6 + floor * 3)
             spawnFloorClearProps()
-            showBanner("本层清空！搜刮宝箱或踏入传送门 (已自动存档)")
             triggerAutoSave()
         }
     }
@@ -3375,7 +3538,7 @@ class RoguelikeEngine(
     fun findNearbyProp(): InteractiveProp? =
         props.filter { !it.used }
             .minByOrNull { hypot(it.x - playerX, it.y - playerY) }
-            ?.takeIf { hypot(it.x - playerX, it.y - playerY) < 88f }
+            ?.takeIf { hypot(it.x - playerX, it.y - playerY) < 94f }
 
     private fun isSkillActiveById(skillId: String): Boolean =
         (equippedSkill1.id == skillId && skillActiveTimer > 0f) ||
@@ -3417,7 +3580,11 @@ class RoguelikeEngine(
         val prompt = when {
             bookDrop != null -> "研习《${bookDrop.skill.name}》"
             drop != null -> "拾取 ${drop.weapon.template.name}"
-            prop != null -> prop.label
+            prop != null -> when (prop.kind) {
+                "anvil" -> "使用 星炉锻造台"
+                "merchant" -> "访问 地牢行商"
+                else -> prop.label
+            }
             else -> null
         }
         return HudSnapshot(

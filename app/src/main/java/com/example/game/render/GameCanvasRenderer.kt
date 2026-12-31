@@ -266,143 +266,120 @@ private fun DrawScope.drawDungeonFloorAndWalls(
 private fun DrawScope.drawHazardZones(engine: RoguelikeEngine) {
     if (engine.hazardZones.isEmpty()) return
     val t = engine.elapsedTime
-    val pulse = 0.78f + 0.22f * sin(t * 4.5f)
     for (hz in engine.hazardZones) {
         val cx = hz.x
         val cy = hz.y
         val r = hz.radius
-        val center = Offset(cx, cy)
+        val fadeAlpha = if (hz.lifeTimer > 0f && hz.lifeTimer < 1.2f) {
+            (hz.lifeTimer / 1.2f).coerceIn(0f, 1f)
+        } else 1f
+        val frameSpeed = if (hz.kind == HazardTileKind.BOOST) 5.5f else 3.2f
+        val frame = ((t * frameSpeed).toInt() + (cx.toInt() / 17)) and 1
+        val bmp = PixelSpriteAtlas.hazardTileSprite(hz.kind, frame)
+        drawImage(
+            image = bmp,
+            dstOffset = IntOffset((cx - r).toInt(), (cy - r).toInt()),
+            dstSize = IntSize((r * 2f).toInt(), (r * 2f).toInt()),
+            alpha = 0.88f * fadeAlpha,
+            filterQuality = FilterQuality.None
+        )
+
+        val seed = cx.toInt() * 31 + cy.toInt() * 17
         when (hz.kind) {
             HazardTileKind.LAVA -> {
-                // Scorched obsidian rim + molten orange-red lava pool + animated magma bubbles
-                drawCircle(
-                    color = Color(0xFF2B0F0A).copy(alpha = 0.72f),
-                    radius = r + 4f,
-                    center = center
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFFFFB830).copy(alpha = 0.56f * pulse),
-                            Color(0xFFFF4500).copy(alpha = 0.44f),
-                            Color(0xFF8C1D04).copy(alpha = 0.22f)
-                        ),
-                        center = center,
-                        radius = r
-                    ),
-                    radius = r,
-                    center = center
-                )
-                drawCircle(
-                    color = Color(0xFFFF6B35).copy(alpha = 0.80f),
-                    radius = r,
-                    center = center,
-                    style = Stroke(width = 2.6f)
-                )
-                // Rising lava embers/bubbles
-                for (k in 0 until 4) {
-                    val phase = ((t * 0.9f + k * 0.27f) % 1f)
-                    val ang = k * 1.57f + 0.4f
-                    val dist = r * (0.28f + (k % 2) * 0.28f)
+                // 3 expanding crisp pixel lava bubbles on the surface
+                for (b in 0 until 3) {
+                    val phase = ((t * 0.85f + b * 0.33f + (seed and 7) * 0.11f) % 1f)
+                    val ang = b * 2.1f + (seed and 3) * 0.5f
+                    val dist = r * (0.24f + (b % 2) * 0.28f)
                     val bx = cx + cos(ang) * dist
                     val by = cy + sin(ang) * dist
-                    drawCircle(
-                        color = Color(0xFFFFD166).copy(alpha = (1f - phase) * 0.85f),
-                        radius = 3.5f + phase * 6f,
-                        center = Offset(bx, by),
-                        style = Stroke(width = 1.6f)
+                    val sz = 5f + phase * 9f
+                    drawRect(
+                        color = Color(0xFFFFD166).copy(alpha = (1f - phase) * 0.85f * fadeAlpha),
+                        topLeft = Offset(bx - sz * 0.5f, by - sz * 0.5f),
+                        size = Size(sz, sz),
+                        style = Stroke(width = 2f)
                     )
                 }
-                drawHazardBadgeText(cx, cy, "灼烧", 0xFFFFB830.toInt())
+                // 9 rising square pixel embers/flames (yellow -> orange -> crimson)
+                for (k in 0 until 9) {
+                    val life = ((t * (0.75f + (k % 3) * 0.22f) + k * 0.17f + (seed and 15) * 0.05f) % 1f)
+                    val ang = k * 0.72f + (seed and 7) * 0.3f
+                    val dist = r * (0.14f + ((k * 37) % 10) * 0.068f)
+                    val px = cx + cos(ang) * dist + sin(t * 6f + k) * 4f
+                    val py = cy + sin(ang) * (dist * 0.72f) - life * (28f + (k % 3) * 12f)
+                    val sz = (7f - life * 3f).coerceAtLeast(3.5f)
+                    val col = when {
+                        life < 0.35f -> Color(0xFFFFE066)
+                        life < 0.70f -> Color(0xFFFF6B35)
+                        else -> Color(0xFFFF2E63)
+                    }.copy(alpha = (1f - life) * 0.92f * fadeAlpha)
+                    drawRect(
+                        color = col,
+                        topLeft = Offset(px - sz * 0.5f, py - sz * 0.5f),
+                        size = Size(sz, sz)
+                    )
+                }
             }
 
             HazardTileKind.FROST -> {
-                // Crystalline 6-sided ice hexagon + snowflake spokes so it unmistakably reads as frost/slow
-                val hexPath = androidx.compose.ui.graphics.Path().apply {
-                    for (i in 0 until 6) {
-                        val a = (i * 60.0 - 30.0) * (PI / 180.0)
-                        val px = cx + cos(a).toFloat() * r
-                        val py = cy + sin(a).toFloat() * r
-                        if (i == 0) moveTo(px, py) else lineTo(px, py)
-                    }
-                    close()
-                }
-                drawPath(
-                    path = hexPath,
-                    color = Color(0xFF1E88E5).copy(alpha = 0.22f * pulse)
-                )
-                drawPath(
-                    path = hexPath,
-                    color = Color(0xFF7DD3FC).copy(alpha = 0.78f),
-                    style = Stroke(width = 2.4f)
-                )
-                // 6-spoke ice crystal snowflake
-                for (i in 0 until 6) {
-                    val a = i * (PI.toFloat() / 3f)
-                    val ex = cx + cos(a) * (r * 0.68f)
-                    val ey = cy + sin(a) * (r * 0.68f)
-                    drawLine(
-                        color = Color(0xFFBAE6FD).copy(alpha = 0.45f),
-                        start = center,
-                        end = Offset(ex, ey),
-                        strokeWidth = 1.8f
+                // 9 swirling crisp pixel snowflake/ice crystal squares & plus glints
+                for (k in 0 until 9) {
+                    val phase = t * (0.9f + (k % 3) * 0.25f) + k * 0.7f + (seed and 7) * 0.2f
+                    val orbitR = r * (0.20f + ((k * 23) % 10) * 0.065f)
+                    val px = cx + cos(phase) * orbitR
+                    val py = cy + sin(phase * 1.1f) * (orbitR * 0.85f) - abs(sin(t * 1.8f + k)) * 14f
+                    val twinkle = (0.45f + 0.55f * sin(t * 5.2f + k * 1.7f)).coerceIn(0.2f, 1f) * fadeAlpha
+                    val sz = if (k % 3 == 0) 6f else 4f
+                    val col = when (k % 3) {
+                        0 -> Color(0xFFFFFFFF)
+                        1 -> Color(0xFFBAE6FD)
+                        else -> Color(0xFF38BDF8)
+                    }.copy(alpha = twinkle)
+                    drawRect(
+                        color = col,
+                        topLeft = Offset(px - sz * 0.5f, py - sz * 0.5f),
+                        size = Size(sz, sz)
                     )
+                    if (k % 3 == 0) {
+                        // Crisp pixel '+' snowflake glint
+                        drawRect(color = col.copy(alpha = twinkle * 0.75f), topLeft = Offset(px - sz * 1.1f, py - 1.5f), size = Size(sz * 2.2f, 3f))
+                        drawRect(color = col.copy(alpha = twinkle * 0.75f), topLeft = Offset(px - 1.5f, py - sz * 1.1f), size = Size(3f, sz * 2.2f))
+                    }
                 }
-                drawHazardBadgeText(cx, cy, "减速", 0xFF93E5FF.toInt())
             }
 
             HazardTileKind.BOOST -> {
-                // Emerald-gold speed boost pad with animated double forward chevrons (>>)
-                val padPath = androidx.compose.ui.graphics.Path().apply {
-                    for (i in 0 until 8) {
-                        val a = (i * 45.0 + 22.5) * (PI / 180.0)
-                        val px = cx + cos(a).toFloat() * r
-                        val py = cy + sin(a).toFloat() * r
-                        if (i == 0) moveTo(px, py) else lineTo(px, py)
-                    }
-                    close()
-                }
-                drawPath(
-                    path = padPath,
-                    color = Color(0xFF10B981).copy(alpha = 0.22f * pulse)
-                )
-                drawPath(
-                    path = padPath,
-                    color = Color(0xFF34D399).copy(alpha = 0.80f),
-                    style = Stroke(width = 2.4f)
-                )
-                // Animated upward speed chevrons
-                val slide = ((t * 1.4f) % 1f) * 14f
-                for (row in -1..0) {
-                    val yOff = row * 14f - slide + 8f
-                    val alpha = (0.85f - abs(yOff) / 28f).coerceIn(0.20f, 0.85f)
-                    val chev = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(cx - 16f, cy + yOff + 6f)
-                        lineTo(cx, cy + yOff - 5f)
-                        lineTo(cx + 16f, cy + yOff + 6f)
-                    }
-                    drawPath(
-                        path = chev,
-                        color = Color(0xFF6EE7B7).copy(alpha = alpha),
-                        style = Stroke(width = 2.6f, cap = StrokeCap.Round)
+                // 8 upward-streaming pixel wind bars & emerald-cyan sparks clearly conveying speed boost
+                for (k in 0 until 8) {
+                    val progress = ((t * (1.35f + (k % 3) * 0.3f) + k * 0.14f + (seed and 7) * 0.07f) % 1f)
+                    val laneX = cx + ((k - 3.5f) / 4.2f) * (r * 0.82f)
+                    val py = cy + r * 0.72f - progress * (r * 1.58f)
+                    val alpha = sin(progress * PI.toFloat()).coerceIn(0f, 1f) * 0.92f * fadeAlpha
+                    val col = when (k % 3) {
+                        0 -> Color(0xFFA7F3D0)
+                        1 -> Color(0xFF34D399)
+                        else -> Color(0xFF00F0FF)
+                    }.copy(alpha = alpha)
+                    val bw = if (k % 2 == 0) 4f else 3f
+                    val bh = if (k % 2 == 0) 12f else 9f
+                    drawRect(
+                        color = col,
+                        topLeft = Offset(laneX - bw * 0.5f, py - bh * 0.5f),
+                        size = Size(bw, bh)
                     )
+                    if (k % 2 == 0) {
+                        drawRect(
+                            color = Color.White.copy(alpha = alpha * 0.8f),
+                            topLeft = Offset(laneX - 2f, py - bh * 0.5f - 2f),
+                            size = Size(4f, 4f)
+                        )
+                    }
                 }
-                drawHazardBadgeText(cx, cy + 16f, "加速", 0xFF6EE7B7.toInt())
             }
         }
     }
-}
-
-private fun DrawScope.drawHazardBadgeText(cx: Float, cy: Float, label: String, colorArgb: Int) {
-    val canvas = drawContext.canvas.nativeCanvas
-    floatingTextStrokePaint.textSize = 13.5f
-    floatingTextStrokePaint.strokeWidth = 3.6f
-    floatingTextStrokePaint.alpha = 215
-    floatingTextFillPaint.textSize = 13.5f
-    floatingTextFillPaint.color = colorArgb
-    floatingTextFillPaint.alpha = 235
-    canvas.drawText(label, cx, cy + 4.5f, floatingTextStrokePaint)
-    canvas.drawText(label, cx, cy + 4.5f, floatingTextFillPaint)
 }
 
 private fun DrawScope.drawFloorDecals(
@@ -712,47 +689,66 @@ private fun DrawScope.drawInteractiveProps(engine: RoguelikeEngine) {
     for (prop in engine.props) {
         if (prop.used) continue
         if (prop.kind == "portal") {
+            val portalFrame = ((engine.elapsedTime * 7f).toInt()) and 3
+            val portalBmp = PixelSpriteAtlas.portalSprite(portalFrame)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF00F0FF).copy(alpha = 0.45f * pulse), Color(0xFFB366FF).copy(alpha = 0.22f), Color.Transparent),
+                    colors = listOf(Color(0xFF00F0FF).copy(alpha = 0.34f * pulse), Color(0xFFB366FF).copy(alpha = 0.18f), Color.Transparent),
                     center = Offset(prop.x, prop.y),
-                    radius = 68f
+                    radius = 92f
                 ),
-                radius = 68f,
+                radius = 92f,
                 center = Offset(prop.x, prop.y)
             )
-            drawCircle(
-                color = Color(0xFF00F0FF).copy(alpha = 0.9f),
-                radius = 34f + pulse * 4f,
-                center = Offset(prop.x, prop.y),
-                style = Stroke(width = 4f)
+            drawOval(
+                color = Color.Black.copy(alpha = 0.45f),
+                topLeft = Offset(prop.x - 48f, prop.y + 42f),
+                size = Size(96f, 20f)
             )
-            drawCircle(
-                color = Color(0xFF140A29),
-                radius = 27f,
-                center = Offset(prop.x, prop.y)
+            drawImage(
+                image = portalBmp,
+                dstOffset = IntOffset((prop.x - 60f).toInt(), (prop.y - 60f).toInt()),
+                dstSize = IntSize(120, 120),
+                filterQuality = FilterQuality.None
             )
-            drawCircle(
-                color = Color(0xFFB366FF).copy(alpha = 0.65f * pulse),
-                radius = 16f,
-                center = Offset(prop.x, prop.y),
-                style = Stroke(width = 2.5f)
-            )
+            // 10 crisp pixel vortex particles spiraling inward toward portal core
+            for (k in 0 until 10) {
+                val pCycle = ((engine.elapsedTime * 0.95f + k * 0.1f) % 1f)
+                val dist = (1f - pCycle) * 74f + 10f
+                val ang = k * (PI.toFloat() * 0.2f) + engine.elapsedTime * 2.6f + pCycle * 2.2f
+                val px = prop.x + cos(ang) * dist
+                val py = prop.y + sin(ang) * (dist * 0.85f)
+                val sz = if (k % 3 == 0) 6f else 4f
+                val col = when (k % 3) {
+                    0 -> Color(0xFF00F0FF)
+                    1 -> Color(0xFFC084FC)
+                    else -> Color(0xFFFFFFFF)
+                }.copy(alpha = sin(pCycle * PI.toFloat()).coerceIn(0.15f, 1f))
+                drawRect(
+                    color = col,
+                    topLeft = Offset(px - sz * 0.5f, py - sz * 0.5f),
+                    size = Size(sz, sz)
+                )
+            }
         } else {
             val bmp = PixelSpriteAtlas.propSprite(prop.kind)
+            val isMerchant = prop.kind == "merchant"
+            val glowColor = if (isMerchant) Color(0xFFFFB830) else Color(engine.biome.accentHex)
+            val w = if (isMerchant) 64 else 60
+            val h = if (isMerchant) 54 else 48
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(Color(engine.biome.accentHex).copy(alpha = 0.34f * pulse), Color.Transparent),
+                    colors = listOf(glowColor.copy(alpha = 0.36f * pulse), Color.Transparent),
                     center = Offset(prop.x, prop.y),
-                    radius = 48f
+                    radius = if (isMerchant) 56f else 48f
                 ),
-                radius = 48f,
+                radius = if (isMerchant) 56f else 48f,
                 center = Offset(prop.x, prop.y)
             )
             drawImage(
                 image = bmp,
-                dstOffset = IntOffset((prop.x - 30f).toInt(), (prop.y - 24f).toInt()),
-                dstSize = IntSize(60, 48),
+                dstOffset = IntOffset((prop.x - w / 2f).toInt(), (prop.y - h / 2f).toInt()),
+                dstSize = IntSize(w, h),
                 filterQuality = FilterQuality.None
             )
         }

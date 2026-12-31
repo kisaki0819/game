@@ -697,7 +697,7 @@ private fun CampHomeScene(
                         shape = RoundedCornerShape(6.dp)
                     ) {
                         Text(
-                            text = skin.name,
+                            text = skin.displayName,
                             style = MaterialTheme.typography.labelSmall,
                             color = skin.accentColor,
                             fontWeight = FontWeight.Bold,

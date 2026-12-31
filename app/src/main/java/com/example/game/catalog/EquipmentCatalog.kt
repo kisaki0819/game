@@ -5,7 +5,9 @@ import com.example.ui.theme.RarityEpic
 import com.example.ui.theme.RarityLegendary
 import com.example.ui.theme.RarityMythic
 import com.example.ui.theme.RarityRare
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.random.Random
 
 enum class EquipSlot(val label: String, val primaryLabel: String, val primaryUnit: String) {
@@ -86,7 +88,12 @@ data class EquipmentItem(
         EquipSlot.RING, EquipSlot.CORE -> "${slot.primaryLabel} +${String.format(java.util.Locale.US, "%.1f", effectivePrimary)}%"
     }
 
-    fun enhanceCost(): Long = 180L + enhanceLevel * 160L + enhanceLevel * enhanceLevel * 35L + rarity.ordinal * 140L
+    fun enhanceCost(): Long {
+        val lv = enhanceLevel.coerceAtLeast(0).toDouble()
+        val base = 90.0 + rarity.ordinal * 65.0
+        val raw = base * (lv + 1.0).pow(1.40) * 1.24.pow(lv)
+        return ((raw / 10.0).roundToLong() * 10L).coerceAtLeast(90L)
+    }
 
     fun rerollCost(): Long = rarity.rerollBaseCost + if (lockedAffixIndex in affixes.indices) 180L else 0L
 

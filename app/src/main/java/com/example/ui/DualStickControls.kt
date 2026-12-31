@@ -18,7 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Handyman
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -575,7 +575,7 @@ fun BoxScope.CustomizableCombatControls(
         label = "$weaponCount/$maxBagSlots",
         accent = AmberGold,
         cooldownText = null,
-        icon = Icons.Default.Handyman,
+        icon = Icons.Default.Inventory2,
         size = actionSize,
         tag = "open_forge_button",
         onClick = onOpenForgeClick,

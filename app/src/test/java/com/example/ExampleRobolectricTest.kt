@@ -292,6 +292,25 @@ class ExampleRobolectricTest {
         assertEquals(null, com.example.data.LanCoopManager.parseSessionInit("""{"peerId":"p1","x":10}"""))
         assertEquals(null, com.example.data.LanCoopManager.parseSessionInit("not-json"))
     }
+
+    @Test
+    fun `pixel hazard tiles, portal frames, and merchant prop render valid bitmaps`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        com.example.game.render.PixelSpriteAtlas.init(context)
+
+        for (kind in com.example.game.engine.HazardTileKind.entries) {
+            for (frame in 0..1) {
+                val bmp = com.example.game.render.PixelSpriteAtlas.hazardTileSprite(kind, frame)
+                assertTrue("Hazard $kind frame $frame should be >=16px", bmp.width >= 16 && bmp.height >= 16)
+            }
+        }
+        for (frame in 0..3) {
+            val bmp = com.example.game.render.PixelSpriteAtlas.portalSprite(frame)
+            assertTrue("Portal frame $frame should be >=24px", bmp.width >= 24 && bmp.height >= 24)
+        }
+        val merchant = com.example.game.render.PixelSpriteAtlas.propSprite("merchant")
+        assertTrue("Merchant prop should be >=16x12", merchant.width >= 16 && merchant.height >= 12)
+    }
 }
 
 

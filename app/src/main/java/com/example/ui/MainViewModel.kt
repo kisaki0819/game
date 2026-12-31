@@ -41,6 +41,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.pow
+import kotlin.math.roundToLong
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -554,7 +556,7 @@ class MainViewModel(
         }
     }
 
-    fun backpackUpgradeCost(bagLevel: Int): Long = 320L + bagLevel * 280L
+    fun backpackUpgradeCost(bagLevel: Int): Long = computeBackpackUpgradeCost(bagLevel)
 
     fun upgradeBackpack() {
         val current = controlSettings.value
@@ -589,7 +591,7 @@ class MainViewModel(
         }
     }
 
-    fun talentCost(currentLevel: Long): Long = 160L + currentLevel * 120L + currentLevel * currentLevel * 25L
+    fun talentCost(currentLevel: Long): Long = computeTalentCost(currentLevel)
 
     fun upgradeTalent(kind: TalentKind) {
         val profile = currentProfileOrDefault()
@@ -1176,7 +1178,19 @@ class MainViewModel(
         lanManager.shutdown()
     }
 
-    private companion object {
-        const val TAG = "MainVM"
+    companion object {
+        private const val TAG = "MainVM"
+
+        fun computeTalentCost(currentLevel: Long): Long {
+            val lv = currentLevel.coerceAtLeast(0L).toDouble()
+            val raw = 70.0 * (lv + 1.0).pow(1.45) * 1.135.pow(lv)
+            return ((raw / 5.0).roundToLong() * 5L).coerceAtLeast(70L)
+        }
+
+        fun computeBackpackUpgradeCost(bagLevel: Int): Long {
+            val lv = bagLevel.coerceAtLeast(0).toDouble()
+            val raw = 180.0 * (lv + 1.0).pow(1.55) * 1.48.pow(lv)
+            return ((raw / 10.0).roundToLong() * 10L).coerceAtLeast(180L)
+        }
     }
 }

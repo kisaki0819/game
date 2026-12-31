@@ -24,7 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Handyman
+import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SwapHoriz
@@ -304,7 +304,7 @@ fun KeybindEditorModal(
                 size = actionSize,
                 offsetX = sideSign * (214f * scale) + settings.bagBtnOffsetX,
                 offsetY = -(74f * scale) + settings.bagBtnOffsetY,
-                icon = Icons.Default.Handyman,
+                icon = Icons.Default.Inventory2,
                 tag = "drag_bag_btn",
                 onDragDelta = { dx, dy ->
                     onUpdateSettings {

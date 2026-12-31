@@ -29,6 +29,8 @@ enum class EnemyKind {
     GOBLIN_BOMBER,
     ABYSS_NECROMANCER,
     SHIELD_JUGGERNAUT,
+    MAGMA_GEOMANCER,
+    FROST_WEAVER,
     ELITE_VALKYRIE,
     BOSS_OVERLORD,
     BOSS_CRIMSON_EMPRESS,
@@ -161,6 +163,8 @@ object PixelSpriteAtlas {
             EnemyKind.GOBLIN_BOMBER -> R.drawable.sprite_enemy_bomber
             EnemyKind.ABYSS_NECROMANCER -> R.drawable.sprite_enemy_necromancer
             EnemyKind.SHIELD_JUGGERNAUT -> R.drawable.sprite_enemy_juggernaut
+            EnemyKind.MAGMA_GEOMANCER -> R.drawable.sprite_enemy_cultist
+            EnemyKind.FROST_WEAVER -> R.drawable.sprite_enemy_frost
             EnemyKind.ELITE_VALKYRIE, EnemyKind.BOSS_OVERLORD -> R.drawable.sprite_enemy_boss
             EnemyKind.BOSS_CRIMSON_EMPRESS -> R.drawable.sprite_boss_empress
             EnemyKind.BOSS_VOID_ARCHITECT -> R.drawable.sprite_boss_architect
@@ -194,6 +198,26 @@ object PixelSpriteAtlas {
                         )
                     )
                 )
+                EnemyKind.MAGMA_GEOMANCER -> ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            1.45f, 0f, 0f, 0f, 38f,
+                            0f, 0.72f, 0f, 0f, 12f,
+                            0f, 0f, 0.42f, 0f, 0f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                )
+                EnemyKind.FROST_WEAVER -> ColorFilter.colorMatrix(
+                    ColorMatrix(
+                        floatArrayOf(
+                            0.62f, 0f, 0f, 0f, 0f,
+                            0f, 1.12f, 0f, 0f, 16f,
+                            0f, 0f, 1.42f, 0f, 36f,
+                            0f, 0f, 0f, 1f, 0f
+                        )
+                    )
+                )
                 EnemyKind.ELITE_VALKYRIE -> ColorFilter.colorMatrix(
                     ColorMatrix(
                         floatArrayOf(
@@ -211,6 +235,242 @@ object PixelSpriteAtlas {
 
     fun propSprite(propKey: String): ImageBitmap {
         return propCache.getOrPut(propKey) { buildPropSprite(propKey) }
+    }
+
+    /** Crisp 20x20 animated pixel-art floor zone tiles (2 frames per kind). */
+    fun hazardTileSprite(kind: com.example.game.engine.HazardTileKind, frame: Int): ImageBitmap {
+        val f = frame and 1
+        return propCache.getOrPut("hazard_${kind.name}_$f") { buildHazardTileSprite(kind, f) }
+    }
+
+    /** Crisp 28x28 animated 4-frame pixel-art archway portal with swirling vortex. */
+    fun portalSprite(frame: Int): ImageBitmap {
+        val f = frame and 3
+        return propCache.getOrPut("portal_$f") { buildPortalSprite(f) }
+    }
+
+    private fun buildHazardTileSprite(kind: com.example.game.engine.HazardTileKind, frame: Int): ImageBitmap {
+        return when (kind) {
+            com.example.game.engine.HazardTileKind.LAVA -> {
+                val map = mapOf(
+                    'r' to 0xFF1B0B0A.toInt(),
+                    'd' to 0xFF6B1504.toInt(),
+                    'm' to 0xFF8C1D04.toInt(),
+                    'o' to 0xFFFF5A1F.toInt(),
+                    'y' to 0xFFFFD166.toInt(),
+                    'w' to 0xFFFFF3B0.toInt()
+                )
+                val rows = if (frame == 0) listOf(
+                    "......rrrrrrrr......",
+                    "....rrddddddddrr....",
+                    "..rrddmmmmmmmmddrr..",
+                    "..rdmmooooooommmdr..",
+                    ".rdmmooyyoooyoommdr.",
+                    ".rdmooywyooooyoomdr.",
+                    "rdmmooyyoommmoyommdr",
+                    "rdmmoooooommooyyomdr",
+                    "rdmmoommmmooooywomdr",
+                    "rdmooyyommmmooyyomdr",
+                    "rdmooywommooooooomdr",
+                    "rdmmooyoommooyyoomdr",
+                    "rdmmooooooomoyyoomdr",
+                    ".rdmmooyyoomoooomdr.",
+                    ".rdmmoywyooyyoommdr.",
+                    "..rdmmooooywyommdr..",
+                    "..rrddmmmmoyomddrr..",
+                    "....rrddddddddrr....",
+                    "......rrrrrrrr......",
+                    "...................."
+                ) else listOf(
+                    "......rrrrrrrr......",
+                    "....rrddddddddrr....",
+                    "..rrddmmmmmmmmddrr..",
+                    "..rdmmooooyyommmdr..",
+                    ".rdmmooyoooyyoommdr.",
+                    ".rdmoommmoywyoommdr.",
+                    "rdmmooooommoyyoommdr",
+                    "rdmmooyyooomooooomdr",
+                    "rdmmooywyommooyyomdr",
+                    "rdmooooyoommoywyomdr",
+                    "rdmmooommmmooyyoomdr",
+                    "rdmmooyyoommooooomdr",
+                    "rdmooywyoomooyyoomdr",
+                    ".rdmooyyoommoywoomr.",
+                    ".rdmmooooommooyomdr.",
+                    "..rdmmooyyooooommdr.",
+                    "..rrddmmoywommddrr..",
+                    "....rrddddddddrr....",
+                    "......rrrrrrrr......",
+                    "...................."
+                )
+                renderGrid(rows, map)
+            }
+            com.example.game.engine.HazardTileKind.FROST -> {
+                val map = mapOf(
+                    'r' to 0xFF0D2D44.toInt(),
+                    'd' to 0xFF144266.toInt(),
+                    'b' to 0xFF1E5C8A.toInt(),
+                    'c' to 0xFF67E8F9.toInt(),
+                    'w' to 0xFFE0F9FF.toInt()
+                )
+                val rows = if (frame == 0) listOf(
+                    "......rrrrrrrr......",
+                    "....rrddddddddrr....",
+                    "..rrddbbbbbbbbddrr..",
+                    ".rddbccccbbccccbddr.",
+                    ".rdbcbbwbbbbwbbcbr..",
+                    "rdbcbbbbwbbwbbbbcbdr",
+                    "rdbcbwbbcbwcbbwbbcbr",
+                    "rdbbbbcbbbbbbcbbbbdr",
+                    "rdbcbwbbwccwbbwbcbdr",
+                    "rdbbbbcwccccwcbbbbdr",
+                    "rdbbbbcwccccwcbbbbdr",
+                    "rdbcbwbbwccwbbwbcbdr",
+                    "rdbbbbcbbbbbbcbbbbdr",
+                    "rdbcbwbbcbwcbbwbbcbr",
+                    "rdbcbbbbwbbwbbbbcbdr",
+                    ".rdbcbbwbbbbwbbcbr..",
+                    ".rddbccccbbccccbddr.",
+                    "..rrddbbbbbbbbddrr..",
+                    "....rrddddddddrr....",
+                    "...................."
+                ) else listOf(
+                    "......rrrrrrrr......",
+                    "....rrddddddddrr....",
+                    "..rrddbbccccbbddrr..",
+                    ".rddbbccbbbbccbbddr.",
+                    ".rdbcbwbbccbbwbbcbr.",
+                    "rdbcbwbbcbwcbbwbbcbr",
+                    "rdbbbbcbbbbbbcbbbbdr",
+                    "rdbcbwbbcwwcbbwbcbdr",
+                    "rdbbbbccwccwccbbbbdr",
+                    "rdbcbwbcwwwwcbwbcbdr",
+                    "rdbcbwbcwwwwcbwbcbdr",
+                    "rdbbbbccwccwccbbbbdr",
+                    "rdbcbwbbcwwcbbwbcbdr",
+                    "rdbbbbcbbbbbbcbbbbdr",
+                    "rdbcbwbbcbwcbbwbbcbr",
+                    ".rdbcbwbbccbbwbbcbr.",
+                    ".rddbbccbbbbccbbddr.",
+                    "..rrddbbccccbbddrr..",
+                    "....rrddddddddrr....",
+                    "...................."
+                )
+                renderGrid(rows, map)
+            }
+            com.example.game.engine.HazardTileKind.BOOST -> {
+                val map = mapOf(
+                    'r' to 0xFF092E25.toInt(),
+                    'd' to 0xFF0E4537.toInt(),
+                    'g' to 0xFF115E49.toInt(),
+                    'e' to 0xFF34D399.toInt(),
+                    'w' to 0xFFA7F3D0.toInt()
+                )
+                val rows = if (frame == 0) listOf(
+                    "......rrrrrrrr......",
+                    "....rrddddddddrr....",
+                    "..rrddggggggggddrr..",
+                    ".rddggggggggggggddr.",
+                    ".rdggggggwwggggggdr.",
+                    "rdggggggweewggggggdr",
+                    "rdgggggweeeewgggggdr",
+                    "rdggggweeggeewggggdr",
+                    "rdgggweeggggeewgggdr",
+                    "rdgggweegwwgeewgggdr",
+                    "rdggggggweewggggggdr",
+                    "rdgggggweeeewgggggdr",
+                    "rdggggweeggeewggggdr",
+                    "rdgggweeggggeewgggdr",
+                    "rdgggeeggggggeegggdr",
+                    ".rdggggggggggggggdr.",
+                    ".rddggggggggggggddr.",
+                    "..rrddggggggggddrr..",
+                    "....rrddddddddrr....",
+                    "...................."
+                ) else listOf(
+                    "......rrrrrrrr......",
+                    "....rrddddddddrr....",
+                    "..rrddgggwwgggddrr..",
+                    ".rddggggweewggggddr.",
+                    ".rdggggweeeewggggdr.",
+                    "rdggggweeggeewggggdr",
+                    "rdgggweeggggeewgggdr",
+                    "rdgggeeggggggeegggdr",
+                    "rdgggggggwwgggggggdr",
+                    "rdggggggweewggggggdr",
+                    "rdgggggweeeewgggggdr",
+                    "rdggggweeggeewggggdr",
+                    "rdgggweeggggeewgggdr",
+                    "rdggggggggggggggggdr",
+                    "rdgggggggwwgggggggdr",
+                    ".rdgggggweewgggggdr.",
+                    ".rddgggweeeewgggddr.",
+                    "..rrddggggggggddrr..",
+                    "....rrddddddddrr....",
+                    "...................."
+                )
+                renderGrid(rows, map)
+            }
+        }
+    }
+
+    private fun buildPortalSprite(frame: Int): ImageBitmap {
+        val w = 28
+        val h = 28
+        val pixels = IntArray(w * h)
+        val outline = 0xFF0D0919.toInt()
+        val stoneDark = 0xFF2A2145.toInt()
+        val stoneLight = 0xFF4C3D7A.toInt()
+        val runeCyan = 0xFF00F0FF.toInt()
+        val vortexDeep = 0xFF12082B.toInt()
+        val vortexMid = 0xFF6D28D9.toInt()
+        val vortexArc = 0xFFB366FF.toInt()
+        val vortexWhite = 0xFFFFFFFF.toInt()
+        val phase = frame * (kotlin.math.PI.toFloat() * 0.5f)
+        val cx = 13.5f
+        val cy = 14.0f
+
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val dx = x - cx
+                val dy = (y - cy) * 0.92f
+                val dist = kotlin.math.hypot(dx, dy)
+                val isBase = y in 23..26 && x in 3..24
+                if (isBase) {
+                    pixels[y * w + x] = when {
+                        y == 23 || y == 26 || x == 3 || x == 24 -> outline
+                        y == 24 && (x % 4 == 0) -> runeCyan
+                        y == 24 -> stoneLight
+                        else -> stoneDark
+                    }
+                    continue
+                }
+                if (dist in 9.8f..12.8f && y <= 24) {
+                    val ang = kotlin.math.atan2(dy, dx)
+                    val runeSpot = ((kotlin.math.abs(ang * 4f / kotlin.math.PI.toFloat()) % 1f) < 0.22f) && dist in 10.6f..11.9f && (y % 2 == frame % 2)
+                    pixels[y * w + x] = when {
+                        dist >= 12.1f || dist <= 10.2f -> outline
+                        runeSpot -> runeCyan
+                        y < 10 -> stoneLight
+                        else -> stoneDark
+                    }
+                } else if (dist < 9.8f) {
+                    val ang = kotlin.math.atan2(dy, dx)
+                    val swirl = kotlin.math.sin(ang * 3f + dist * 0.95f - phase)
+                    pixels[y * w + x] = when {
+                        dist < 2.2f -> if (frame % 2 == 0) vortexWhite else runeCyan
+                        dist < 3.8f -> if (swirl > 0f) runeCyan else vortexArc
+                        swirl > 0.65f -> runeCyan
+                        swirl > 0.15f -> vortexArc
+                        swirl > -0.35f -> vortexMid
+                        else -> vortexDeep
+                    }
+                } else {
+                    pixels[y * w + x] = 0x00000000
+                }
+            }
+        }
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
 
     /** Crisp pixel-art HUD icons (heart, shield, mana, coin, shard, lock) rendered with FilterQuality.None. */
@@ -380,6 +640,35 @@ object PixelSpriteAtlas {
                     "..oooooooooooooooo.."
                 ),
                 mapOf('o' to outline, 'S' to stone, 'L' to stoneLight, 'C' to cyan)
+            )
+            "merchant" -> renderGrid(
+                listOf(
+                    "......oooooo......",
+                    "....ooEEEEEEoo....",
+                    "...oEELLLLLLEEo...",
+                    "..oEELDDDDDDLEEo..",
+                    "..oEEDDoCCoDDEEo..",
+                    "..oEEDDDDDDDDEEo..",
+                    "...ooEPPPPPPEoo...",
+                    "..oPPPPGGGGPPPPo..",
+                    ".oPPPPGBBBBGPPPPo.",
+                    ".oPPPGWWGGWBGPPGo.",
+                    "oPPPPGGGGGGGGPPLLo",
+                    "oPPDDPPPPPPPPDLLLo",
+                    ".oDDDDDDDDDDDDLLo.",
+                    "..oooooooooooooo.."
+                ),
+                mapOf(
+                    'o' to outline,
+                    'E' to 0xFF0E6B52.toInt(),
+                    'L' to 0xFF2EE59D.toInt(),
+                    'D' to 0xFF082A24.toInt(),
+                    'C' to 0xFFFFE58F.toInt(),
+                    'P' to 0xFF4C2A6B.toInt(),
+                    'G' to gold,
+                    'B' to wood,
+                    'W' to goldLight
+                )
             )
             else -> renderGrid(
                 listOf(
