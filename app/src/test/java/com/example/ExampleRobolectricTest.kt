@@ -280,6 +280,18 @@ class ExampleRobolectricTest {
         assertEquals(1, restored?.lockedAffixIndex)
         assertEquals(4, restored?.affixes?.size)
     }
+
+    @Test
+    fun `lan coop session init packet preserves exact seed and mode`() {
+        val encoded = com.example.data.LanCoopManager.encodeSessionInit(987654L, "ENDLESS", "LAN321")
+        val parsed = com.example.data.LanCoopManager.parseSessionInit(encoded)
+        assertNotNull(parsed)
+        assertEquals(987654L, parsed?.seed)
+        assertEquals("ENDLESS", parsed?.mode)
+        assertEquals("LAN321", parsed?.roomCode)
+        assertEquals(null, com.example.data.LanCoopManager.parseSessionInit("""{"peerId":"p1","x":10}"""))
+        assertEquals(null, com.example.data.LanCoopManager.parseSessionInit("not-json"))
+    }
 }
 
 

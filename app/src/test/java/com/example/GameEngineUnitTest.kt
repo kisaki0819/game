@@ -619,7 +619,9 @@ class GameEngineUnitTest {
         )
         // Learn a book-exclusive skill into Slot 1 and Slot 2, then execute both cleanly
         val book1 = com.example.game.catalog.SkillCatalog.byId("sk_void_cataclysm")
-        val book2 = com.example.game.catalog.SkillCatalog.byId("sk_thunder_judgment")
+        val book2 = com.example.game.catalog.SkillCatalog.byId("sk_thunder_emperor")
+        assertEquals("sk_void_cataclysm", book1.id)
+        assertEquals("sk_thunder_emperor", book2.id)
         engine.pendingSkillBook = book1
         engine.learnPendingSkillBook(1)
         assertEquals(book1.id, engine.equippedSkill1.id)
@@ -758,6 +760,226 @@ class GameEngineUnitTest {
         assertTrue(!engine.isFiringInput)
         assertTrue(!engine.isManualAiming)
         assertTrue("clearActiveInputs must notify feedback.onStopAttacking()", stopCalled >= 1)
+    }
+
+    @Test
+    fun `melee crit damage applies equipment bonusCritDamage and vampiric checks active crimson aegis skill`() {
+        val iceya = HeroCatalog.heroById("iceya")
+        val pet = HeroCatalog.petById("pet_wisp")
+
+        fun maxMeleeHit(bonusCritDamage: Float, equipCrimsonAegisSlot2: Boolean): Pair<Int, Int> {
+            val engine = RoguelikeEngine(
+                hero = iceya,
+                skinId = "iceya_default",
+                petSpec = pet,
+                mode = GameMode.ENDLESS,
+                meta = MetaBonuses(bonusCritRate = 1.0f, bonusCritDamage = bonusCritDamage),
+                seed = 1001L
+            )
+            engine.obstacles.clear()
+            engine.enemies.clear()
+            engine.pet.attackTimer = 999f
+            if (equipCrimsonAegisSlot2) {
+                engine.equippedSkill2 = com.example.game.catalog.SkillCatalog.byId("sk_crimson_aegis")
+                engine.skill2ActiveTimer = 5.0f
+            }
+            engine.hp = engine.maxHp - 40
+            val startHp = engine.hp
+            val dummy = com.example.game.engine.EnemyEntity(
+                id = 50001,
+                kind = com.example.game.render.EnemyKind.VOID_KNIGHT,
+                x = engine.playerX + 45f,
+                y = engine.playerY,
+                radius = 24f,
+                hp = 100_000,
+                maxHp = 100_000,
+                speed = 0f,
+                contactDamage = 0,
+                scoreValue = 0,
+                attackTimer = 999f,
+                specialTimer = 999f
+            )
+            engine.enemies.add(dummy)
+            var maxHit = 0
+            engine.aimInputX = 1f
+            engine.aimInputY = 0f
+            engine.isFiringInput = true
+            repeat(20) {
+                dummy.hp = 100_000
+                dummy.shieldHp = 0
+                dummy.x = engine.playerX + 45f
+                dummy.y = engine.playerY
+                dummy.knockVx = 0f
+                dummy.knockVy = 0f
+                engine.fireCooldown = 0f
+                engine.hitStopTimer = 0f
+                engine.step(0.016f)
+                val dealt = 100_000 - dummy.hp
+                if (dealt > maxHit) maxHit = dealt
+            }
+            return maxHit to (engine.hp - startHp)
+        }
+
+        val (baseCritHit, _) = maxMeleeHit(bonusCritDamage = 0f, equipCrimsonAegisSlot2 = false)
+        val (boostedCritHit, healedOnSlot2) = maxMeleeHit(bonusCritDamage = 1.0f, equipCrimsonAegisSlot2 = true)
+        assertTrue(
+            "Melee crit with bonusCritDamage=1.0f ($boostedCritHit) must exceed base crit ($baseCritHit)",
+            boostedCritHit > baseCritHit
+        )
+        assertTrue(
+            "Active sk_crimson_aegis in Skill 2 must trigger melee vampiric heal (healed=$healedOnSlot2)",
+            healedOnSlot2 > 0
+        )
+
+        // Lilith with sk_crimson_aegis replaced by sk_phantom_slash and non-vampiric weapon must NOT heal from skillActiveTimer
+        val lilith = HeroCatalog.heroById("lilith")
+        val lilithEngine = RoguelikeEngine(
+            hero = lilith,
+            skinId = "lilith_default",
+            petSpec = pet,
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(bonusCritRate = 1.0f),
+            seed = 1002L
+        )
+        lilithEngine.obstacles.clear()
+        lilithEngine.enemies.clear()
+        lilithEngine.pet.attackTimer = 999f
+        lilithEngine.weapons[0] = WeaponInstance(
+            uid = "plain_blade",
+            template = WeaponCatalog.templateById("wpn_pulse_katana"),
+            rarity = WeaponRarity.COMMON,
+            affixes = emptyList()
+        )
+        lilithEngine.activeWeaponIndex = 0
+        lilithEngine.equippedSkill1 = com.example.game.catalog.SkillCatalog.byId("sk_phantom_slash")
+        lilithEngine.skillActiveTimer = 5.0f
+        lilithEngine.hp = lilithEngine.maxHp - 40
+        val lilithStartHp = lilithEngine.hp
+        val lilithDummy = com.example.game.engine.EnemyEntity(
+            id = 50002,
+            kind = com.example.game.render.EnemyKind.VOID_KNIGHT,
+            x = lilithEngine.playerX + 45f,
+            y = lilithEngine.playerY,
+            radius = 24f,
+            hp = 100_000,
+            maxHp = 100_000,
+            speed = 0f,
+            contactDamage = 0,
+            scoreValue = 0,
+            attackTimer = 999f,
+            specialTimer = 999f
+        )
+        lilithEngine.enemies.add(lilithDummy)
+        lilithEngine.aimInputX = 1f
+        lilithEngine.aimInputY = 0f
+        lilithEngine.isFiringInput = true
+        repeat(20) {
+            lilithDummy.hp = 100_000
+            lilithDummy.x = lilithEngine.playerX + 45f
+            lilithDummy.y = lilithEngine.playerY
+            lilithDummy.knockVx = 0f
+            lilithDummy.knockVy = 0f
+            lilithEngine.fireCooldown = 0f
+            lilithEngine.hitStopTimer = 0f
+            lilithEngine.step(0.016f)
+        }
+        assertEquals("Lilith without sk_crimson_aegis or VAMPIRIC affix must not heal on melee crits", lilithStartHp, lilithEngine.hp)
+    }
+
+    @Test
+    fun `void architect phase 3 gravity pull never clips player into obstacles or outside walls`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 2001L
+        )
+        engine.obstacles.clear()
+        engine.enemies.clear()
+        engine.pet.attackTimer = 999f
+        engine.playerX = engine.worldWidth * 0.4f
+        engine.playerY = engine.worldHeight * 0.5f
+        engine.invulnTimer = 10f
+
+        val wall = com.example.game.engine.ObstacleRect(
+            x = engine.playerX + 40f,
+            y = engine.playerY - 60f,
+            w = 80f,
+            h = 120f
+        )
+        engine.obstacles.add(wall)
+        engine.enemies.add(
+            com.example.game.engine.EnemyEntity(
+                id = 60001,
+                kind = com.example.game.render.EnemyKind.BOSS_VOID_ARCHITECT,
+                x = engine.playerX + 260f,
+                y = engine.playerY,
+                radius = 48f,
+                hp = 500,
+                maxHp = 2000,
+                speed = 0f,
+                contactDamage = 0,
+                scoreValue = 100,
+                isBoss = true,
+                bossPhase = 3,
+                attackTimer = 999f,
+                specialTimer = 999f
+            )
+        )
+
+        repeat(60) { engine.step(0.016f) }
+
+        assertTrue(
+            "Player X (${engine.playerX}) must not clip past obstacle edge (${wall.x - 18f})",
+            engine.playerX <= wall.x - 18f + 1f
+        )
+        assertTrue(
+            "Player must stay inside arena walls",
+            engine.playerX >= engine.wallThickness + 20f &&
+                engine.playerX <= engine.worldWidth - engine.wallThickness - 20f &&
+                engine.playerY >= engine.wallThickness + 20f &&
+                engine.playerY <= engine.worldHeight - engine.wallThickness - 20f
+        )
+    }
+
+    @Test
+    fun `combo timer ratio starts at full bar on hit`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 2002L
+        )
+        engine.obstacles.clear()
+        engine.enemies.clear()
+        engine.pet.attackTimer = 999f
+        engine.enemies.add(
+            com.example.game.engine.EnemyEntity(
+                id = 70001,
+                kind = com.example.game.render.EnemyKind.VOID_KNIGHT,
+                x = engine.playerX + 45f,
+                y = engine.playerY,
+                radius = 24f,
+                hp = 10_000,
+                maxHp = 10_000,
+                speed = 0f,
+                contactDamage = 0,
+                scoreValue = 10,
+                attackTimer = 999f,
+                specialTimer = 999f
+            )
+        )
+        engine.aimInputX = 1f
+        engine.aimInputY = 0f
+        engine.isFiringInput = true
+        engine.step(0.016f)
+
+        val ratio = engine.snapshotHud(60).comboTimerRatio
+        assertTrue("Expected comboTimerRatio >= 0.98f immediately after hit, got $ratio", ratio >= 0.98f)
     }
 }
 

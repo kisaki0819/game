@@ -24,7 +24,14 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.concurrent.CopyOnWriteArrayList
+
+data class LanSessionInit(
+    val seed: Long,
+    val mode: String,
+    val roomCode: String
+)
 
 data class LanRoomBeacon(
     val hostIp: String,
@@ -76,6 +83,15 @@ class LanCoopManager {
 
     private val _localIp = MutableStateFlow(resolveLocalIpAddress())
     val localIp: StateFlow<String> = _localIp.asStateFlow()
+
+    private val _sessionSeed = MutableStateFlow(1000L)
+    val sessionSeed: StateFlow<Long> = _sessionSeed.asStateFlow()
+
+    private val _sessionMode = MutableStateFlow("ENDLESS")
+    val sessionMode: StateFlow<String> = _sessionMode.asStateFlow()
+
+    @Volatile
+    private var hostedRoomCode: String = "LAN"
 
     private var discoveryJob: Job? = null
     private var beaconJob: Job? = null
@@ -145,6 +161,9 @@ class LanCoopManager {
         stopSession()
         _isLanHost.value = true
         _isLanActive.value = true
+        _sessionSeed.value = seed
+        _sessionMode.value = mode
+        hostedRoomCode = roomCode
         _localIp.value = resolveLocalIpAddress()
         _lanStatus.value = "局域网主机已开启 (${_localIp.value}:$TCP_PORT)"
 
@@ -184,11 +203,13 @@ class LanCoopManager {
                 while (isActive) {
                     val sock = ss.accept()
                     val writer = PrintWriter(sock.getOutputStream(), true)
+                    val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
+                    writer.println(encodeSessionInit(_sessionSeed.value, _sessionMode.value, hostedRoomCode))
                     clientSockets.add(sock)
                     clientWriters.add(writer)
                     _lanStatus.value = "局域网主机在线，已连入 ${clientWriters.size} 位队友"
                     launch {
-                        handleIncomingStream(sock, writer, isHostSide = true)
+                        handleIncomingStream(sock, reader, writer, isHostSide = true)
                     }
                 }
             } catch (e: Exception) {
@@ -199,7 +220,14 @@ class LanCoopManager {
         }
     }
 
-    fun joinHost(hostIp: String, port: Int = TCP_PORT, onConnected: () -> Unit = {}, onError: (String) -> Unit = {}) {
+    fun joinHost(
+        hostIp: String,
+        port: Int = TCP_PORT,
+        initialSeed: Long? = null,
+        initialMode: String? = null,
+        onConnected: (seed: Long, mode: String) -> Unit = { _, _ -> },
+        onError: (String) -> Unit = {}
+    ) {
         val cleanIp = hostIp.trim()
         if (cleanIp.isEmpty()) {
             onError("请输入有效的主机 IP 地址")
@@ -215,11 +243,37 @@ class LanCoopManager {
                 }
                 clientSocket = sock
                 val writer = PrintWriter(sock.getOutputStream(), true)
+                val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
                 outboundClientWriter = writer
+
+                var resolvedSeed = initialSeed?.takeIf { it > 0L } ?: 1000L
+                var resolvedMode = initialMode?.takeIf { it.isNotBlank() } ?: "ENDLESS"
+                sock.soTimeout = 800
+                val firstLine = try {
+                    reader.readLine()
+                } catch (_: SocketTimeoutException) {
+                    null
+                } finally {
+                    runCatching { sock.soTimeout = 0 }
+                }
+                if (firstLine != null) {
+                    val init = parseSessionInit(firstLine)
+                    if (init != null) {
+                        resolvedSeed = init.seed
+                        resolvedMode = init.mode
+                    } else {
+                        parsePacket(firstLine)?.let { packet ->
+                            _remotePeers.value = _remotePeers.value + (packet.peerId to packet)
+                        }
+                    }
+                }
+
+                _sessionSeed.value = resolvedSeed
+                _sessionMode.value = resolvedMode
                 _isLanActive.value = true
                 _lanStatus.value = "已加入局域网主机 $cleanIp"
-                kotlinx.coroutines.withContext(Dispatchers.Main) { onConnected() }
-                handleIncomingStream(sock, writer, isHostSide = false)
+                kotlinx.coroutines.withContext(Dispatchers.Main) { onConnected(resolvedSeed, resolvedMode) }
+                handleIncomingStream(sock, reader, writer, isHostSide = false)
             } catch (e: Exception) {
                 _isLanActive.value = false
                 _lanStatus.value = "局域网连接失败"
@@ -229,11 +283,21 @@ class LanCoopManager {
         }
     }
 
-    private fun handleIncomingStream(sock: Socket, writer: PrintWriter, isHostSide: Boolean) {
+    private fun handleIncomingStream(
+        sock: Socket,
+        reader: BufferedReader,
+        writer: PrintWriter,
+        isHostSide: Boolean
+    ) {
         try {
-            val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
             while (true) {
                 val line = reader.readLine() ?: break
+                val init = parseSessionInit(line)
+                if (init != null) {
+                    _sessionSeed.value = init.seed
+                    _sessionMode.value = init.mode
+                    continue
+                }
                 val packet = parsePacket(line) ?: continue
                 _remotePeers.value = _remotePeers.value + (packet.peerId to packet)
                 if (isHostSide) {
@@ -305,6 +369,9 @@ class LanCoopManager {
         _remotePeers.value = emptyMap()
         _isLanActive.value = false
         _isLanHost.value = false
+        _sessionSeed.value = 1000L
+        _sessionMode.value = "ENDLESS"
+        hostedRoomCode = "LAN"
         _lanStatus.value = "未连接局域网"
     }
 
@@ -374,5 +441,27 @@ class LanCoopManager {
         private const val TAG = "LanCoop"
         const val UDP_PORT = 45888
         const val TCP_PORT = 45889
+
+        fun encodeSessionInit(seed: Long, mode: String, roomCode: String): String = JSONObject().apply {
+            put("type", "SESSION_INIT")
+            put("seed", seed)
+            put("mode", mode)
+            put("roomCode", roomCode)
+        }.toString()
+
+        fun parseSessionInit(line: String): LanSessionInit? = try {
+            val j = JSONObject(line)
+            if (j.optString("type") != "SESSION_INIT") null
+            else {
+                val seed = j.optLong("seed", -1L)
+                if (seed <= 0L) null else LanSessionInit(
+                    seed = seed,
+                    mode = j.optString("mode", "ENDLESS"),
+                    roomCode = j.optString("roomCode", "LAN")
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 }

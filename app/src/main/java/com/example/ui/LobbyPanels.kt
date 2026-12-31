@@ -597,7 +597,7 @@ fun CoopHubPanel(
     onStartOnline: (CoopRoom) -> Unit,
     onLeaveOnline: () -> Unit,
     onHostLan: (GameMode) -> Unit,
-    onJoinLan: (String) -> Unit,
+    onJoinLan: (ip: String, knownSeed: Long?, knownMode: String?) -> Unit,
     onStopLan: () -> Unit,
     onLaunchLanMatch: () -> Unit
 ) {
@@ -746,7 +746,7 @@ fun CoopHubPanel(
                             modifier = Modifier.weight(1f).testTag("lan_ip_input")
                         )
                         Button(
-                            onClick = { if (manualIp.isNotBlank()) onJoinLan(manualIp) },
+                            onClick = { if (manualIp.isNotBlank()) onJoinLan(manualIp, null, null) },
                             modifier = Modifier.height(50.dp).testTag("join_lan_ip_button")
                         ) {
                             Text("连接")
@@ -763,7 +763,7 @@ fun CoopHubPanel(
                             ) {
                                 Text("${beacon.hostName} (${beacon.hostIp})", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                                 Button(
-                                    onClick = { onJoinLan(beacon.hostIp) },
+                                    onClick = { onJoinLan(beacon.hostIp, beacon.seed, beacon.mode) },
                                     modifier = Modifier.height(48.dp)
                                 ) {
                                     Text("加入")

@@ -1376,10 +1376,7 @@ class RoguelikeEngine(
             frostHazardSlowTimer > 0f -> 0.74f
             else -> 1f
         }
-        val skill2SpeedMult = if (
-            (equippedSkill2.id == "sk_sword_domain" && skill2ActiveTimer > 0f) ||
-            (equippedSkill1.id == "sk_sword_domain" && skillActiveTimer > 0f)
-        ) 1.26f else 1f
+        val skill2SpeedMult = if (isSkillActiveById("sk_sword_domain")) 1.26f else 1f
         val maxSpd = hero.moveSpeed * meta.moveSpeedMult * (1f + relicMoveSpeedBonus) * terrainMult * skill2SpeedMult
 
         // Center-rest deadzone (~8dp center zone): dragging stick to center OR releasing immediately stops the hero
@@ -1578,8 +1575,7 @@ class RoguelikeEngine(
         playerAimAngle = overrideAngle
         val wpn = activeWeapon
         val traj = wpn.template.trajectory
-        val overdrive = (equippedSkill1.id == "sk_bullet_storm" && skillActiveTimer > 0f) ||
-            (equippedSkill2.id == "sk_bullet_storm" && skill2ActiveTimer > 0f)
+        val overdrive = isSkillActiveById("sk_bullet_storm")
         val cost = if (overdrive) 0 else wpn.effectiveEnergyCost
         attackPoseTimer = 0.24f
         playerActionState = PlayerActionState.ATTACK
@@ -1841,9 +1837,7 @@ class RoguelikeEngine(
                 ignite = burnProc,
                 chainLightning = WeaponAffix.CHAIN_LIGHTNING in affixes,
                 crit = isCrit,
-                vampiric = WeaponAffix.VAMPIRIC in affixes ||
-                    (equippedSkill1.id == "sk_crimson_aegis" && skillActiveTimer > 0f) ||
-                    (equippedSkill2.id == "sk_crimson_aegis" && skill2ActiveTimer > 0f),
+                vampiric = WeaponAffix.VAMPIRIC in affixes || isSkillActiveById("sk_crimson_aegis"),
                 executioner = WeaponAffix.EXECUTIONER in affixes,
                 isLaser = isLaser,
                 motionKind = motionKind,
@@ -2168,8 +2162,14 @@ class RoguelikeEngine(
                 EnemyKind.BOSS_VOID_ARCHITECT -> {
                     // Floating astral judge; Phase 3 applies gentle gravity vortex pull!
                     if (e.bossPhase >= 3 && dist in 110f..480f) {
-                        playerX -= ux * 58f * dt
-                        playerY -= uy * 58f * dt
+                        val pullX = (playerX - ux * 58f * dt).coerceIn(wallThickness + 20f, worldWidth - wallThickness - 20f)
+                        if (!collidesObstacle(pullX, playerY, 18f)) {
+                            playerX = pullX
+                        }
+                        val pullY = (playerY - uy * 58f * dt).coerceIn(wallThickness + 20f, worldHeight - wallThickness - 20f)
+                        if (!collidesObstacle(playerX, pullY, 18f)) {
+                            playerY = pullY
+                        }
                     }
                     val radial = if (dist < 220f) -0.35f else 0.45f
                     moveVx = (ux * radial + px * 0.65f) * spd
@@ -2769,7 +2769,7 @@ class RoguelikeEngine(
         for (e in enemies.toList()) {
             if (hypot(e.x - cx, e.y - cy) <= radius + e.radius) {
                 val angle = atan2(e.y - cy, e.x - cx)
-                applyDamageToEnemy(e, dmg, crit, false, false, hero.id == "lilith" && skillActiveTimer > 0f, angle, 280f, colorHex)
+                applyDamageToEnemy(e, dmg, crit, false, false, isSkillActiveById("sk_crimson_aegis"), angle, 280f, colorHex)
             }
         }
     }
@@ -2777,7 +2777,7 @@ class RoguelikeEngine(
     private fun damageEnemiesInCone(cx: Float, cy: Float, aimAngle: Float, radius: Float, dmg: Int, affixes: List<WeaponAffix>, colorHex: Int) {
         val critChance = (hero.baseCritRate + meta.bonusCritRate + relicCritBonus +
             if (WeaponAffix.FURY in affixes) 0.14f else 0f).coerceAtMost(0.92f)
-        val critMult = 1.72f + relicCritDmgBonus
+        val critMult = 1.72f + meta.bonusCritDamage + relicCritDmgBonus
         var hitAny = false
         for (e in enemies.toList()) {
             val d = hypot(e.x - cx, e.y - cy)
@@ -2798,7 +2798,7 @@ class RoguelikeEngine(
                         isCrit = isCrit,
                         frost = frostProc,
                         ignite = burnProc,
-                        vampiric = WeaponAffix.VAMPIRIC in affixes || (hero.id == "lilith" && skillActiveTimer > 0f),
+                        vampiric = WeaponAffix.VAMPIRIC in affixes || isSkillActiveById("sk_crimson_aegis"),
                         hitAngle = a,
                         knockForce = if (isCrit) 310f else 220f,
                         accentColorHex = colorHex,
@@ -2889,7 +2889,7 @@ class RoguelikeEngine(
 
         // Combo tracker
         comboCount++
-        comboTimer = 2.8f
+        comboTimer = COMBO_DURATION
 
         // Anime impact slash-cross + shockwave ring right at point of impact!
         hitImpacts.add(
@@ -3377,6 +3377,10 @@ class RoguelikeEngine(
             .minByOrNull { hypot(it.x - playerX, it.y - playerY) }
             ?.takeIf { hypot(it.x - playerX, it.y - playerY) < 88f }
 
+    private fun isSkillActiveById(skillId: String): Boolean =
+        (equippedSkill1.id == skillId && skillActiveTimer > 0f) ||
+            (equippedSkill2.id == skillId && skill2ActiveTimer > 0f)
+
     private fun totalAtkMultiplier(): Float = meta.atkMultiplier * (1f + relicAtkBonus)
 
     private fun showBanner(msg: String) {
@@ -3434,7 +3438,7 @@ class RoguelikeEngine(
             gold = gold,
             runShards = runShards,
             comboCount = comboCount,
-            comboTimerRatio = (comboTimer / 3.4f).coerceIn(0f, 1f),
+            comboTimerRatio = (comboTimer / COMBO_DURATION).coerceIn(0f, 1f),
             weapons = weapons.toList(),
             activeWeaponIndex = activeWeaponIndex,
             maxBagSlots = maxBagSlots,
@@ -3476,5 +3480,9 @@ class RoguelikeEngine(
             merchantOffers = merchantOffers.toList(),
             merchantRefreshCost = merchantRefreshCost
         )
+    }
+
+    companion object {
+        const val COMBO_DURATION = 2.8f
     }
 }

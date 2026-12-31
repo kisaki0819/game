@@ -1110,12 +1110,13 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
         center = Offset(engine.playerX, engine.playerY + 16f)
     )
 
-    if (engine.skillActiveTimer > 0f) {
+    if (engine.skillActiveTimer > 0f || engine.skill2ActiveTimer > 0f) {
+        val auraColor = if (engine.skill2ActiveTimer > 0f) engine.equippedSkill2.accentColor else glow
         drawCircle(
-            color = glow.copy(alpha = 0.5f),
+            color = auraColor.copy(alpha = 0.55f),
             radius = 56f + sin(engine.elapsedTime * 18f) * 5f,
             center = Offset(engine.playerX, engine.playerY),
-            style = Stroke(width = 3.5f)
+            style = Stroke(width = if (engine.skill2ActiveTimer > 0f) 4.5f else 3.5f)
         )
     }
 

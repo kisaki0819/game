@@ -331,7 +331,7 @@ fun GameplayScreen(
                                 maxHp = engine.maxHp,
                                 weaponName = engine.activeWeapon.template.name,
                                 firing = engine.isFiringInput,
-                                skillActive = engine.skillActiveTimer > 0f,
+                                skillActive = engine.skillActiveTimer > 0f || engine.skill2ActiveTimer > 0f,
                                 kills = engine.kills
                             )
                         }

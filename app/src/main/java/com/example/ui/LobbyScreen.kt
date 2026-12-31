@@ -316,14 +316,14 @@ fun LobbyScreen(
                                 },
                                 onLeaveOnline = { viewModel.leaveOnlineRoom() },
                                 onHostLan = { viewModel.hostLanRoom(it) },
-                                onJoinLan = { ip ->
-                                    viewModel.joinLanRoom(ip) {
-                                        onStartGame(GameMode.COOP, System.currentTimeMillis() / 60000L)
+                                onJoinLan = { ip, knownSeed, knownMode ->
+                                    viewModel.joinLanRoom(ip, knownSeed, knownMode) { resolvedSeed ->
+                                        onStartGame(GameMode.COOP, resolvedSeed)
                                     }
                                 },
                                 onStopLan = { viewModel.stopLanSession() },
                                 onLaunchLanMatch = {
-                                    onStartGame(GameMode.COOP, System.currentTimeMillis() / 60000L)
+                                    onStartGame(GameMode.COOP, viewModel.currentLanSeed())
                                 }
                             )
                             LobbyTab.RANKING -> AchievementAndLeaderboardPanel(

@@ -1137,21 +1137,30 @@ class MainViewModel(
     }
 
     // --- LAN CO-OP ---
+    fun currentLanSeed(): Long = lanManager.sessionSeed.value
+
     fun hostLanRoom(mode: GameMode) {
         val profile = currentProfileOrDefault()
         playedCoopInSession = true
-        val seed = System.currentTimeMillis() % 1000000L
+        val seed = kotlin.random.Random.nextLong(1000L, 9_999_999L)
         lanManager.startHost(profile.displayName, "LAN${seed % 900 + 100}", mode.cloudValue, seed)
         _statusToast.value = "局域网房间已开启"
     }
 
-    fun joinLanRoom(ip: String, onJoined: () -> Unit) {
+    fun joinLanRoom(
+        ip: String,
+        knownSeed: Long? = null,
+        knownMode: String? = null,
+        onJoined: (seed: Long) -> Unit
+    ) {
         playedCoopInSession = true
         lanManager.joinHost(
             hostIp = ip.trim(),
-            onConnected = {
+            initialSeed = knownSeed,
+            initialMode = knownMode,
+            onConnected = { resolvedSeed, _ ->
                 _statusToast.value = "已连接局域网主机 $ip"
-                onJoined()
+                onJoined(resolvedSeed)
             },
             onError = { msg -> _statusToast.value = msg }
         )
