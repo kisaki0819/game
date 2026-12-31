@@ -395,3 +395,65 @@ data class HudSnapshot(
     val merchantRefreshCost: Int = 35
 )
 
+data class OffscreenWorldTarget(
+    val x: Float,
+    val y: Float,
+    val colorHex: Int,
+    val label: String = ""
+)
+
+data class OffscreenIndicator(
+    val screenX: Float,
+    val screenY: Float,
+    val angleRad: Float,
+    val colorHex: Int,
+    val label: String = ""
+)
+
+/**
+ * Pure-Kotlin geometry helper computing screen-edge clamped directional indicators
+ * only for world targets located strictly outside the visible camera viewport.
+ */
+fun computeOffscreenIndicators(
+    worldTargets: List<OffscreenWorldTarget>,
+    camX: Float,
+    camY: Float,
+    screenW: Float,
+    screenH: Float,
+    marginPx: Float = 44f
+): List<OffscreenIndicator> {
+    if (screenW <= 1f || screenH <= 1f || worldTargets.isEmpty()) return emptyList()
+    val halfW = screenW * 0.5f
+    val halfH = screenH * 0.5f
+    val minX = marginPx.coerceAtMost(halfW - 1f)
+    val maxX = (screenW - marginPx).coerceAtLeast(halfW + 1f)
+    val minY = (marginPx + 24f).coerceAtMost(halfH - 1f) // clear top HUD bar
+    val maxY = (screenH - marginPx).coerceAtLeast(halfH + 1f)
+    val out = ArrayList<OffscreenIndicator>()
+    for (t in worldTargets) {
+        val sx = halfW + (t.x - camX)
+        val sy = halfH + (t.y - camY)
+        if (sx in 0f..screenW && sy in 0f..screenH) continue
+        val dx = sx - halfW
+        val dy = sy - halfH
+        val angle = kotlin.math.atan2(dy, dx)
+        val scaleX = if (kotlin.math.abs(dx) > 0.001f) {
+            (if (dx > 0f) (maxX - halfW) else (minX - halfW)) / dx
+        } else Float.POSITIVE_INFINITY
+        val scaleY = if (kotlin.math.abs(dy) > 0.001f) {
+            (if (dy > 0f) (maxY - halfH) else (minY - halfH)) / dy
+        } else Float.POSITIVE_INFINITY
+        val s = kotlin.math.min(scaleX, scaleY).coerceAtLeast(0f)
+        out.add(
+            OffscreenIndicator(
+                screenX = (halfW + dx * s).coerceIn(minX, maxX),
+                screenY = (halfH + dy * s).coerceIn(minY, maxY),
+                angleRad = angle,
+                colorHex = t.colorHex,
+                label = t.label
+            )
+        )
+    }
+    return out
+}
+

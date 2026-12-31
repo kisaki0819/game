@@ -1217,6 +1217,34 @@ class GameEngineUnitTest {
         repeat(40) { engLv15.step(0.016f) }
         assertTrue("Skin idle flourish timer should advance", engLv15.skinIdleFlourishTimer > 0f)
     }
+
+    @Test
+    fun `offscreen directional indicators clamp strictly to viewport edge and omit onscreen targets`() {
+        val targets = listOf(
+            com.example.game.engine.OffscreenWorldTarget(500f, 300f, 0xFF00F0FF.toInt(), "inside"),
+            com.example.game.engine.OffscreenWorldTarget(1200f, 300f, 0xFF00F0FF.toInt(), "right"),
+            com.example.game.engine.OffscreenWorldTarget(-300f, 300f, 0xFFFFB830.toInt(), "left"),
+            com.example.game.engine.OffscreenWorldTarget(500f, -400f, 0xFF2EE59D.toInt(), "top"),
+            com.example.game.engine.OffscreenWorldTarget(500f, 1100f, 0xFFFF2448.toInt(), "bottom")
+        )
+        val res = com.example.game.engine.computeOffscreenIndicators(
+            worldTargets = targets,
+            camX = 500f,
+            camY = 300f,
+            screenW = 800f,
+            screenH = 480f,
+            marginPx = 36f
+        )
+        assertEquals("Only the 4 off-screen targets should emit indicators", 4, res.size)
+        val right = res.first { it.label == "right" }
+        assertTrue("Right indicator should clamp near maxX and point right", right.screenX >= 760f && kotlin.math.cos(right.angleRad) > 0.9f)
+        val left = res.first { it.label == "left" }
+        assertTrue("Left indicator should clamp near minX and point left", left.screenX <= 40f && kotlin.math.cos(left.angleRad) < -0.9f)
+        val top = res.first { it.label == "top" }
+        assertTrue("Top indicator should clear top HUD margin and point up", top.screenY <= 65f && kotlin.math.sin(top.angleRad) < -0.9f)
+        val bottom = res.first { it.label == "bottom" }
+        assertTrue("Bottom indicator should clamp near maxY and point down", bottom.screenY >= 440f && kotlin.math.sin(bottom.angleRad) > 0.9f)
+    }
 }
 
 

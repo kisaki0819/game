@@ -78,9 +78,12 @@ fun KeybindEditorModal(
     onDismiss: () -> Unit
 ) {
     val scale = settings.controlScale.coerceIn(0.8f, 1.3f)
-    val stickSize = (132f * scale).dp
+    val moveStickSize = (130f * scale).dp
+    val aimStickSize = (118f * scale).dp
     val skillSize = (64f * scale).coerceAtLeast(48f).dp
-    val actionSize = (54f * scale).coerceAtLeast(48f).dp
+    val ultSize = (62f * scale).coerceAtLeast(48f).dp
+    val dashSize = (52f * scale).coerceAtLeast(48f).dp
+    val bagSize = 48.dp
 
     val moveAnchor = if (settings.leftHandedMode) Alignment.BottomEnd else Alignment.BottomStart
     val combatAnchor = if (settings.leftHandedMode) Alignment.BottomStart else Alignment.BottomEnd
@@ -113,10 +116,9 @@ fun KeybindEditorModal(
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             // Top floating toolbar
-            Surface(
-                color = SpireSurface.copy(alpha = 0.95f),
-                border = BorderStroke(1.5.dp, AmberGold),
-                shape = RoundedCornerShape(14.dp),
+            PixelRpgFrame(
+                tier = RpgTier.SECTION,
+                borderColor = AmberGold,
                 modifier = Modifier.align(Alignment.TopCenter)
             ) {
                 Row(
@@ -180,9 +182,10 @@ fun KeybindEditorModal(
                         Text("恢复默认", color = TextPrimary)
                     }
 
-                    Button(
+                    RpgGameButton(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
+                        containerColor = AmberGold,
+                        contentColor = SpireVoid,
                         modifier = Modifier.height(48.dp).testTag("keybind_done_button")
                     ) {
                         Icon(Icons.Default.Check, contentDescription = "完成", modifier = Modifier.size(18.dp))
@@ -196,7 +199,7 @@ fun KeybindEditorModal(
             DraggableControlPreview(
                 label = "移动摇杆",
                 accent = CyberCyan,
-                size = stickSize,
+                size = moveStickSize,
                 offsetX = settings.moveStickOffsetX,
                 offsetY = settings.moveStickOffsetY,
                 icon = null,
@@ -213,17 +216,15 @@ fun KeybindEditorModal(
             )
 
             // Draggable Combat Cluster controls (same base anchor positions as Gameplay!)
-            val aimBaseX = 0f
-            val aimBaseY = 0f
             val sideSign = if (settings.leftHandedMode) 1f else -1f
 
             // Aim Stick
             DraggableControlPreview(
                 label = "攻击摇杆",
                 accent = CrimsonMoon,
-                size = stickSize,
-                offsetX = aimBaseX + settings.aimStickOffsetX,
-                offsetY = aimBaseY + settings.aimStickOffsetY,
+                size = aimStickSize,
+                offsetX = sideSign * 8f + settings.aimStickOffsetX,
+                offsetY = -8f + settings.aimStickOffsetY,
                 icon = null,
                 tag = "drag_aim_stick",
                 onDragDelta = { dx, dy ->
@@ -242,8 +243,8 @@ fun KeybindEditorModal(
                 label = "技能一",
                 accent = CyberCyan,
                 size = skillSize,
-                offsetX = sideSign * (146f * scale) + settings.skillBtnOffsetX,
-                offsetY = -4f + settings.skillBtnOffsetY,
+                offsetX = sideSign * (142f * scale) + settings.skillBtnOffsetX,
+                offsetY = -6f + settings.skillBtnOffsetY,
                 icon = Icons.Default.AutoAwesome,
                 tag = "drag_skill_btn",
                 onDragDelta = { dx, dy ->
@@ -261,9 +262,9 @@ fun KeybindEditorModal(
             DraggableControlPreview(
                 label = "奥义",
                 accent = AmberGold,
-                size = (60f * scale).coerceAtLeast(48f).dp,
-                offsetX = sideSign * (146f * scale) + settings.skill2BtnOffsetX,
-                offsetY = -(80f * scale) + settings.skill2BtnOffsetY,
+                size = ultSize,
+                offsetX = sideSign * (142f * scale) + settings.skill2BtnOffsetX,
+                offsetY = -(82f * scale) + settings.skill2BtnOffsetY,
                 icon = Icons.Default.Whatshot,
                 tag = "drag_skill2_btn",
                 onDragDelta = { dx, dy ->
@@ -281,8 +282,8 @@ fun KeybindEditorModal(
             DraggableControlPreview(
                 label = "闪避",
                 accent = EmeraldVital,
-                size = actionSize,
-                offsetX = sideSign * (218f * scale) + settings.dashBtnOffsetX,
+                size = dashSize,
+                offsetX = sideSign * (216f * scale) + settings.dashBtnOffsetX,
                 offsetY = -6f + settings.dashBtnOffsetY,
                 icon = Icons.Default.Bolt,
                 tag = "drag_dash_btn",
@@ -297,13 +298,13 @@ fun KeybindEditorModal(
                 modifier = Modifier.align(combatAnchor)
             )
 
-            // Bag / Forge Button
+            // Bag Button (muted slate-steel utility priority)
             DraggableControlPreview(
                 label = "背包",
-                accent = AmberGold,
-                size = actionSize,
-                offsetX = sideSign * (214f * scale) + settings.bagBtnOffsetX,
-                offsetY = -(74f * scale) + settings.bagBtnOffsetY,
+                accent = Color(0xFF7D88A8),
+                size = bagSize,
+                offsetX = sideSign * (216f * scale) + settings.bagBtnOffsetX,
+                offsetY = -(72f * scale) + settings.bagBtnOffsetY,
                 icon = Icons.Default.Inventory2,
                 tag = "drag_bag_btn",
                 onDragDelta = { dx, dy ->

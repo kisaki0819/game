@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.R
+import com.example.game.catalog.EquipRarity
+import com.example.game.catalog.EquipSlot
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.PetSpec
 import com.example.game.catalog.WeaponTemplate
@@ -56,6 +58,7 @@ object PixelSpriteAtlas {
     private val drawableCache = HashMap<Int, ImageBitmap>()
     private val animFramesCache = HashMap<Int, List<ImageBitmap>>()
     private val propCache = HashMap<String, ImageBitmap>()
+    private val equipIconCache = HashMap<Pair<EquipSlot, EquipRarity>, ImageBitmap>()
     private val enemyFilterCache = HashMap<EnemyKind, ColorFilter?>()
 
     /** Pure crisp white impact flash for hit-feedback on enemies. */
@@ -481,7 +484,125 @@ object PixelSpriteAtlas {
         return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
 
-    /** Crisp pixel-art HUD icons (heart, shield, mana, coin, shard, lock) rendered with FilterQuality.None. */
+    /** Crisp pixel-art equipment slot icons (Helmet/Armor/Ring/Core) tinted by rarity tier. */
+    fun equipSlotIcon(slot: EquipSlot, rarity: EquipRarity): ImageBitmap {
+        return synchronized(equipIconCache) {
+            equipIconCache.getOrPut(slot to rarity) { buildEquipIcon(slot, rarity) }
+        }
+    }
+
+    private fun buildEquipIcon(slot: EquipSlot, rarity: EquipRarity): ImageBitmap {
+        val o = 0xFF090612.toInt()
+        val m = 0xFF6B7280.toInt()
+        val ml = 0xFFCBD5E1.toInt()
+        val md = 0xFF334155.toInt()
+        val gold = 0xFFF59E0B.toInt()
+        val goldL = 0xFFFDE68A.toInt()
+        val gem: Int = when (rarity) {
+            EquipRarity.RARE -> 0xFF38BDF8.toInt()
+            EquipRarity.EPIC -> 0xFFC084FC.toInt()
+            EquipRarity.LEGENDARY -> 0xFFFFB830.toInt()
+            EquipRarity.MYTHIC -> 0xFFFF2E63.toInt()
+        }
+        val gemL: Int = when (rarity) {
+            EquipRarity.RARE -> 0xFFE0F2FE.toInt()
+            EquipRarity.EPIC -> 0xFFF5D0FE.toInt()
+            EquipRarity.LEGENDARY -> 0xFFFFFBEB.toInt()
+            EquipRarity.MYTHIC -> 0xFFFFCBD6.toInt()
+        }
+        val palette = mapOf(
+            'o' to o, 'M' to m, 'L' to ml, 'D' to md,
+            'G' to gold, 'Y' to goldL, 'R' to gem, 'W' to gemL
+        )
+        return when (slot) {
+            EquipSlot.HELMET -> renderGrid(
+                listOf(
+                    "......oooo......",
+                    ".....oRRRRo.....",
+                    "....oRWWWWRo....",
+                    "...ooGGGGGGoo...",
+                    "..oLLLLMMMMMMo..",
+                    ".oLLMMMGRRMMMDo.",
+                    ".oLMMMMGWRMMMDo.",
+                    ".oMMMMMGGGGMMDo.",
+                    ".oMMDooooooDMDo.",
+                    ".oMMDoWWWWoDMDo.",
+                    ".oMMDooooooDMDo.",
+                    "..oMDDMMMMDDDo..",
+                    "..oDDDDooDDDDo..",
+                    "...ooDD..DDoo...",
+                    ".....oo..oo.....",
+                    "................"
+                ),
+                palette
+            )
+            EquipSlot.ARMOR -> renderGrid(
+                listOf(
+                    "..oooo....oooo..",
+                    ".oLLLLooooLLLLo.",
+                    "oLLMMMDooDMMMDDo",
+                    "oLMMMMMGGMMMMMDo",
+                    ".oDMMMGYYGMMMDo.",
+                    "..oMMMGWWGMMDo..",
+                    "..oMMMGWRGMMDo..",
+                    "..oMMMGGRGMMDo..",
+                    "..oMMMMGGMMMDo..",
+                    "...oLMMMMMMDo...",
+                    "...oMMMMMMDDo...",
+                    "...oGGDDDDGGo...",
+                    "...oYMMMMMMDo...",
+                    "....oDDDDDDo....",
+                    ".....oooooo.....",
+                    "................"
+                ),
+                palette
+            )
+            EquipSlot.RING -> renderGrid(
+                listOf(
+                    "......oooo......",
+                    ".....oRWWWo.....",
+                    "....oRWWWRRo....",
+                    "....oRRRRRRo....",
+                    ".....oGGGGoo....",
+                    "...ooGYYYYGGoo..",
+                    "..oGGLLooLLGGDo.",
+                    ".oGGLo....oLGGDo",
+                    ".oGGo......oGGDo",
+                    ".oGGo......oGGDo",
+                    ".oGGo......oGGDo",
+                    "..oGDo....oDGDo.",
+                    "...oDGGGGGGDDo..",
+                    "....ooDDDDooo...",
+                    "......oooo......",
+                    "................"
+                ),
+                palette
+            )
+            EquipSlot.CORE -> renderGrid(
+                listOf(
+                    "......oooo......",
+                    "....ooYYYYoo....",
+                    "...oYDoRRoDYo...",
+                    "..oYDoRWWWoDYo..",
+                    ".oYDoRWWWRRoDYo.",
+                    "oYDoRRWWWRRRoDYo",
+                    "oGDoRRRRRRRRoDGo",
+                    "oGDoRRRRRRRRoDGo",
+                    "oGDoRRRRRRRRoDGo",
+                    ".oDDoRRRRRRoDDo.",
+                    "..oDDoRRRRoDDo..",
+                    "...oDDoRRoDDo...",
+                    "....ooDGGDoo....",
+                    "......oDDo......",
+                    ".......oo.......",
+                    "................"
+                ),
+                palette
+            )
+        }
+    }
+
+    /** Crisp pixel-art HUD icons rendered with FilterQuality.None. */
     fun hudIcon(iconKey: String): ImageBitmap {
         return propCache.getOrPut("hud_$iconKey") { buildHudIcon(iconKey) }
     }
@@ -574,6 +695,81 @@ object PixelSpriteAtlas {
                     ".....oo....."
                 ),
                 mapOf('o' to o, 'P' to 0xFFC084FC.toInt(), 'W' to 0xFFF5D0FE.toInt(), 'D' to 0xFF7E22CE.toInt())
+            )
+            "bag" -> renderGrid(
+                listOf(
+                    "....oooo....",
+                    "...oD..Do...",
+                    "..ooLLLLoo..",
+                    ".oBBBBBBBBo.",
+                    "oBBLBBBBBBDo",
+                    "oBBBBGGBBBDo",
+                    "oBBBBYYBBBDo",
+                    "oBDDDGGDDDDo",
+                    "oBBBBBBBBBDo",
+                    ".oBDDDDDDDo.",
+                    "..oooooooo.."
+                ),
+                mapOf('o' to o, 'B' to 0xFF64748B.toInt(), 'L' to 0xFF94A3B8.toInt(), 'D' to 0xFF334155.toInt(), 'G' to 0xFFB45309.toInt(), 'Y' to 0xFFE5C07B.toInt())
+            )
+            "mystery_box" -> renderGrid(
+                listOf(
+                    "..oooooooooo..",
+                    ".oGGGGGGGGGGoo",
+                    "oGLLLLPPPPPPGo",
+                    "oGPPPPPPWWWWGo",
+                    "oGDDDDGGPPPGGo",
+                    "oGDDDDGYYYYGDo",
+                    "oGPPPPGYYYYGDo",
+                    "oGPPPPGGPPPGDo",
+                    "oGDDDDPPPPPDDo",
+                    "oGDDDDDDDDDDDo",
+                    ".oGGGGGGGGGGoo",
+                    "..oooooooooo.."
+                ),
+                mapOf('o' to o, 'G' to 0xFFF59E0B.toInt(), 'L' to 0xFFFDE68A.toInt(), 'Y' to 0xFFFEF08A.toInt(), 'P' to 0xFF9333EA.toInt(), 'W' to 0xFFF0ABFC.toInt(), 'D' to 0xFF4C1D95.toInt())
+            )
+            "anvil_icon" -> renderGrid(
+                listOf(
+                    ".oooooooooo.",
+                    "oLLLLLLLLLLo",
+                    "oSSSSCCSSSSo",
+                    ".ooSSSSSSoo.",
+                    "...oSSSSo...",
+                    "...oSSSSo...",
+                    "..oLSSSSLoo.",
+                    ".oSSSSSSSSSo",
+                    ".ooooooooooo"
+                ),
+                mapOf('o' to o, 'S' to 0xFF475569.toInt(), 'L' to 0xFF94A3B8.toInt(), 'C' to 0xFF38BDF8.toInt())
+            )
+            "merchant_icon" -> renderGrid(
+                listOf(
+                    "....oooo....",
+                    "...oGGGGoo..",
+                    "..ooDDDDoo..",
+                    ".oEELLLLEEo.",
+                    "oEEGGYYGGEDo",
+                    "oEGGGGGGGGDo",
+                    "oEGYYGGYYGDo",
+                    ".oGGGGGGGGDo",
+                    "..oDDDDDDDo.",
+                    "...ooooooo.."
+                ),
+                mapOf('o' to o, 'E' to 0xFF10B981.toInt(), 'L' to 0xFF6EE7B7.toInt(), 'G' to 0xFFF59E0B.toInt(), 'Y' to 0xFFFEF08A.toInt(), 'D' to 0xFF065F46.toInt())
+            )
+            "pause_icon" -> renderGrid(
+                listOf(
+                    ".ooo..ooo.",
+                    "oWGGooGGWo",
+                    "oGGGooGGGo",
+                    "oGGGooGGGo",
+                    "oGGGooGGGo",
+                    "oGGGooGGGo",
+                    "oDDDooDDDo",
+                    ".ooo..ooo."
+                ),
+                mapOf('o' to o, 'W' to 0xFFFEF08A.toInt(), 'G' to 0xFFFFB830.toInt(), 'D' to 0xFFB45309.toInt())
             )
             else -> renderGrid(
                 listOf(

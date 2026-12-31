@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -447,19 +448,23 @@ fun GameplayScreen(
                     hud = hud,
                     skinId = effectiveSkinId
                 )
+                // STRICTLY PRESERVED (Item 二.2): keep top-left active weapon card, restyled with PixelRpgFrame
                 val activeWpn = hud.weapons.getOrNull(hud.activeWeaponIndex)
                 if (activeWpn != null) {
                     val wpnBmp = remember(activeWpn.template.id) { PixelSpriteAtlas.weaponSprite(activeWpn.template) }
                     val lockIcon = remember { PixelSpriteAtlas.hudIcon("lock") }
-                    Surface(
+                    PixelRpgFrame(
                         onClick = {
                             engine.isPaused = true
                             feedbackManager.stopAll()
                             showBagModal = true
                         },
-                        color = Color(0xDC141024),
-                        border = BorderStroke(1.3.dp, activeWpn.rarity.color),
-                        shape = RoundedCornerShape(10.dp),
+                        tier = RpgTier.SECTION,
+                        borderColor = activeWpn.rarity.color,
+                        accentStripeColor = activeWpn.rarity.color,
+                        backgroundColor = Color(0xE0120F24),
+                        cutSize = 4.dp,
+                        showRivets = false,
                         modifier = Modifier.testTag("active_weapon_hud_chip")
                     ) {
                         Row(
@@ -547,10 +552,12 @@ fun GameplayScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Surface(
-                    color = Color(0xD8120F22),
-                    border = BorderStroke(1.2.dp, Color(0xFF453A66)),
-                    shape = RoundedCornerShape(9.dp)
+                PixelRpgFrame(
+                    tier = RpgTier.SECTION,
+                    borderColor = Color(0xFF53487C),
+                    backgroundColor = Color(0xDC120F22),
+                    cutSize = 4.dp,
+                    showRivets = false
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
@@ -668,15 +675,18 @@ fun GameplayScreen(
             // Top-Right: Decluttered Resource Pill (pixel coin + shard + FPS) + Pause button
             val coinIcon = remember { PixelSpriteAtlas.hudIcon("coin") }
             val shardIcon = remember { PixelSpriteAtlas.hudIcon("shard") }
+            val pauseBmp = remember { PixelSpriteAtlas.hudIcon("pause_icon") }
             Row(
                 modifier = Modifier.align(Alignment.TopEnd),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    color = Color(0xD8120F22),
-                    border = BorderStroke(1.dp, SpireBorder),
-                    shape = RoundedCornerShape(10.dp)
+                PixelRpgFrame(
+                    tier = RpgTier.SECTION,
+                    borderColor = Color(0xFF53487C),
+                    backgroundColor = Color(0xDC120F22),
+                    cutSize = 4.dp,
+                    showRivets = false
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -719,10 +729,12 @@ fun GameplayScreen(
                         }
                     }
                 }
-                Surface(
-                    color = Color(0xDC120F22),
-                    border = BorderStroke(1.2.dp, SpireBorder),
-                    shape = RoundedCornerShape(10.dp)
+                PixelRpgFrame(
+                    tier = RpgTier.SECTION,
+                    borderColor = Color(0xFF6B5E94),
+                    backgroundColor = Color(0xE0120F22),
+                    cutSize = 4.dp,
+                    showRivets = false
                 ) {
                     IconButton(
                         onClick = {
@@ -735,16 +747,25 @@ fun GameplayScreen(
                         },
                         modifier = Modifier.testTag("pause_game_button")
                     ) {
-                        Icon(
-                            imageVector = if (hud.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                            contentDescription = "暂停",
-                            tint = AmberGold
-                        )
+                        if (hud.isPaused) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "继续",
+                                tint = AmberGold
+                            )
+                        } else {
+                            Image(
+                                bitmap = pauseBmp,
+                                contentDescription = "暂停",
+                                filterQuality = FilterQuality.None,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            // Right-Edge: 3 Vertical Quick Weapon Switcher Frames right below Pause (matching reference layout!)
+            // Right-Edge: 3 Vertical Quick Weapon Switcher Frames right below Pause (STRICTLY PRESERVED per 二.2!)
             QuickWeaponSwitchRail(
                 weapons = hud.weapons,
                 activeIndex = hud.activeWeaponIndex,
@@ -757,18 +778,27 @@ fun GameplayScreen(
                     .padding(top = 56.dp)
             )
 
-            // Giant, unmistakable arcade COMBO display placed cleanly to the left of the 3 weapon frames
+            // Tactical Pixel Minimap (top-right, neatly left of weapon rail)
+            PixelTacticalMinimap(
+                engine = engine,
+                frameTick = frameTick,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 56.dp, end = 66.dp)
+            )
+
+            // Giant, unmistakable arcade COMBO display cleanly below the minimap
             if (hud.comboCount >= 2) {
                 AnimatedComboCounter(
                     comboCount = hud.comboCount,
                     comboTimerRatio = hud.comboTimerRatio,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 58.dp, end = 68.dp)
+                        .padding(top = 136.dp, end = 66.dp)
                 )
             }
 
-            // Enlarged contextual Weapon / SkillBook / Prop pickup card (rendered above joystick for guaranteed tap priority)
+            // Enlarged contextual Weapon / SkillBook / Prop pickup card lifted clear of Android home gesture bar
             NearbyPickupInspectionOverlay(
                 nearbySkillBookDrop = hud.nearbySkillBookDrop,
                 nearbyWeaponDrop = hud.nearbyWeaponDrop,
@@ -796,7 +826,7 @@ fun GameplayScreen(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 10.dp)
+                    .padding(bottom = 44.dp)
             )
         }
 
@@ -1109,7 +1139,7 @@ private fun QuickWeaponSwitchRail(
             val isSelected = mappedIndex >= 0 && mappedIndex == activeIndex
             val extraOverflowCount = if (slotIdx == 2 && weapons.size > 3) weapons.size - 2 else 0
 
-            Surface(
+            PixelRpgFrame(
                 onClick = {
                     if (mappedIndex >= 0) {
                         val nextTarget = if (slotIdx == 2 && weapons.size > 3 && isSelected) {
@@ -1121,21 +1151,19 @@ private fun QuickWeaponSwitchRail(
                         onSelectWeapon(nextTarget)
                     }
                 },
-                enabled = wpn != null,
-                color = when {
-                    wpn == null -> Color(0x66121A2A)
+                tier = RpgTier.SECTION,
+                backgroundColor = when {
+                    wpn == null -> Color(0x70101424)
                     isSelected -> wpn.rarity.color.copy(alpha = 0.28f)
-                    else -> Color(0xCC121426)
+                    else -> Color(0xD8121426)
                 },
-                border = BorderStroke(
-                    width = if (isSelected) 2.2.dp else 1.2.dp,
-                    color = when {
-                        wpn == null -> Color(0x665C7A9E)
-                        isSelected -> wpn.rarity.color
-                        else -> wpn.rarity.color.copy(alpha = 0.50f)
-                    }
-                ),
-                shape = RoundedCornerShape(10.dp),
+                borderColor = when {
+                    wpn == null -> Color(0x665C7A9E)
+                    isSelected -> wpn.rarity.color
+                    else -> wpn.rarity.color.copy(alpha = 0.55f)
+                },
+                cutSize = 4.dp,
+                showRivets = false,
                 modifier = Modifier
                     .size(56.dp)
                     .testTag("quick_weapon_slot_$slotIdx")
@@ -1214,36 +1242,25 @@ private fun TopVitalHud(hud: HudSnapshot, skinId: String, modifier: Modifier = M
     val shieldIcon = remember { PixelSpriteAtlas.hudIcon("shield") }
     val energyIcon = remember { PixelSpriteAtlas.hudIcon("energy") }
 
-    Surface(
-        modifier = modifier.width(268.dp),
-        color = Color(0xD8120F24),
-        border = BorderStroke(1.4.dp, skin.accentColor.copy(alpha = 0.78f)),
-        shape = RoundedCornerShape(12.dp)
+    PixelRpgFrame(
+        modifier = modifier.width(272.dp),
+        tier = RpgTier.SECTION,
+        borderColor = skin.accentColor.copy(alpha = 0.85f),
+        backgroundColor = Color(0xDF120F24),
+        cutSize = 5.dp,
+        showRivets = true
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.spacedBy(9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(
-                        Brush.radialGradient(
-                            listOf(skin.accentColor.copy(alpha = 0.34f), SpireVoid)
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    bitmap = avatar,
-                    contentDescription = hud.hero.name,
-                    contentScale = ContentScale.Fit,
-                    filterQuality = FilterQuality.Medium,
-                    modifier = Modifier.fillMaxSize().padding(1.dp)
-                )
-            }
+            HeroBustPortrait(
+                bitmap = avatar,
+                contentDescription = hud.hero.name,
+                accentColor = skin.accentColor,
+                modifier = Modifier.size(56.dp)
+            )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 PixelVitalBar(heartIcon, "生命", hud.hp, hud.maxHp, CrimsonMoon)
                 PixelVitalBar(shieldIcon, "护盾", hud.shield, hud.maxShield, AmberGold)
@@ -1272,20 +1289,27 @@ private fun PixelVitalBar(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(10.dp)
-                .clip(RoundedCornerShape(5.dp))
-                .background(Color(0xFF0A0814))
+                .height(11.dp)
+                .clip(CutCornerShape(2.dp))
+                .background(Color(0xFF07050E))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(ratio)
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
+                    .height(11.dp)
+                    .clip(CutCornerShape(2.dp))
                     .background(
-                        Brush.horizontalGradient(
-                            listOf(color.copy(alpha = 0.85f), color)
+                        Brush.verticalGradient(
+                            listOf(color.copy(alpha = 0.96f), color, color.copy(alpha = 0.65f))
                         )
                     )
+            )
+            // Top pixel highlight stripe
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(ratio)
+                    .height(2.5.dp)
+                    .background(Color.White.copy(alpha = 0.32f))
             )
         }
         Text(
@@ -1314,11 +1338,10 @@ private fun BackpackModal(
         modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        PixelRpgFrame(
             modifier = Modifier.fillMaxWidth(0.86f).widthIn(max = 680.dp),
-            color = SpireSurface,
-            border = BorderStroke(1.5.dp, CyberCyan.copy(alpha = 0.85f)),
-            shape = RoundedCornerShape(14.dp)
+            tier = RpgTier.SECTION,
+            borderColor = CyberCyan.copy(alpha = 0.90f)
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -1334,22 +1357,18 @@ private fun BackpackModal(
                             color = CyberCyan,
                             fontWeight = FontWeight.Bold
                         )
-                        Button(
+                        RpgGameButton(
                             onClick = { selectedTab = 0 },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selectedTab == 0) AmberGold else SpireSurfaceElevated,
-                                contentColor = if (selectedTab == 0) SpireVoid else TextPrimary
-                            ),
+                            containerColor = if (selectedTab == 0) AmberGold else RpgTier.SLOT.bg,
+                            contentColor = if (selectedTab == 0) SpireVoid else TextPrimary,
                             modifier = Modifier.height(48.dp).testTag("bag_tab_weapons")
                         ) {
                             Text("武器行囊", fontWeight = FontWeight.Bold)
                         }
-                        Button(
+                        RpgGameButton(
                             onClick = { selectedTab = 1 },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (selectedTab == 1) CyberCyan else SpireSurfaceElevated,
-                                contentColor = if (selectedTab == 1) SpireVoid else TextPrimary
-                            ),
+                            containerColor = if (selectedTab == 1) CyberCyan else RpgTier.SLOT.bg,
+                            contentColor = if (selectedTab == 1) SpireVoid else TextPrimary,
                             modifier = Modifier.height(48.dp).testTag("bag_tab_buffs")
                         ) {
                             Text("已获 Buff (${ownedRelics.size})", fontWeight = FontWeight.Bold)
@@ -1521,11 +1540,10 @@ private fun ForgeAnvilModal(
         modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        PixelRpgFrame(
             modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 760.dp),
-            color = SpireSurface,
-            border = BorderStroke(1.5.dp, AmberGold),
-            shape = RoundedCornerShape(14.dp)
+            tier = RpgTier.SECTION,
+            borderColor = AmberGold
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -1786,7 +1804,7 @@ private fun ForgeAnvilModal(
                             }
                         }
 
-                        Button(
+                        RpgGameButton(
                             onClick = {
                                 val a = primaryIdx
                                 val b = catalystIdx
@@ -1817,14 +1835,15 @@ private fun ForgeAnvilModal(
                                 }
                             },
                             enabled = primaryIdx != null && catalystIdx != null && primaryIdx != catalystIdx && wCatalyst?.isSignature != true,
-                            colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
+                            containerColor = AmberGold,
+                            contentColor = SpireVoid,
                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("confirm_synthesize_button")
                         ) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = "开炉锻造", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
                                 text = if (preview != null) "开炉锻造 (升阶 ${preview.formattedTotalSuccess()})" else "开炉锻造",
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Black
                             )
                         }
                     }
@@ -1852,11 +1871,10 @@ private fun MerchantShopModal(
         modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        PixelRpgFrame(
             modifier = Modifier.fillMaxWidth(0.76f).widthIn(max = 560.dp),
-            color = SpireSurface,
-            border = BorderStroke(1.5.dp, EmeraldVital),
-            shape = RoundedCornerShape(14.dp)
+            tier = RpgTier.SECTION,
+            borderColor = EmeraldVital
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -1893,11 +1911,10 @@ private fun RandomEventModal(
         modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.86f)),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        PixelRpgFrame(
             modifier = Modifier.fillMaxWidth(0.78f).widthIn(max = 580.dp),
-            color = SpireSurface,
-            border = BorderStroke(1.5.dp, AmberGold),
-            shape = RoundedCornerShape(14.dp)
+            tier = RpgTier.SECTION,
+            borderColor = AmberGold
         ) {
             Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1938,11 +1955,10 @@ private fun RelicPickModal(
         modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.86f)),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        PixelRpgFrame(
             modifier = Modifier.fillMaxWidth(0.84f).widthIn(max = 660.dp),
-            color = SpireSurface,
-            border = BorderStroke(1.5.dp, AmberGold),
-            shape = RoundedCornerShape(14.dp)
+            tier = RpgTier.SECTION,
+            borderColor = AmberGold
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -2004,11 +2020,10 @@ private fun PauseOverlayModal(
         modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        PixelRpgFrame(
             modifier = Modifier.width(440.dp),
-            color = SpireSurface,
-            border = BorderStroke(1.5.dp, AmberGold.copy(alpha = 0.85f)),
-            shape = RoundedCornerShape(14.dp)
+            tier = RpgTier.SECTION,
+            borderColor = AmberGold.copy(alpha = 0.90f)
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -2108,18 +2123,20 @@ private fun PauseOverlayModal(
                     }
                 }
 
-                Button(
+                RpgGameButton(
                     onClick = onResume,
-                    colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
+                    containerColor = AmberGold,
+                    contentColor = SpireVoid,
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("resume_button")
                 ) {
-                    Text("继续战斗", fontWeight = FontWeight.Bold)
+                    Text("继续战斗", fontWeight = FontWeight.Black)
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                    RpgGameButton(
                         onClick = onSaveAndExit,
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldVital, contentColor = SpireVoid),
+                        containerColor = EmeraldVital,
+                        contentColor = SpireVoid,
                         modifier = Modifier.weight(1.25f).height(48.dp).testTag("save_and_exit_button")
                     ) {
                         Icon(Icons.Default.Save, contentDescription = "保存并返回", modifier = Modifier.size(18.dp))
@@ -2149,11 +2166,10 @@ private fun RunSummaryModal(
         modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.88f)),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
+        PixelRpgFrame(
             modifier = Modifier.widthIn(min = 360.dp, max = 480.dp),
-            color = SpireSurface,
-            border = BorderStroke(1.5.dp, if (summary.victory) AmberGold else CrimsonMoon),
-            shape = RoundedCornerShape(14.dp)
+            tier = RpgTier.SECTION,
+            borderColor = if (summary.victory) AmberGold else CrimsonMoon
         ) {
             Column(
                 modifier = Modifier.padding(22.dp),
@@ -2213,14 +2229,15 @@ private fun RunSummaryModal(
                     ) {
                         Text("回营地", color = TextPrimary)
                     }
-                    Button(
+                    RpgGameButton(
                         onClick = onPlayAgain,
-                        colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
+                        containerColor = AmberGold,
+                        contentColor = SpireVoid,
                         modifier = Modifier.weight(1f).height(48.dp).testTag("summary_retry_button")
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = "再来一局", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("再来一局", fontWeight = FontWeight.Bold)
+                        Text("再来一局", fontWeight = FontWeight.Black)
                     }
                 }
             }

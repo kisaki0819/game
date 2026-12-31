@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -478,12 +480,14 @@ private fun CampHomeScene(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
-        // 1. TOP-LEFT: Clean Player Crest (Avatar + Name + Best Record)
-        Surface(
+        // 1. TOP-LEFT: Clean Player Crest (Bust Face Portrait + Name + Best Record)
+        PixelRpgFrame(
             onClick = { onOpenPanel(LobbyTab.HEROES) },
-            color = Color(0xC8120F24),
-            border = BorderStroke(1.3.dp, skin.accentColor.copy(alpha = 0.72f)),
-            shape = RoundedCornerShape(12.dp),
+            tier = RpgTier.SECTION,
+            borderColor = skin.accentColor.copy(alpha = 0.85f),
+            backgroundColor = Color(0xDC120F24),
+            cutSize = 5.dp,
+            showRivets = false,
             modifier = Modifier.align(Alignment.TopStart)
         ) {
             Row(
@@ -491,23 +495,12 @@ private fun CampHomeScene(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            Brush.radialGradient(listOf(skin.accentColor.copy(alpha = 0.35f), SpireVoid))
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Image(
-                        bitmap = heroBitmap,
-                        contentDescription = hero.name,
-                        contentScale = ContentScale.Fit,
-                        filterQuality = FilterQuality.Medium,
-                        modifier = Modifier.fillMaxSize().padding(1.dp)
-                    )
-                }
+                HeroBustPortrait(
+                    bitmap = heroBitmap,
+                    contentDescription = hero.name,
+                    accentColor = skin.accentColor,
+                    modifier = Modifier.size(42.dp)
+                )
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
                         text = profile.displayName.ifBlank { "尖塔勇者" },
@@ -901,10 +894,10 @@ private fun CampHomeScene(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Button(
+                    RpgGameButton(
                         onClick = { onResumeRun(savedRun) },
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldVital, contentColor = SpireVoid),
-                        shape = RoundedCornerShape(10.dp),
+                        containerColor = EmeraldVital,
+                        contentColor = SpireVoid,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -961,11 +954,11 @@ private fun CampHomeScene(
                 )
             }
 
-            Button(
+            RpgGameButton(
                 onClick = onLaunch,
-                colors = ButtonDefaults.buttonColors(containerColor = CrimsonMoon, contentColor = Color.White),
-                border = BorderStroke(1.8.dp, Color(0xFFFFA8BE)),
-                shape = RoundedCornerShape(12.dp),
+                containerColor = CrimsonMoon,
+                contentColor = Color.White,
+                borderColor = Color(0xFFFFA8BE),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -997,7 +990,11 @@ private fun CampSubScreenOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xE8080612))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFC0C091B), Color(0xFE070510))
+                )
+            )
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
@@ -1005,80 +1002,76 @@ private fun CampSubScreenOverlay(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Clean Full-Width Header with Back-to-Camp + Tab Strip + Soul Shard Balance
+            // Clean Full-Width Header with Back-to-Camp + Spacious Scrollable RPG Tabs + Soul Shard Balance
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
+                RpgGameButton(
                     onClick = onClose,
-                    color = SpireSurfaceElevated,
-                    border = BorderStroke(1.2.dp, AmberGold.copy(alpha = 0.8f)),
-                    shape = RoundedCornerShape(10.dp),
+                    containerColor = RpgTier.SLOT.bg,
+                    contentColor = AmberGold,
+                    borderColor = AmberGold.copy(alpha = 0.85f),
                     modifier = Modifier.height(48.dp).testTag("lobby_back_to_camp")
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "返回营地",
-                            tint = AmberGold,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "营地",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AmberGold,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回营地",
+                        tint = AmberGold,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "营地",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = AmberGold,
+                        fontWeight = FontWeight.Black
+                    )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LobbyTab.entries.forEach { tab ->
+                LazyRow(
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(LobbyTab.entries, key = { it.name }) { tab ->
                         val selected = tab == activeTab
                         val showDot = tab == LobbyTab.RANKING && claimableAchCount > 0 && !selected
-                        Surface(
+                        RpgGameButton(
                             onClick = { onSelectTab(tab) },
-                            color = if (selected) AmberGold else SpireSurface.copy(alpha = 0.92f),
-                            border = BorderStroke(1.3.dp, if (selected) Color(0xFFFFE58F) else SpireBorder),
-                            shape = RoundedCornerShape(10.dp),
+                            containerColor = if (selected) AmberGold else RpgTier.SECTION.bg,
+                            contentColor = if (selected) SpireVoid else if (showDot) AmberGold else TextPrimary,
+                            borderColor = if (selected) Color(0xFFFFE58F) else SpireBorder,
                             modifier = Modifier.height(48.dp).testTag("overlay_tab_${tab.name.lowercase()}")
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label,
-                                    tint = if (selected) SpireVoid else if (showDot) AmberGold else TextSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = tab.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) SpireVoid else TextPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.label,
+                                tint = if (selected) SpireVoid else if (showDot) AmberGold else TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) SpireVoid else TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
 
-                Surface(
-                    color = Color(0xCC1A1335),
-                    border = BorderStroke(1.dp, ArcaneViolet.copy(alpha = 0.8f)),
-                    shape = RoundedCornerShape(10.dp),
+                PixelRpgFrame(
+                    tier = RpgTier.CANVAS,
+                    borderColor = ArcaneViolet.copy(alpha = 0.85f),
+                    cutSize = 4.dp,
+                    showRivets = false,
                     modifier = Modifier.height(48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 11.dp),
+                        modifier = Modifier.fillMaxHeight().padding(horizontal = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
@@ -1098,11 +1091,12 @@ private fun CampSubScreenOverlay(
                 }
             }
 
-            // Full-Width Panel Container (zero cramped side-by-side squeezing!)
-            Surface(
-                color = SpireSurface.copy(alpha = 0.94f),
-                border = BorderStroke(1.4.dp, Color(0xFF3E3360)),
-                shape = RoundedCornerShape(14.dp),
+            // Full-Width 3-Tier Beveled RPG Panel Container (inner SLOT cards clearly pop above SECTION!)
+            PixelRpgFrame(
+                tier = RpgTier.SECTION,
+                borderColor = Color(0xFF53487C),
+                cutSize = 6.dp,
+                showRivets = true,
                 modifier = Modifier.fillMaxWidth().weight(1f)
             ) {
                 Box(modifier = Modifier.fillMaxSize().padding(14.dp)) {

@@ -338,6 +338,23 @@ class ExampleRobolectricTest {
         assertEquals("pet_dragon_imperial", p.equippedSkinIdFor("pet_dragon"))
         assertEquals("pet_cat_default", p.equippedSkinIdFor("pet_cat"))
     }
+
+    @Test
+    fun `pixel equipment slot icons and new rpg hud icons render valid bitmaps`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        com.example.game.render.PixelSpriteAtlas.init(context)
+
+        for (slot in com.example.game.catalog.EquipSlot.entries) {
+            for (rarity in com.example.game.catalog.EquipRarity.entries) {
+                val bmp = com.example.game.render.PixelSpriteAtlas.equipSlotIcon(slot, rarity)
+                assertTrue("Equip icon $slot/$rarity should be 16x16", bmp.width == 16 && bmp.height == 16)
+            }
+        }
+        for (key in listOf("bag", "mystery_box", "anvil_icon", "merchant_icon", "pause_icon")) {
+            val bmp = com.example.game.render.PixelSpriteAtlas.hudIcon(key)
+            assertTrue("HUD icon $key should be >=8px", bmp.width >= 8 && bmp.height >= 8)
+        }
+    }
 }
 
 

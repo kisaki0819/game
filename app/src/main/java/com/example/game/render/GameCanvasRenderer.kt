@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -25,10 +26,12 @@ import com.example.game.catalog.SkinFxStyle
 import com.example.game.catalog.WeaponTrajectory
 import com.example.game.engine.BossTelegraphKind
 import com.example.game.engine.HazardTileKind
+import com.example.game.engine.OffscreenWorldTarget
 import com.example.game.engine.PickupKind
 import com.example.game.engine.PlayerActionState
 import com.example.game.engine.ProjectileMotionKind
 import com.example.game.engine.RoguelikeEngine
+import com.example.game.engine.computeOffscreenIndicators
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -123,8 +126,81 @@ fun GameCanvasRenderer(
             drawFloatingTexts(engine)
         }
 
+        // Screen-space off-screen directional indicators (portal, anvil, merchant, chest, shrine, boss, last 1-3 enemies)
+        drawOffscreenIndicators(engine, engine.cameraX, engine.cameraY, size.width, size.height, scale)
+
         // Screen-space visceral feedback overlays (blood vignette, splatter drops, hurt/crit flashes)
         drawScreenImpactOverlays(engine)
+    }
+}
+
+private fun DrawScope.drawOffscreenIndicators(
+    engine: RoguelikeEngine,
+    camX: Float,
+    camY: Float,
+    screenW: Float,
+    screenH: Float,
+    worldScale: Float
+) {
+    val safeScale = worldScale.coerceAtLeast(0.5f)
+    val targets = ArrayList<OffscreenWorldTarget>(8)
+    for (prop in engine.props) {
+        if (prop.used) continue
+        val (hex, label) = when (prop.kind) {
+            "portal" -> 0xFF00F0FF.toInt() to "门"
+            "anvil" -> 0xFFFFB830.toInt() to "炉"
+            "merchant" -> 0xFF2EE59D.toInt() to "商"
+            "chest" -> 0xFFFFD166.toInt() to "箱"
+            else -> 0xFFC084FC.toInt() to "坛"
+        }
+        targets.add(OffscreenWorldTarget(prop.x, prop.y, hex, label))
+    }
+    for (e in engine.enemies) {
+        if (e.isBoss) {
+            targets.add(OffscreenWorldTarget(e.x, e.y, 0xFFFF2448.toInt(), "王"))
+        }
+    }
+    if (engine.enemies.size in 1..3) {
+        for (e in engine.enemies) {
+            if (!e.isBoss) {
+                targets.add(OffscreenWorldTarget(e.x, e.y, 0xFFFF4D6D.toInt(), ""))
+            }
+        }
+    }
+    val indicators = computeOffscreenIndicators(
+        worldTargets = targets,
+        camX = camX,
+        camY = camY,
+        screenW = screenW / safeScale,
+        screenH = screenH / safeScale,
+        marginPx = 38f / safeScale
+    )
+    if (indicators.isEmpty()) return
+    val pulse = 0.72f + 0.28f * sin(engine.elapsedTime * 7f)
+    for (ind in indicators) {
+        val sx = ind.screenX * safeScale
+        val sy = ind.screenY * safeScale
+        val c = Color(ind.colorHex)
+        val deg = Math.toDegrees(ind.angleRad.toDouble()).toFloat()
+        withTransform({
+            translate(left = sx, top = sy)
+            rotate(degrees = deg, pivot = Offset.Zero)
+        }) {
+            val tri = Path().apply {
+                moveTo(14f, 0f)
+                lineTo(-8f, -9f)
+                lineTo(-4f, 0f)
+                lineTo(-8f, 9f)
+                close()
+            }
+            drawPath(tri, color = Color(0xFF090612).copy(alpha = 0.85f), style = Stroke(width = 4.5f))
+            drawPath(tri, color = c.copy(alpha = pulse))
+        }
+        drawCircle(
+            color = c.copy(alpha = 0.92f * pulse),
+            radius = 3.5f,
+            center = Offset(sx, sy)
+        )
     }
 }
 

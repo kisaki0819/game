@@ -1,6 +1,8 @@
 package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,7 +44,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,9 +55,11 @@ import androidx.compose.ui.unit.dp
 import com.example.data.EquipmentStorageState
 import com.example.data.UserProfile
 import com.example.game.catalog.EquipAffixRoll
+import com.example.game.catalog.EquipRarity
 import com.example.game.catalog.EquipSlot
 import com.example.game.catalog.EquipmentCatalog
 import com.example.game.catalog.EquipmentItem
+import com.example.game.render.PixelSpriteAtlas
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ArcaneViolet
 import com.example.ui.theme.CrimsonMoon
@@ -95,26 +102,20 @@ fun EquipmentPanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(
+                RpgGameButton(
                     onClick = { subTab = 0 },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (subTab == 0) AmberGold else SpireSurfaceElevated,
-                        contentColor = if (subTab == 0) SpireVoid else TextPrimary
-                    ),
-                    shape = RoundedCornerShape(9.dp),
+                    containerColor = if (subTab == 0) AmberGold else RpgTier.SLOT.bg,
+                    contentColor = if (subTab == 0) SpireVoid else TextPrimary,
                     modifier = Modifier.height(48.dp).testTag("equip_subtab_stash")
                 ) {
                     Icon(Icons.Default.Shield, contentDescription = "装备仓库", modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
                     Text("装备仓库 (${equipmentState.stash.size}/${EquipmentCatalog.MAX_STASH_SIZE})", fontWeight = FontWeight.Bold)
                 }
-                Button(
+                RpgGameButton(
                     onClick = { subTab = 1 },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (subTab == 1) ArcaneViolet else SpireSurfaceElevated,
-                        contentColor = if (subTab == 1) Color.White else TextPrimary
-                    ),
-                    shape = RoundedCornerShape(9.dp),
+                    containerColor = if (subTab == 1) ArcaneViolet else RpgTier.SLOT.bg,
+                    contentColor = if (subTab == 1) Color.White else TextPrimary,
                     modifier = Modifier.height(48.dp).testTag("equip_subtab_shop")
                 ) {
                     Icon(Icons.Default.ShoppingBag, contentDescription = "秘境黑市", modifier = Modifier.size(16.dp))
@@ -154,39 +155,57 @@ fun EquipmentPanel(
                     modifier = Modifier.weight(1.12f).fillMaxHeight(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // 4 Gear Slots Row
+                    // 4 Gear Slots Row with Pixel Equipment Icons
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         EquipSlot.entries.forEach { slot ->
                             val eq = equipmentState.equippedForSlot(slot)
                             val isSelected = eq != null && eq.uid == selectedItem?.uid
-                            Surface(
+                            val iconRarity = eq?.rarity ?: EquipRarity.RARE
+                            val slotBmp = remember(slot, iconRarity) { PixelSpriteAtlas.equipSlotIcon(slot, iconRarity) }
+                            PixelRpgFrame(
                                 onClick = { if (eq != null) selectedUid = eq.uid },
-                                color = if (isSelected) ArcaneViolet.copy(alpha = 0.25f) else SpireVoid.copy(alpha = 0.85f),
-                                border = BorderStroke(
-                                    1.3.dp,
-                                    eq?.rarity?.color ?: SpireBorder
-                                ),
-                                shape = RoundedCornerShape(9.dp),
-                                modifier = Modifier.weight(1f).height(58.dp).testTag("equip_slot_${slot.name.lowercase()}")
+                                tier = RpgTier.SLOT,
+                                backgroundColor = if (isSelected) ArcaneViolet.copy(alpha = 0.28f) else RpgTier.CANVAS.bg,
+                                borderColor = eq?.rarity?.color ?: SpireBorder,
+                                cutSize = 4.dp,
+                                showRivets = false,
+                                modifier = Modifier.weight(1f).height(64.dp).testTag("equip_slot_${slot.name.lowercase()}")
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    Text(
-                                        text = slot.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = eq?.rarity?.color ?: TextSecondary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = eq?.displayName ?: "未穿戴",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (eq != null) TextPrimary else TextSecondary.copy(alpha = 0.6f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .background((eq?.rarity?.color ?: Color(0xFF475569)).copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            bitmap = slotBmp,
+                                            contentDescription = slot.label,
+                                            contentScale = ContentScale.Fit,
+                                            filterQuality = FilterQuality.None,
+                                            alpha = if (eq != null) 1f else 0.35f,
+                                            modifier = Modifier.fillMaxSize().padding(2.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                                        Text(
+                                            text = slot.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = eq?.rarity?.color ?: TextSecondary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = eq?.displayName ?: "空槽",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (eq != null) TextPrimary else TextSecondary.copy(alpha = 0.6f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -235,23 +254,38 @@ fun EquipmentPanel(
                             items(equipmentState.stash, key = { it.uid }) { item ->
                                 val isEquipped = equipmentState.equippedBySlot[item.slot] == item.uid
                                 val isSelected = item.uid == selectedItem?.uid
-                                Surface(
-                                    color = if (isSelected) item.rarity.color.copy(alpha = 0.16f) else SpireSurfaceElevated,
-                                    border = BorderStroke(
-                                        if (isSelected) 1.6.dp else 1.dp,
-                                        if (isSelected) item.rarity.color else item.rarity.color.copy(alpha = 0.5f)
-                                    ),
-                                    shape = RoundedCornerShape(9.dp),
+                                val itemBmp = remember(item.slot, item.rarity) { PixelSpriteAtlas.equipSlotIcon(item.slot, item.rarity) }
+                                PixelRpgFrame(
+                                    tier = RpgTier.SLOT,
+                                    backgroundColor = if (isSelected) item.rarity.color.copy(alpha = 0.18f) else RpgTier.SLOT.bg,
+                                    borderColor = if (isSelected) item.rarity.color else item.rarity.color.copy(alpha = 0.55f),
+                                    accentStripeColor = item.rarity.color,
+                                    cutSize = 4.dp,
+                                    showRivets = false,
+                                    onClick = { selectedUid = item.uid },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { selectedUid = item.uid }
                                         .testTag("stash_item_${item.uid}")
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .background(item.rarity.color.copy(alpha = 0.16f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Image(
+                                                bitmap = itemBmp,
+                                                contentDescription = item.slot.label,
+                                                contentScale = ContentScale.Fit,
+                                                filterQuality = FilterQuality.None,
+                                                modifier = Modifier.fillMaxSize().padding(3.dp)
+                                            )
+                                        }
                                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Row(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -313,10 +347,11 @@ fun EquipmentPanel(
                 }
 
                 // Right Column: Selected Equipment Inspector & Affix Reforging Workbench
-                Surface(
-                    color = SpireVoid.copy(alpha = 0.88f),
-                    border = BorderStroke(1.3.dp, selectedItem?.rarity?.color ?: SpireBorder),
-                    shape = RoundedCornerShape(11.dp),
+                PixelRpgFrame(
+                    tier = RpgTier.CANVAS,
+                    borderColor = selectedItem?.rarity?.color ?: SpireBorder,
+                    accentStripeColor = selectedItem?.rarity?.color,
+                    cutSize = 5.dp,
                     modifier = Modifier.weight(0.95f).fillMaxHeight()
                 ) {
                     if (selectedItem == null) {
@@ -387,11 +422,26 @@ private fun EquipmentInspectorPane(
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val insBmp = remember(item.slot, item.rarity) { PixelSpriteAtlas.equipSlotIcon(item.slot, item.rarity) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(item.rarity.color.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Image(
+                        bitmap = insBmp,
+                        contentDescription = item.slot.label,
+                        contentScale = ContentScale.Fit,
+                        filterQuality = FilterQuality.None,
+                        modifier = Modifier.fillMaxSize().padding(3.dp)
+                    )
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "[${item.rarity.label}] ${item.displayName}",
@@ -441,13 +491,10 @@ private fun EquipmentInspectorPane(
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(
+                RpgGameButton(
                     onClick = onEquipToggle,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isEquipped) SpireSurfaceElevated else EmeraldVital,
-                        contentColor = if (isEquipped) TextPrimary else SpireVoid
-                    ),
-                    shape = RoundedCornerShape(8.dp),
+                    containerColor = if (isEquipped) RpgTier.SLOT.bg else EmeraldVital,
+                    contentColor = if (isEquipped) TextPrimary else SpireVoid,
                     modifier = Modifier.weight(1f).height(48.dp).testTag("equip_toggle_button")
                 ) {
                     Icon(Icons.Default.Checkroom, contentDescription = "穿戴", modifier = Modifier.size(16.dp))
@@ -457,14 +504,11 @@ private fun EquipmentInspectorPane(
 
                 val enhanceCost = item.enhanceCost()
                 val canEnhance = item.enhanceLevel < EquipmentItem.MAX_ENHANCE_LEVEL && playerShards >= enhanceCost
-                Button(
+                RpgGameButton(
                     onClick = onEnhance,
-                    enabled = item.enhanceLevel < EquipmentItem.MAX_ENHANCE_LEVEL,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (canEnhance) CyberCyan else SpireSurfaceElevated,
-                        contentColor = if (canEnhance) SpireVoid else TextSecondary
-                    ),
-                    shape = RoundedCornerShape(8.dp),
+                    enabled = item.enhanceLevel < EquipmentItem.MAX_ENHANCE_LEVEL && canEnhance,
+                    containerColor = CyberCyan,
+                    contentColor = SpireVoid,
                     modifier = Modifier.weight(1.15f).height(48.dp).testTag("equip_enhance_button")
                 ) {
                     Icon(Icons.Default.Upgrade, contentDescription = "强化", modifier = Modifier.size(16.dp))
@@ -479,13 +523,11 @@ private fun EquipmentInspectorPane(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val rerollCost = item.rerollCost()
-                Button(
+                RpgGameButton(
                     onClick = onReroll,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (playerShards >= rerollCost) AmberGold else SpireSurfaceElevated,
-                        contentColor = if (playerShards >= rerollCost) SpireVoid else TextSecondary
-                    ),
-                    shape = RoundedCornerShape(8.dp),
+                    enabled = playerShards >= rerollCost,
+                    containerColor = AmberGold,
+                    contentColor = SpireVoid,
                     modifier = Modifier.weight(1.35f).height(48.dp).testTag("equip_reroll_button")
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = "洗炼词条", modifier = Modifier.size(16.dp))
@@ -576,28 +618,50 @@ private fun BlackMarketShopPane(
 ) {
     Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         // Left: Abyss Mystery Gear Box
-        Surface(
-            color = SpireVoid.copy(alpha = 0.88f),
-            border = BorderStroke(1.5.dp, ArcaneViolet),
-            shape = RoundedCornerShape(12.dp),
+        PixelRpgFrame(
+            tier = RpgTier.CANVAS,
+            borderColor = ArcaneViolet,
+            accentStripeColor = AmberGold,
             modifier = Modifier.weight(0.78f).fillMaxHeight()
         ) {
+            val boxBmp = remember { PixelSpriteAtlas.hudIcon("mystery_box") }
             Column(
                 modifier = Modifier.fillMaxSize().padding(12.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "深渊秘匣",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = AmberGold,
-                        fontWeight = FontWeight.Black
-                    )
-                    Text(
-                        "开启获得 1 件随机品质装备与词条",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .background(ArcaneViolet.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                bitmap = boxBmp,
+                                contentDescription = "深渊秘匣",
+                                contentScale = ContentScale.Fit,
+                                filterQuality = FilterQuality.None,
+                                modifier = Modifier.fillMaxSize().padding(4.dp)
+                            )
+                        }
+                        Column {
+                            Text(
+                                "深渊秘匣",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = AmberGold,
+                                fontWeight = FontWeight.Black
+                            )
+                            Text(
+                                "随机品质装备与词条",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("精良 83.34%", style = MaterialTheme.typography.labelSmall, color = com.example.game.catalog.EquipRarity.RARE.color)
@@ -609,13 +673,11 @@ private fun BlackMarketShopPane(
                         }
                     }
                 }
-                Button(
+                RpgGameButton(
                     onClick = onBuyMysteryBox,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (profile.soulShards >= EquipmentCatalog.MYSTERY_BOX_PRICE) AmberGold else SpireSurfaceElevated,
-                        contentColor = if (profile.soulShards >= EquipmentCatalog.MYSTERY_BOX_PRICE) SpireVoid else TextSecondary
-                    ),
-                    shape = RoundedCornerShape(9.dp),
+                    enabled = profile.soulShards >= EquipmentCatalog.MYSTERY_BOX_PRICE,
+                    containerColor = AmberGold,
+                    contentColor = SpireVoid,
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("buy_mystery_box_button")
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = "开启秘匣", modifier = Modifier.size(18.dp))
@@ -659,17 +721,35 @@ private fun BlackMarketShopPane(
             ) {
                 items(equipmentState.shopOffers, key = { it.offerId }) { offer ->
                     val item = offer.item
-                    Surface(
-                        color = SpireSurfaceElevated,
-                        border = BorderStroke(1.2.dp, if (offer.sold) SpireBorder else item.rarity.color),
-                        shape = RoundedCornerShape(10.dp),
+                    val offerBmp = remember(item.slot, item.rarity) { PixelSpriteAtlas.equipSlotIcon(item.slot, item.rarity) }
+                    PixelRpgFrame(
+                        tier = RpgTier.SLOT,
+                        borderColor = if (offer.sold) SpireBorder else item.rarity.color,
+                        accentStripeColor = if (offer.sold) null else item.rarity.color,
+                        cutSize = 4.dp,
+                        showRivets = false,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .background(item.rarity.color.copy(alpha = if (offer.sold) 0.08f else 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    bitmap = offerBmp,
+                                    contentDescription = item.slot.label,
+                                    contentScale = ContentScale.Fit,
+                                    filterQuality = FilterQuality.None,
+                                    alpha = if (offer.sold) 0.4f else 1f,
+                                    modifier = Modifier.fillMaxSize().padding(3.dp)
+                                )
+                            }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = "[${item.rarity.label}] ${item.name} (${item.slot.label})",
@@ -690,15 +770,11 @@ private fun BlackMarketShopPane(
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Spacer(Modifier.width(8.dp))
-                            Button(
+                            RpgGameButton(
                                 onClick = { onBuyOffer(offer.offerId) },
-                                enabled = !offer.sold,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (!offer.sold && profile.soulShards >= offer.priceShards) EmeraldVital else SpireVoid,
-                                    contentColor = if (!offer.sold && profile.soulShards >= offer.priceShards) SpireVoid else TextSecondary
-                                ),
-                                shape = RoundedCornerShape(8.dp),
+                                enabled = !offer.sold && profile.soulShards >= offer.priceShards,
+                                containerColor = EmeraldVital,
+                                contentColor = SpireVoid,
                                 modifier = Modifier.height(48.dp).testTag("buy_shop_offer_${offer.offerId}")
                             ) {
                                 Text(

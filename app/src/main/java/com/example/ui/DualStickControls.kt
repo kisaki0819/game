@@ -2,6 +2,7 @@ package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -14,11 +15,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,7 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.PlayerControlSettings
+import com.example.game.render.PixelSpriteAtlas
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ArcaneViolet
 import com.example.ui.theme.CrimsonMoon
@@ -376,33 +380,45 @@ fun BrawlAimJoystick(
         val ringColor = if (inCancel) Color(0xFFFF4D6D) else accentColor
         Canvas(modifier = Modifier.size(outerSize)) {
             val c = Offset(size.width / 2f, size.height / 2f)
+            val outerR = size.minDimension / 2f
             drawCircle(
-                color = SpireSurface.copy(alpha = if (active) 0.58f else 0.34f),
-                radius = size.minDimension / 2f,
+                color = Color(0xFF0E0B1C).copy(alpha = if (active) 0.56f else 0.24f),
+                radius = outerR,
                 center = c
             )
+            // Subtle tactical crosshair ticks around RPG reticle ring
+            val tickAlpha = if (active) 0.55f else 0.22f
+            drawLine(ringColor.copy(alpha = tickAlpha), Offset(c.x - outerR, c.y), Offset(c.x - outerR + 10f, c.y), strokeWidth = 2f)
+            drawLine(ringColor.copy(alpha = tickAlpha), Offset(c.x + outerR - 10f, c.y), Offset(c.x + outerR, c.y), strokeWidth = 2f)
+            drawLine(ringColor.copy(alpha = tickAlpha), Offset(c.x, c.y - outerR), Offset(c.x, c.y - outerR + 10f), strokeWidth = 2f)
+            drawLine(ringColor.copy(alpha = tickAlpha), Offset(c.x, c.y + outerR - 10f), Offset(c.x, c.y + outerR), strokeWidth = 2f)
             drawCircle(
-                color = ringColor.copy(alpha = if (active) 0.94f else 0.48f),
-                radius = size.minDimension / 2f - 2f,
+                color = ringColor.copy(alpha = if (active) 0.92f else 0.28f),
+                radius = outerR - 2f,
                 center = c,
-                style = Stroke(width = if (active) 3.6f else 1.8f)
+                style = Stroke(width = if (active) 3.4f else 1.5f)
             )
             drawCircle(
-                color = if (inCancel) Color(0xFFFF4D6D).copy(alpha = 0.45f) else accentColor.copy(alpha = 0.20f),
-                radius = size.minDimension * 0.24f,
+                color = if (inCancel) Color(0xFFFF4D6D).copy(alpha = 0.45f) else accentColor.copy(alpha = if (active) 0.30f else 0.14f),
+                radius = size.minDimension * 0.25f,
                 center = c,
                 style = Stroke(width = 1.6f)
             )
             val knobCenter = c + knobOffset
             drawCircle(
-                color = ringColor.copy(alpha = if (active) 0.38f else 0.22f),
-                radius = size.minDimension * 0.24f,
+                color = Color(0xFF07050E).copy(alpha = if (active) 0.85f else 0.60f),
+                radius = size.minDimension * 0.21f,
                 center = knobCenter
             )
             drawCircle(
-                color = ringColor.copy(alpha = if (active) 0.94f else 0.72f),
-                radius = size.minDimension * 0.17f,
+                color = ringColor.copy(alpha = if (active) 0.95f else 0.72f),
+                radius = size.minDimension * 0.18f,
                 center = knobCenter
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = if (active) 0.38f else 0.22f),
+                radius = size.minDimension * 0.08f,
+                center = Offset(knobCenter.x - 3f, knobCenter.y - 3f)
             )
         }
         if (!active) {
@@ -454,9 +470,12 @@ fun BoxScope.CustomizableCombatControls(
 ) {
     val density = LocalDensity.current
     val scale = settings.controlScale.coerceIn(0.8f, 1.3f)
-    val stickSize = (132f * scale).dp
+    val moveStickSize = (130f * scale).dp
+    val aimStickSize = (118f * scale).dp
     val skillSize = (64f * scale).coerceAtLeast(48f).dp
-    val actionSize = (54f * scale).coerceAtLeast(48f).dp
+    val ultSize = (62f * scale).coerceAtLeast(48f).dp
+    val dashSize = (52f * scale).coerceAtLeast(48f).dp
+    val bagSize = 48.dp
 
     val moveAnchor = if (settings.leftHandedMode) Alignment.BottomEnd else Alignment.BottomStart
     val combatAnchor = if (settings.leftHandedMode) Alignment.BottomStart else Alignment.BottomEnd
@@ -471,7 +490,7 @@ fun BoxScope.CustomizableCombatControls(
     if (settings.floatingMoveJoystick) {
         FloatingMoveJoystickZone(
             accentColor = CyberCyan,
-            outerSize = stickSize,
+            outerSize = moveStickSize,
             leftHanded = settings.leftHandedMode,
             restOffsetX = settings.moveStickOffsetX,
             restOffsetY = settings.moveStickOffsetY,
@@ -486,7 +505,7 @@ fun BoxScope.CustomizableCombatControls(
         VirtualJoystick(
             label = "移动",
             accentColor = CyberCyan,
-            outerSize = stickSize,
+            outerSize = moveStickSize,
             testTagName = "left_move_joystick",
             onVectorChanged = onMoveStickChanged,
             modifier = Modifier
@@ -495,18 +514,18 @@ fun BoxScope.CustomizableCombatControls(
         )
     }
 
-    // Brawl Stars Aim + Attack Joystick (Tap = Auto-Aim, Drag = Live Trajectory Manual Aim)
+    // Brawl Stars Aim + Attack Joystick (compact 118dp inset so right weapon bar & floor stay unobstructed)
     BrawlAimJoystick(
         label = "攻击",
         accentColor = CrimsonMoon,
-        outerSize = stickSize,
+        outerSize = aimStickSize,
         releaseToFireMode = releaseToFireMode,
         testTagName = "right_aim_joystick",
         onAutoAimTap = onAutoAimTap,
         onManualAimChanged = onManualAimChanged,
         modifier = Modifier
             .align(combatAnchor)
-            .offset { dpOffset(settings.aimStickOffsetX, settings.aimStickOffsetY) }
+            .offset { dpOffset(sideSign * 8f + settings.aimStickOffsetX, -8f + settings.aimStickOffsetY) }
     )
 
     // Active Hero Skill 1 Ring Button
@@ -524,13 +543,13 @@ fun BoxScope.CustomizableCombatControls(
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (146f * scale) + settings.skillBtnOffsetX,
-                    -4f + settings.skillBtnOffsetY
+                    sideSign * (142f * scale) + settings.skillBtnOffsetX,
+                    -6f + settings.skillBtnOffsetY
                 )
             }
     )
 
-    // Active Hero Skill 2 (Ultimate) Ring Button cleanly nestled above Skill 1
+    // Active Hero Skill 2 (Ultimate) Ring Button — highest visual priority gold double-ring
     SkillRingButton(
         skillName = skill2Name,
         shortLabel = "奥义",
@@ -539,14 +558,15 @@ fun BoxScope.CustomizableCombatControls(
         tag = "skill2_button",
         cooldownRemaining = skill2CooldownRemaining,
         cooldownTotal = skill2CooldownTotal,
-        size = (60f * scale).coerceAtLeast(48f).dp,
+        size = ultSize,
         onClick = onSkill2Click,
+        isUltimate = true,
         modifier = Modifier
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (146f * scale) + settings.skill2BtnOffsetX,
-                    -(80f * scale) + settings.skill2BtnOffsetY
+                    sideSign * (142f * scale) + settings.skill2BtnOffsetX,
+                    -(82f * scale) + settings.skill2BtnOffsetY
                 )
             }
     )
@@ -557,37 +577,77 @@ fun BoxScope.CustomizableCombatControls(
         accent = EmeraldVital,
         cooldownText = if (dashCooldownRemaining > 0.05f) String.format(Locale.US, "%.1f", dashCooldownRemaining) else null,
         icon = Icons.Default.Bolt,
-        size = actionSize,
+        size = dashSize,
         tag = "dash_button",
         onClick = onDashClick,
         modifier = Modifier
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (218f * scale) + settings.dashBtnOffsetX,
+                    sideSign * (216f * scale) + settings.dashBtnOffsetX,
                     -6f + settings.dashBtnOffsetY
                 )
             }
     )
 
-    // Backpack & Forge Button cleanly above Dash
-    ActionRoundButton(
+    // Backpack utility button — intentionally muted slate-steel so Ultimate & Skill stay dominant!
+    BagUtilityButton(
         label = "$weaponCount/$maxBagSlots",
-        accent = AmberGold,
-        cooldownText = null,
-        icon = Icons.Default.Inventory2,
-        size = actionSize,
+        size = bagSize,
         tag = "open_forge_button",
         onClick = onOpenForgeClick,
         modifier = Modifier
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (214f * scale) + settings.bagBtnOffsetX,
-                    -(74f * scale) + settings.bagBtnOffsetY
+                    sideSign * (216f * scale) + settings.bagBtnOffsetX,
+                    -(72f * scale) + settings.bagBtnOffsetY
                 )
             }
     )
+}
+
+@Composable
+private fun BagUtilityButton(
+    label: String,
+    size: Dp,
+    tag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bagBmp = remember { PixelSpriteAtlas.hudIcon("bag") }
+    PixelRpgFrame(
+        onClick = onClick,
+        tier = RpgTier.CANVAS,
+        borderColor = Color(0xFF7D88A8),
+        backgroundColor = Color(0xCC141224),
+        cutSize = 6.dp,
+        showRivets = false,
+        modifier = modifier
+            .size(size)
+            .testTag(tag)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+        ) {
+            Image(
+                bitmap = bagBmp,
+                contentDescription = "背包",
+                filterQuality = FilterQuality.None,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFB8C2DF),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        }
+    }
 }
 
 @Composable
@@ -603,9 +663,9 @@ private fun ActionRoundButton(
 ) {
     Surface(
         onClick = onClick,
-        shape = CircleShape,
-        color = SpireSurface.copy(alpha = 0.78f),
-        border = BorderStroke(1.6.dp, if (cooldownText == null) accent.copy(alpha = 0.9f) else Color.Gray),
+        shape = CutCornerShape(10.dp),
+        color = Color(0xD8141126),
+        border = BorderStroke(2.dp, if (cooldownText == null) accent.copy(alpha = 0.88f) else Color(0xFF55506A)),
         modifier = modifier
             .size(size)
             .testTag(tag)
@@ -617,7 +677,7 @@ private fun ActionRoundButton(
             if (cooldownText != null) {
                 Text(cooldownText, style = MaterialTheme.typography.labelLarge, color = TextPrimary, fontWeight = FontWeight.Bold)
             } else {
-                Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(19.dp))
+                Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(18.dp))
                 Text(label, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1, fontWeight = FontWeight.Bold)
             }
         }
@@ -635,6 +695,7 @@ private fun SkillRingButton(
     cooldownTotal: Float,
     size: Dp,
     onClick: () -> Unit,
+    isUltimate: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val ready = cooldownRemaining <= 0.05f
@@ -642,26 +703,43 @@ private fun SkillRingButton(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = if (ready) accent.copy(alpha = 0.20f) else SpireSurface.copy(alpha = 0.78f),
-        border = BorderStroke(2.dp, if (ready) accent else ArcaneViolet.copy(alpha = 0.5f)),
+        color = if (ready) Color(0xE0161229) else Color(0xD8100D1E),
+        border = BorderStroke(
+            width = if (isUltimate && ready) 2.5.dp else 2.dp,
+            color = if (ready) accent else ArcaneViolet.copy(alpha = 0.45f)
+        ),
         modifier = modifier
             .size(size)
             .testTag(tag)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.size(size)) {
+                val r = this.size.minDimension * 0.5f
+                if (isUltimate && ready) {
+                    drawCircle(
+                        color = accent.copy(alpha = 0.22f),
+                        radius = r - 4f,
+                        center = Offset(r, r)
+                    )
+                    drawCircle(
+                        color = accent.copy(alpha = 0.55f),
+                        radius = r - 6.dp.toPx(),
+                        center = Offset(r, r),
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                }
                 drawArc(
                     color = accent,
                     startAngle = -90f,
                     sweepAngle = 360f * progress,
                     useCenter = false,
-                    style = Stroke(width = 4f)
+                    style = Stroke(width = 4.2f)
                 )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (ready) {
-                    Icon(icon, contentDescription = skillName, tint = accent, modifier = Modifier.size(21.dp))
-                    Text(shortLabel, style = MaterialTheme.typography.labelSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Icon(icon, contentDescription = skillName, tint = accent, modifier = Modifier.size(if (isUltimate) 22.dp else 20.dp))
+                    Text(shortLabel, style = MaterialTheme.typography.labelSmall, color = TextPrimary, fontWeight = FontWeight.Black)
                 } else {
                     Text(
                         text = String.format(Locale.US, "%.1f", cooldownRemaining),

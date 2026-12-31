@@ -37,6 +37,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.game.catalog.InRunShopOffer
 import com.example.game.catalog.SkillSpec
+import com.example.ui.PixelRpgFrame
+import com.example.ui.RpgGameButton
+import com.example.ui.RpgTier
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.EmeraldVital
@@ -68,10 +71,10 @@ fun SkillBookLearnModal(
             .testTag("skill_book_learn_modal"),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            color = SpireSurface,
-            border = BorderStroke(2.dp, newSkill.rarity.color),
-            shape = RoundedCornerShape(16.dp),
+        PixelRpgFrame(
+            tier = RpgTier.SECTION,
+            borderColor = newSkill.rarity.color,
+            accentStripeColor = newSkill.rarity.color,
             modifier = Modifier.widthIn(max = 660.dp).fillMaxWidth()
         ) {
             Column(
@@ -172,18 +175,20 @@ fun SkillBookLearnModal(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
+                    RpgGameButton(
                         onClick = onReplaceSlot1,
-                        colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = SpireVoid),
+                        containerColor = CyberCyan,
+                        contentColor = SpireVoid,
                         modifier = Modifier.weight(1f).height(48.dp).testTag("learn_replace_skill1_button")
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = "替换技能一", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(5.dp))
                         Text("替换 技能一", fontWeight = FontWeight.Bold)
                     }
-                    Button(
+                    RpgGameButton(
                         onClick = onReplaceSlot2,
-                        colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
+                        containerColor = AmberGold,
+                        contentColor = SpireVoid,
                         modifier = Modifier.weight(1f).height(48.dp).testTag("learn_replace_skill2_button")
                     ) {
                         Icon(Icons.Default.Whatshot, contentDescription = "替换奥义", modifier = Modifier.size(18.dp))
@@ -307,13 +312,11 @@ fun InRunMerchantShopPane(
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    Button(
+                    RpgGameButton(
                         onClick = { onBuyOffer(offer.id) },
                         enabled = canAfford,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (canAfford) EmeraldVital else SpireVoid,
-                            contentColor = if (canAfford) SpireVoid else TextSecondary
-                        ),
+                        containerColor = EmeraldVital,
+                        contentColor = SpireVoid,
                         modifier = Modifier.height(48.dp).testTag("buy_inrun_offer_${offer.id}")
                     ) {
                         Text(

@@ -416,10 +416,12 @@ fun MetaTalentPanel(
         }
         // Featured Expandable Weapon Backpack Talent Card
         item {
-            Surface(
-                color = EmeraldVital.copy(alpha = 0.12f),
-                border = BorderStroke(1.5.dp, EmeraldVital.copy(alpha = 0.78f)),
-                shape = RoundedCornerShape(11.dp),
+            PixelRpgFrame(
+                tier = RpgTier.SLOT,
+                backgroundColor = EmeraldVital.copy(alpha = 0.14f),
+                borderColor = EmeraldVital.copy(alpha = 0.85f),
+                accentStripeColor = EmeraldVital,
+                cutSize = 4.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -445,11 +447,11 @@ fun MetaTalentPanel(
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    Button(
+                    RpgGameButton(
                         onClick = { viewModel.upgradeBackpack() },
                         enabled = bagLv < bagMaxLv && profile.soulShards >= bagCost,
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldVital, contentColor = SpireVoid),
-                        shape = RoundedCornerShape(9.dp),
+                        containerColor = EmeraldVital,
+                        contentColor = SpireVoid,
                         modifier = Modifier.height(48.dp).testTag("upgrade_backpack_button")
                     ) {
                         Icon(Icons.Default.Upgrade, contentDescription = "扩充背包", modifier = Modifier.size(18.dp))
@@ -468,10 +470,12 @@ fun MetaTalentPanel(
                 TalentKind.GREED -> profile.greedLevel
             }
             val cost = viewModel.talentCost(lv)
-            Surface(
-                color = SpireSurfaceElevated,
-                border = BorderStroke(1.dp, SpireBorder),
-                shape = RoundedCornerShape(11.dp),
+            PixelRpgFrame(
+                tier = RpgTier.SLOT,
+                borderColor = SpireBorder,
+                accentStripeColor = CyberCyan,
+                cutSize = 4.dp,
+                showRivets = false,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -496,11 +500,11 @@ fun MetaTalentPanel(
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    Button(
+                    RpgGameButton(
                         onClick = { viewModel.upgradeTalent(kind) },
                         enabled = lv < kind.maxLevel && profile.soulShards >= cost,
-                        colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
-                        shape = RoundedCornerShape(9.dp),
+                        containerColor = AmberGold,
+                        contentColor = SpireVoid,
                         modifier = Modifier.height(48.dp).testTag("upgrade_${kind.fieldKey}")
                     ) {
                         Icon(Icons.Default.Upgrade, contentDescription = "强化", modifier = Modifier.size(18.dp))
@@ -641,11 +645,11 @@ fun PetSanctuaryPanel(
                         )
                     }
                     Spacer(Modifier.width(10.dp))
-                    Button(
+                    RpgGameButton(
                         onClick = { onUpgradePet(selectedPet.id) },
                         enabled = selectedPetUnlocked && selectedPetLv < selectedPetMax && profile.soulShards >= upgradeCost,
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldVital, contentColor = SpireVoid),
-                        shape = RoundedCornerShape(9.dp),
+                        containerColor = EmeraldVital,
+                        contentColor = SpireVoid,
                         modifier = Modifier.height(48.dp).testTag("upgrade_pet_button")
                     ) {
                         Icon(Icons.Default.Upgrade, contentDescription = "进阶培养", modifier = Modifier.size(18.dp))

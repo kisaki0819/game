@@ -43,6 +43,9 @@ import com.example.game.catalog.WeaponInstance
 import com.example.game.engine.GroundSkillBookDrop
 import com.example.game.engine.GroundWeaponDrop
 import com.example.game.render.PixelSpriteAtlas
+import com.example.ui.PixelRpgFrame
+import com.example.ui.RpgGameButton
+import com.example.ui.RpgTier
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.EmeraldVital
@@ -69,10 +72,11 @@ fun NearbyPickupInspectionOverlay(
     when {
         nearbySkillBookDrop != null -> {
             val skill = nearbySkillBookDrop.skill
-            Surface(
-                color = Color(0xF0141024),
-                border = BorderStroke(1.8.dp, skill.accentColor),
-                shape = RoundedCornerShape(14.dp),
+            PixelRpgFrame(
+                tier = RpgTier.SECTION,
+                borderColor = skill.accentColor,
+                accentStripeColor = skill.rarity.color,
+                backgroundColor = Color(0xF2120E22),
                 modifier = modifier.widthIn(min = 290.dp, max = 400.dp)
             ) {
                 Row(
@@ -83,7 +87,7 @@ fun NearbyPickupInspectionOverlay(
                     Box(
                         modifier = Modifier
                             .size(46.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(6.dp))
                             .background(skill.accentColor.copy(alpha = 0.20f)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -134,14 +138,11 @@ fun NearbyPickupInspectionOverlay(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Button(
+                    RpgGameButton(
                         onClick = onInteractClick,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = skill.accentColor,
-                            contentColor = SpireVoid
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        containerColor = skill.accentColor,
+                        contentColor = SpireVoid,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         modifier = Modifier
                             .height(48.dp)
                             .widthIn(min = 72.dp)
@@ -163,31 +164,27 @@ fun NearbyPickupInspectionOverlay(
         }
 
         nearbyPrompt != null -> {
-            Surface(
+            RpgGameButton(
                 onClick = onInteractClick,
-                color = Color(0xF01C162E),
-                border = BorderStroke(1.6.dp, AmberGold),
-                shape = RoundedCornerShape(12.dp),
+                containerColor = Color(0xFF282040),
+                contentColor = AmberGold,
+                borderColor = AmberGold,
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp),
                 modifier = modifier.testTag("interact_button")
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.TouchApp,
-                        contentDescription = nearbyPrompt,
-                        tint = AmberGold,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = nearbyPrompt,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = AmberGold,
-                        fontWeight = FontWeight.Black
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.TouchApp,
+                    contentDescription = nearbyPrompt,
+                    tint = AmberGold,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = nearbyPrompt,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = AmberGold,
+                    fontWeight = FontWeight.Black
+                )
             }
         }
     }
@@ -211,10 +208,11 @@ private fun WeaponPickupCard(
     }
     val energyText = if (weapon.effectiveEnergyCost <= 0) "免费" else "${weapon.effectiveEnergyCost}"
 
-    Surface(
-        color = Color(0xF2120E20),
-        border = BorderStroke(1.8.dp, rarityColor),
-        shape = RoundedCornerShape(14.dp),
+    PixelRpgFrame(
+        tier = RpgTier.SECTION,
+        borderColor = rarityColor,
+        accentStripeColor = rarityColor,
+        backgroundColor = Color(0xF4120E20),
         modifier = modifier.widthIn(min = 310.dp, max = 420.dp)
     ) {
         Column(
@@ -307,14 +305,11 @@ private fun WeaponPickupCard(
                     )
                 }
 
-                Button(
+                RpgGameButton(
                     onClick = onPickUp,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AmberGold,
-                        contentColor = SpireVoid
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    containerColor = AmberGold,
+                    contentColor = SpireVoid,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     modifier = Modifier
                         .height(48.dp)
                         .widthIn(min = 74.dp)
