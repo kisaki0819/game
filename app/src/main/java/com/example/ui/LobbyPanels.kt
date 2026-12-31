@@ -126,7 +126,7 @@ fun HeroPortraitBox(hero: HeroSpec, skinId: String, modifier: Modifier = Modifie
             bitmap = heroBitmap,
             contentDescription = "${hero.name} - ${skin.name}",
             contentScale = ContentScale.Fit,
-            filterQuality = FilterQuality.None,
+            filterQuality = FilterQuality.Medium,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(2.dp)
@@ -235,7 +235,7 @@ fun HeroAndSkinPanel(
                                     bitmap = heroBitmap,
                                     contentDescription = hero.name,
                                     contentScale = ContentScale.Fit,
-                                    filterQuality = FilterQuality.None,
+                                    filterQuality = FilterQuality.Medium,
                                     modifier = Modifier.fillMaxSize().padding(2.dp)
                                 )
                             }
@@ -333,7 +333,7 @@ fun HeroAndSkinPanel(
                                     bitmap = sprite,
                                     contentDescription = skin.name,
                                     contentScale = ContentScale.Fit,
-                                    filterQuality = FilterQuality.None,
+                                    filterQuality = FilterQuality.Medium,
                                     modifier = Modifier.fillMaxSize().padding(2.dp)
                                 )
                             }

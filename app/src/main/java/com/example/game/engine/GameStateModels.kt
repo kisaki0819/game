@@ -21,7 +21,8 @@ enum class PlayerActionState {
     IDLE,
     WALK,
     RUN,
-    ATTACK
+    ATTACK,
+    SKILL
 }
 
 data class AfterimageGhost(

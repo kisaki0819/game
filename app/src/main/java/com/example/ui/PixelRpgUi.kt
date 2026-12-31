@@ -280,7 +280,7 @@ fun HeroBustPortrait(
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
-                filterQuality = FilterQuality.None,
+                filterQuality = FilterQuality.Medium,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {

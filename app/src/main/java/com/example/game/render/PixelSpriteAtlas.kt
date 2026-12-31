@@ -43,7 +43,8 @@ enum class HeroAnimPose(val frameIndex: Int) {
     IDLE(0),
     WALK(1),
     RUN(2),
-    ATTACK(3)
+    ATTACK(3),
+    SKILL(4)
 }
 
 /**
@@ -102,7 +103,7 @@ object PixelSpriteAtlas {
             }
             val sheet = BitmapFactory.decodeResource(res, sheetResId, opts)
                 ?: return listOf(fallbackPixel, fallbackPixel, fallbackPixel, fallbackPixel)
-            val frameCount = 4
+            val frameCount = if (sheet.height > 0 && sheet.width >= sheet.height * 5) 5 else 4
             val fw = (sheet.width / frameCount).coerceAtLeast(1)
             val fh = sheet.height.coerceAtLeast(1)
             val frames = List(frameCount) { idx ->

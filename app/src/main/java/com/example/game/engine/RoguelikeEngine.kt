@@ -99,6 +99,7 @@ class RoguelikeEngine(
     // Weapon swing, action pose & recoil juice
     var playerActionState = PlayerActionState.IDLE
     var attackPoseTimer = 0f
+    var skillPoseTimer = 0f
     var weaponSwapAnimTimer = 0f
     var moveMagnitude = 0f
     var playerVelX = 0f
@@ -449,8 +450,8 @@ class RoguelikeEngine(
         if (skillCooldown > 0f || isPaused || runSummary != null) return
         val effectiveCd = equippedSkill1.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.4f)
         skillCooldown = effectiveCd
-        attackPoseTimer = 0.34f
-        playerActionState = PlayerActionState.ATTACK
+        skillPoseTimer = 0.52f
+        playerActionState = PlayerActionState.SKILL
         SkillExecutor.execute(this, equippedSkill1, isSlot2 = false)
         feedback?.onSkillCast(isUltimate = false)
     }
@@ -459,8 +460,8 @@ class RoguelikeEngine(
         if (skill2Cooldown > 0f || isPaused || runSummary != null) return
         val effectiveCd = equippedSkill2.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.45f)
         skill2Cooldown = effectiveCd
-        attackPoseTimer = 0.42f
-        playerActionState = PlayerActionState.ATTACK
+        skillPoseTimer = 0.68f
+        playerActionState = PlayerActionState.SKILL
         SkillExecutor.execute(this, equippedSkill2, isSlot2 = true)
         feedback?.onSkillCast(isUltimate = true)
     }
@@ -1299,6 +1300,7 @@ class RoguelikeEngine(
         weaponRecoil = max(0f, weaponRecoil - dt * 7.5f)
         meleeSwingTimer = max(0f, meleeSwingTimer - dt)
         attackPoseTimer = max(0f, attackPoseTimer - dt)
+        skillPoseTimer = max(0f, skillPoseTimer - dt)
         weaponSwapAnimTimer = max(0f, weaponSwapAnimTimer - dt)
 
         // Hit-stop micro-freeze on heavy impacts, crits, kills, and taking hits
@@ -1516,8 +1518,9 @@ class RoguelikeEngine(
         val isSprinting = dashActiveTimer > 0f || playerSpeedRatio >= 0.72f
         val isWalking = !isSprinting && (curSpeed > 18f || moveMagnitude >= centerDeadzone)
 
-        // Resolve distinct character action module (IDLE / WALK / RUN / ATTACK)
+        // Resolve distinct character action module (IDLE / WALK / RUN / ATTACK / SKILL)
         playerActionState = when {
+            skillPoseTimer > 0f -> PlayerActionState.SKILL
             attackPoseTimer > 0f -> PlayerActionState.ATTACK
             isSprinting -> PlayerActionState.RUN
             isWalking -> PlayerActionState.WALK
@@ -1578,7 +1581,11 @@ class RoguelikeEngine(
             val interval = if (dashActiveTimer > 0f) 0.028f else 0.095f
             if (afterimageTimer <= 0f && afterimages.size < 16) {
                 afterimageTimer = interval
-                val poseIdx = if (attackPoseTimer > 0f) 3 else 2
+                val poseIdx = when {
+                    skillPoseTimer > 0f -> 4
+                    attackPoseTimer > 0f -> 3
+                    else -> 2
+                }
                 val ghostLife = if (dashActiveTimer > 0f) 0.22f else 0.14f
                 afterimages.add(
                     AfterimageGhost(

@@ -1245,6 +1245,38 @@ class GameEngineUnitTest {
         val bottom = res.first { it.label == "bottom" }
         assertTrue("Bottom indicator should clamp near maxY and point down", bottom.screenY >= 440f && kotlin.math.sin(bottom.angleRad) > 0.9f)
     }
+
+    @Test
+    fun `skill casts transition playerActionState to SKILL pose and recover after timer elapses`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("nova"),
+            meta = MetaBonuses(),
+            skinId = "nova_default",
+            pet = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.CAMPAIGN,
+            seed = 1234L
+        )
+        engine.startRun()
+        assertEquals(com.example.game.engine.PlayerActionState.IDLE, engine.playerActionState)
+
+        engine.triggerSkill()
+        assertTrue("Skill 1 should set skillPoseTimer > 0", engine.skillPoseTimer > 0.4f)
+        assertEquals(com.example.game.engine.PlayerActionState.SKILL, engine.playerActionState)
+
+        // Advance past skill 1 pose timer
+        repeat(45) { engine.step(0.016f) }
+        assertEquals(0f, engine.skillPoseTimer, 0.001f)
+        assertEquals(com.example.game.engine.PlayerActionState.IDLE, engine.playerActionState)
+
+        engine.triggerSkill2()
+        assertTrue("Skill 2 should set skillPoseTimer > 0.5", engine.skillPoseTimer > 0.55f)
+        assertEquals(com.example.game.engine.PlayerActionState.SKILL, engine.playerActionState)
+
+        // Advance past skill 2 pose timer
+        repeat(55) { engine.step(0.016f) }
+        assertEquals(0f, engine.skillPoseTimer, 0.001f)
+        assertEquals(com.example.game.engine.PlayerActionState.IDLE, engine.playerActionState)
+    }
 }
 
 

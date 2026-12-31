@@ -688,7 +688,7 @@ private fun CampHomeScene(
                     bitmap = heroBitmap,
                     contentDescription = hero.name,
                     contentScale = ContentScale.Fit,
-                    filterQuality = FilterQuality.None,
+                    filterQuality = FilterQuality.Medium,
                     modifier = Modifier
                         .size(232.dp)
                         .offset(x = (-12).dp, y = heroBob.dp)

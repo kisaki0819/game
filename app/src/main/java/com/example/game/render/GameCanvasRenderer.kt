@@ -968,7 +968,7 @@ private fun DrawScope.drawRemoteTeammates(engine: RoguelikeEngine) {
                 dstOffset = IntOffset((mate.x - 56f).toInt(), (mate.y - 68f + bob).toInt()),
                 dstSize = IntSize(112, 112),
                 alpha = if (mate.alive) 0.94f else 0.35f,
-                filterQuality = FilterQuality.None
+                filterQuality = FilterQuality.Medium
             )
         }
         val ratio = (mate.hp.toFloat() / mate.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -1160,7 +1160,7 @@ private fun DrawScope.drawAfterimages(engine: RoguelikeEngine) {
                 dstSize = IntSize(drawSize, drawSize),
                 alpha = ratio * 0.36f,
                 colorFilter = ColorFilter.tint(Color(ghost.colorHex), BlendMode.SrcAtop),
-                filterQuality = FilterQuality.None
+                filterQuality = FilterQuality.Medium
             )
         }
     }
@@ -1168,8 +1168,9 @@ private fun DrawScope.drawAfterimages(engine: RoguelikeEngine) {
 
 private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
     val actionState = engine.playerActionState
-    // Select true 4-state action animation frame (IDLE / WALK / RUN / ATTACK)
+    // Select true 5-state action animation frame (IDLE / WALK / RUN / ATTACK / SKILL)
     val animPose = when (actionState) {
+        PlayerActionState.SKILL -> HeroAnimPose.SKILL
         PlayerActionState.ATTACK -> HeroAnimPose.ATTACK
         PlayerActionState.RUN -> HeroAnimPose.RUN
         PlayerActionState.WALK -> if (sin(engine.playerAnimTime) >= -0.15f) HeroAnimPose.WALK else HeroAnimPose.IDLE
@@ -1190,24 +1191,27 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
         else -> 0f
     }
 
-    // State-driven secondary motion (breathing on IDLE, rhythmic stride on WALK, forward speed bounce on RUN, lunge on ATTACK)
+    // State-driven secondary motion (breathing on IDLE, rhythmic stride on WALK, forward speed bounce on RUN, lunge on ATTACK, levitation lift on SKILL)
     val verticalBob = mythicFloat + when (actionState) {
         PlayerActionState.IDLE -> sin(engine.elapsedTime * 3.4f) * 1.4f
         PlayerActionState.WALK -> -abs(sin(engine.playerAnimTime)) * 4.2f
         PlayerActionState.RUN -> -abs(sin(engine.playerAnimTime)) * 6.8f
         PlayerActionState.ATTACK -> -2.2f
+        PlayerActionState.SKILL -> -5.5f
     }
     val bodyScaleX = when (actionState) {
         PlayerActionState.IDLE -> 1f
         PlayerActionState.WALK -> 1f + sin(engine.playerAnimTime * 2f) * 0.02f
         PlayerActionState.RUN -> 1.05f
         PlayerActionState.ATTACK -> 1.06f
+        PlayerActionState.SKILL -> 1.04f
     }
     val bodyScaleY = when (actionState) {
         PlayerActionState.IDLE -> 1f + sin(engine.elapsedTime * 3.4f) * 0.025f
         PlayerActionState.WALK -> 1f - sin(engine.playerAnimTime * 2f) * 0.02f
         PlayerActionState.RUN -> 0.96f
         PlayerActionState.ATTACK -> 0.97f
+        PlayerActionState.SKILL -> 1.04f
     }
     val lungeOffset = if (actionState == PlayerActionState.ATTACK) {
         val atkT = (engine.attackPoseTimer / 0.24f).coerceIn(0f, 1f)
@@ -1270,7 +1274,7 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
             dstSize = IntSize(drawSize, drawSize),
             alpha = blinkAlpha,
             colorFilter = hurtFilter,
-            filterQuality = FilterQuality.None
+            filterQuality = FilterQuality.Medium
         )
     }
 
