@@ -1250,13 +1250,12 @@ class GameEngineUnitTest {
     fun `skill casts transition playerActionState to SKILL pose and recover after timer elapses`() {
         val engine = RoguelikeEngine(
             hero = HeroCatalog.heroById("nova"),
-            meta = MetaBonuses(),
             skinId = "nova_default",
-            pet = HeroCatalog.petById("pet_wisp"),
+            petSpec = HeroCatalog.petById("pet_wisp"),
             mode = GameMode.CAMPAIGN,
+            meta = MetaBonuses(),
             seed = 1234L
         )
-        engine.startRun()
         assertEquals(com.example.game.engine.PlayerActionState.IDLE, engine.playerActionState)
 
         engine.triggerSkill()
