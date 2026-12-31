@@ -255,33 +255,21 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 modifier = Modifier.weight(1.2f),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    color = CrimsonMoon.copy(alpha = 0.2f),
-                    border = BorderStroke(1.dp, CrimsonMoon),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text(
-                        text = "2D PIXEL ROGUELIKE · 120Hz+ NATIVE",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = CrimsonMoon,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
                 Text(
                     text = "尖塔幻刃",
                     style = MaterialTheme.typography.displayLarge,
                     color = CyberCyan
                 )
                 Text(
-                    text = "双摇杆像素地牢动作肉鸽 · 武器锻造 · 无尽深渊",
+                    text = "像素地牢动作肉鸽",
                     style = MaterialTheme.typography.titleMedium,
                     color = TextSecondary
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    FeatureChip(Icons.Default.Bolt, "120Hz 高帧爽刷", CyberCyan)
+                    FeatureChip(Icons.Default.Bolt, "高帧流畅战斗", CyberCyan)
                     FeatureChip(Icons.Default.AutoAwesome, "多套角色换装", ArcaneViolet)
-                    FeatureChip(Icons.Default.Groups, "在线 / 局域网联机", CrimsonMoon)
+                    FeatureChip(Icons.Default.Groups, "联机协力闯关", CrimsonMoon)
                 }
             }
 

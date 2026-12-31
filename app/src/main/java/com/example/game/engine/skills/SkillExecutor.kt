@@ -57,7 +57,7 @@ object SkillExecutor {
                 }
                 engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 185f, dmg, glow, true)
                 engine.addImpactShakeInternal(12f, cos(engine.playerAimAngle) * 11f, sin(engine.playerAimAngle) * 11f)
-                engine.showBannerInternal("幻影闪斩 · 五重瞬杀！")
+                engine.showBannerInternal("幻影闪斩 五重瞬杀！")
             }
 
             "sk_sword_domain" -> {
@@ -88,7 +88,7 @@ object SkillExecutor {
                 engine.spawnBurstInternal(engine.playerX, engine.playerY, glow, 26)
                 engine.addImpactShakeInternal(14f)
                 engine.triggerScreenFlashInternal(glow, 0.18f)
-                engine.showBannerInternal("剑域裁决 · 疾风爆发！")
+                engine.showBannerInternal("剑域裁决 疾风爆发！")
             }
 
             "sk_bullet_storm" -> {
@@ -107,7 +107,7 @@ object SkillExecutor {
                 }
                 engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF4D6D.toInt(), 22)
                 engine.addImpactShakeInternal(8f)
-                engine.showBannerInternal("火力倾泻 · 12连追踪导弹！")
+                engine.showBannerInternal("火力倾泻 12连追踪导弹！")
             }
 
             "sk_orbital_barrage" -> {
@@ -137,7 +137,7 @@ object SkillExecutor {
                 engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF6B35.toInt(), 24)
                 engine.addImpactShakeInternal(12f, -cos(engine.playerAimAngle) * 9f, -sin(engine.playerAimAngle) * 9f)
                 engine.triggerScreenFlashInternal(0xFFFF6B35.toInt(), 0.16f)
-                engine.showBannerInternal("轨道炮轰 · 五连空袭！")
+                engine.showBannerInternal("轨道炮轰 五连空袭！")
             }
 
             "sk_starfall_thunder" -> {
@@ -156,7 +156,7 @@ object SkillExecutor {
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, 0f, 275f, 0xFFB366FF.toInt(), 0.38f, 0.38f))
                 engine.addImpactShakeInternal(13f)
                 engine.triggerScreenFlashInternal(0xFFB366FF.toInt(), 0.18f)
-                engine.showBannerInternal(if (hitCount > 0) "星陨雷狱 · 雷击 $hitCount 敌！" else "星陨雷狱！")
+                engine.showBannerInternal(if (hitCount > 0) "星陨雷狱 雷击 $hitCount 敌！" else "星陨雷狱！")
             }
 
             "sk_blackhole_singularity" -> {
@@ -188,7 +188,7 @@ object SkillExecutor {
                 engine.spawnBurstInternal(cx, cy, 0xFFB366FF.toInt(), 30)
                 engine.addImpactShakeInternal(15f)
                 engine.triggerScreenFlashInternal(0xFFB366FF.toInt(), 0.22f)
-                engine.showBannerInternal(if (pulled > 0) "黑洞奇点 · 坍缩 $pulled 敌！" else "黑洞奇点！")
+                engine.showBannerInternal(if (pulled > 0) "黑洞奇点 坍缩 $pulled 敌！" else "黑洞奇点！")
             }
 
             "sk_crimson_aegis" -> {
@@ -201,7 +201,7 @@ object SkillExecutor {
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, 0f, 245f, 0xFFFF2E63.toInt(), 0.34f, 0.34f))
                 engine.addImpactShakeInternal(11f)
                 engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.18f)
-                engine.showBannerInternal("猩红庇护 · 震碎 $removedBullets 弹幕！")
+                engine.showBannerInternal("猩红庇护 震碎 $removedBullets 弹幕！")
             }
 
             "sk_blood_moon" -> {
@@ -235,7 +235,7 @@ object SkillExecutor {
                 engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF2E63.toInt(), 28)
                 engine.addImpactShakeInternal(14f)
                 engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.22f)
-                engine.showBannerInternal(if (hits > 0) "血月降临 · 汲取生命 +$healHp！" else "血月降临！")
+                engine.showBannerInternal(if (hits > 0) "血月降临 汲取生命 +$healHp！" else "血月降临！")
             }
 
             // --- 6 ULTRA-RARE SKILL BOOK EXCLUSIVE SKILLS ---
@@ -266,7 +266,7 @@ object SkillExecutor {
                 engine.spawnBurstInternal(engine.playerX, engine.playerY, accent, 26)
                 engine.addImpactShakeInternal(12f)
                 engine.triggerScreenFlashInternal(accent, 0.16f)
-                engine.showBannerInternal("万剑归宗 · 14剑齐发！")
+                engine.showBannerInternal("万剑归宗 14剑齐发！")
             }
 
             "sk_dragon_breath" -> {
@@ -295,7 +295,7 @@ object SkillExecutor {
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle, 250f, 0xFFFF6B35.toInt(), 0.38f, 0.38f))
                 engine.addImpactShakeInternal(13f, -cos(engine.playerAimAngle) * 10f, -sin(engine.playerAimAngle) * 10f)
                 engine.triggerScreenFlashInternal(0xFFFF6B35.toInt(), 0.18f)
-                engine.showBannerInternal("赤龙吐息 · 焚灭前方！")
+                engine.showBannerInternal("赤龙吐息 焚灭前方！")
             }
 
             "sk_thunder_emperor" -> {
@@ -320,7 +320,7 @@ object SkillExecutor {
                 engine.energy = min(engine.maxEnergy, engine.energy + 65)
                 engine.addImpactShakeInternal(15f)
                 engine.triggerScreenFlashInternal(0xFFC084FC.toInt(), 0.22f)
-                engine.showBannerInternal("九霄神雷 · 天罚轰击 $hitCount 敌！")
+                engine.showBannerInternal("九霄神雷 天罚轰击 $hitCount 敌！")
             }
 
             "sk_time_fracture" -> {
@@ -343,7 +343,7 @@ object SkillExecutor {
                 engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFF00F0FF.toInt(), 30)
                 engine.addImpactShakeInternal(15f)
                 engine.triggerScreenFlashInternal(0xFF00F0FF.toInt(), 0.24f)
-                engine.showBannerInternal("时停裂界 · 抹除 $cleared 弹幕并回满护盾！")
+                engine.showBannerInternal("时停裂界 清除 $cleared 弹幕并回满护盾！")
             }
 
             "sk_phoenix_nova" -> {
@@ -368,7 +368,7 @@ object SkillExecutor {
                 engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFFB830.toInt(), 32)
                 engine.addImpactShakeInternal(14f)
                 engine.triggerScreenFlashInternal(0xFFFFB830.toInt(), 0.24f)
-                engine.showBannerInternal("炽凰涅槃 · 生命回复 +$heal！")
+                engine.showBannerInternal("炽凰涅槃 生命回复 +$heal！")
             }
 
             "sk_void_cataclysm" -> {
@@ -410,7 +410,7 @@ object SkillExecutor {
                 engine.spawnBurstInternal(cx, cy, 0xFFFF2E63.toInt(), 36)
                 engine.addImpactShakeInternal(18f)
                 engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.28f)
-                engine.showBannerInternal("终焉星爆 · 湮灭 $victims 敌！")
+                engine.showBannerInternal("终焉星爆 湮灭 $victims 敌！")
             }
         }
     }

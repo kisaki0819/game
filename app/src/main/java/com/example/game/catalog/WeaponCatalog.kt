@@ -166,7 +166,7 @@ object WeaponCatalog {
         WeaponTemplate("wpn_valkyrie_lance", "女武神天降炮", WeaponType.LASER, WeaponRarity.LEGENDARY, 56, 0.60f, 5, 1, 0f, 620f, 620f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW),
 
         // Synthesized Mythic Weapons (高阶锻造神话武器)
-        WeaponTemplate("wpn_mythic_twin_icey", "双生幻刃·艾希", WeaponType.BLADE, WeaponRarity.MYTHIC, 44, 0.22f, 1, 2, 16f, 820f, 460f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_flameblade, WeaponTrajectory.MELEE_CLEAVE, isSynthesizedOnly = true),
+        WeaponTemplate("wpn_mythic_twin_icey", "双生幻刃", WeaponType.BLADE, WeaponRarity.MYTHIC, 44, 0.22f, 1, 2, 16f, 820f, 460f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_flameblade, WeaponTrajectory.MELEE_CLEAVE, isSynthesizedOnly = true),
         WeaponTemplate("wpn_mythic_frost_storm", "极寒弹幕风暴", WeaponType.SHOTGUN, WeaponRarity.MYTHIC, 18, 0.26f, 3, 6, 34f, 840f, 560f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_crossbow, WeaponTrajectory.SPREAD_FAN, isSynthesizedOnly = true),
         WeaponTemplate("wpn_mythic_spire_tome", "尖塔灭世星书", WeaponType.STAFF, WeaponRarity.MYTHIC, 34, 0.28f, 4, 4, 38f, 720f, 650f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_grimoire, WeaponTrajectory.HOMING_SEEKER, isSynthesizedOnly = true),
         WeaponTemplate("wpn_mythic_crimson_reaper", "猩红血月收割者", WeaponType.SCYTHE, WeaponRarity.MYTHIC, 58, 0.34f, 2, 3, 32f, 700f, 440f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE, isSynthesizedOnly = true),
@@ -309,11 +309,11 @@ object WeaponCatalog {
 
         val clamped = chance.coerceIn(0.05f, 0.90f)
         val resultName = when {
-            primary.isSignature -> "专属·${targetRarity.label}·${primary.template.name}"
+            primary.isSignature -> "[${targetRarity.label}] ${primary.template.name}（专属）"
             targetRarity == WeaponRarity.MYTHIC -> {
-                if (recipe != null) templateById(recipe.resultWeaponId).name else "随机神话神兵"
+                if (recipe != null) templateById(recipe.resultWeaponId).name else "随机神话武器"
             }
-            else -> "${targetRarity.label}·${primary.template.name}"
+            else -> "[${targetRarity.label}] ${primary.template.name}"
         }
         return ForgePreview(
             targetRarity = targetRarity,

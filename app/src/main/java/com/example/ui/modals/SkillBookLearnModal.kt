@@ -256,13 +256,13 @@ fun InRunMerchantShopPane(
         ) {
             Column {
                 Text(
-                    text = "地牢行商 · 极小概率刷出秘传技能书",
+                    text = "地牢行商",
                     style = MaterialTheme.typography.titleSmall,
                     color = AmberGold,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "当前金币：$gold G · 刷出技能书概率 9%",
+                    text = "金币 $gold G   秘籍刷新率 9%",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary
                 )

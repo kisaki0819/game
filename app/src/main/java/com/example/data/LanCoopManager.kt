@@ -186,7 +186,7 @@ class LanCoopManager {
                     val writer = PrintWriter(sock.getOutputStream(), true)
                     clientSockets.add(sock)
                     clientWriters.add(writer)
-                    _lanStatus.value = "局域网主机在线 · 已连入 ${clientWriters.size} 位队友"
+                    _lanStatus.value = "局域网主机在线，已连入 ${clientWriters.size} 位队友"
                     launch {
                         handleIncomingStream(sock, writer, isHostSide = true)
                     }
@@ -254,7 +254,7 @@ class LanCoopManager {
             } catch (_: Exception) {
             }
             if (isHostSide && _isLanActive.value) {
-                _lanStatus.value = "局域网主机在线 · 已连入 ${clientWriters.size} 位队友"
+                _lanStatus.value = "局域网主机在线，已连入 ${clientWriters.size} 位队友"
             }
         }
     }

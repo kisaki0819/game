@@ -176,7 +176,7 @@ fun HeroAndSkinPanel(
                 ) {
                     Text("出战角色", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "技能一·${selectedHero.skillName}：${selectedHero.skillDesc}",
+                        text = "技能一 ${selectedHero.skillName}：${selectedHero.skillDesc}",
                         style = MaterialTheme.typography.labelSmall,
                         color = CyberCyan,
                         maxLines = 1,
@@ -189,7 +189,7 @@ fun HeroAndSkinPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "奥义·${selectedHero.skill2Name} (${selectedHero.skill2Cooldown.toInt()}s)：${selectedHero.skill2Desc}",
+                        text = "奥义 ${selectedHero.skill2Name}（${selectedHero.skill2Cooldown.toInt()}s）：${selectedHero.skill2Desc}",
                         style = MaterialTheme.typography.labelSmall,
                         color = AmberGold,
                         maxLines = 1,
@@ -255,7 +255,7 @@ fun HeroAndSkinPanel(
                                 }
                                 val roleTag = if (hero.id == "iceya" || hero.id == "lilith") "近战" else "远程"
                                 Text(
-                                    text = "${hero.title} · $roleTag ${hero.moveSpeed.toInt()}",
+                                    text = "${hero.title}  $roleTag",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextSecondary,
                                     maxLines = 1,
@@ -285,12 +285,11 @@ fun HeroAndSkinPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${selectedHero.name} · 换装衣橱",
+                    text = "${selectedHero.name}的衣橱",
                     style = MaterialTheme.typography.titleMedium,
                     color = CyberCyan,
                     fontWeight = FontWeight.Bold
                 )
-                Text("每套皮肤均为独立造型", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
             }
             Spacer(Modifier.height(6.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -389,8 +388,8 @@ fun MetaTalentPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("尖塔圣殿 · 永久天赋与行囊", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
-                Text("对所有角色生效", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                Text("永久天赋与行囊", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                Text("全角色生效", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
             }
         }
         // Featured Expandable Weapon Backpack Talent Card
@@ -618,11 +617,11 @@ fun CoopHubPanel(
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Groups, contentDescription = "在线组队", tint = CyberCyan)
-                        Text("在线组队 · 最多 4 人", style = MaterialTheme.typography.titleMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
+                        Text("在线组队（最多 4 人）", style = MaterialTheme.typography.titleMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
                     }
                     if (activeRoom != null) {
                         Text(
-                            text = "房间码 ${activeRoom.roomCode} · 房主 ${activeRoom.hostName} · ${activeRoom.memberUids.size}/${activeRoom.maxPlayers} 人",
+                            text = "房间码 ${activeRoom.roomCode}   房主 ${activeRoom.hostName}   ${activeRoom.memberUids.size}/${activeRoom.maxPlayers} 人",
                             style = MaterialTheme.typography.bodyMedium,
                             color = EmeraldVital
                         )
@@ -650,14 +649,14 @@ fun CoopHubPanel(
                                 colors = ButtonDefaults.buttonColors(containerColor = CyberCyan, contentColor = SpireVoid),
                                 modifier = Modifier.height(48.dp).testTag("create_online_endless_room")
                             ) {
-                                Text("建房 · 无尽", fontWeight = FontWeight.Bold)
+                                Text("创建无尽房", fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
                                 onClick = { onCreateOnline(GameMode.CAMPAIGN) },
                                 border = BorderStroke(1.dp, ArcaneViolet),
                                 modifier = Modifier.height(48.dp).testTag("create_online_campaign_room")
                             ) {
-                                Text("建房 · 闯关", color = ArcaneViolet)
+                                Text("创建闯关房", color = ArcaneViolet)
                             }
                         }
                         when (openRoomsState) {
@@ -704,7 +703,7 @@ fun CoopHubPanel(
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Wifi, contentDescription = "局域网", tint = AmberGold)
-                        Text("局域网直连 · $localIp", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                        Text("局域网直连（$localIp）", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
                     }
                     Text(lanStatus, style = MaterialTheme.typography.labelMedium, color = if (isLanActive) EmeraldVital else TextSecondary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -832,7 +831,7 @@ fun AchievementAndLeaderboardPanel(
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = if (claimableList.isNotEmpty()) {
-                            "成就 ($unlockedCount/${EventAndAchievementCatalog.achievements.size}) · 可领${claimableList.size}!"
+                            "成就 ($unlockedCount/${EventAndAchievementCatalog.achievements.size}) 可领${claimableList.size}"
                         } else {
                             "成就 ($unlockedCount/${EventAndAchievementCatalog.achievements.size})"
                         },
@@ -896,7 +895,7 @@ fun AchievementAndLeaderboardPanel(
                                             Column {
                                                 Text(entry.playerName, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                                                 Text(
-                                                    "${HeroCatalog.heroById(entry.heroId).name} · ${entry.mode}",
+                                                    "${HeroCatalog.heroById(entry.heroId).name}  ${entry.mode}",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = TextSecondary
                                                 )
@@ -982,7 +981,7 @@ fun AchievementAndLeaderboardPanel(
                                             shape = RoundedCornerShape(5.dp)
                                         ) {
                                             Text(
-                                                text = "称号·${ach.rewardTitle}",
+                                                text = "称号：${ach.rewardTitle}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = CyberCyan,
                                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -1336,7 +1335,7 @@ fun SettingsPanel(
                         Text("画面帧率与功耗优化", style = MaterialTheme.typography.titleMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
                     }
                     Text(
-                        text = "当前屏幕 ${displayInfo.activeRefreshRate.toInt()}Hz · 最高支持 ${displayInfo.maxSupportedRefreshRate.toInt()}Hz（已启用视野剔除与暂停休眠）",
+                        text = "当前屏幕 ${displayInfo.activeRefreshRate.toInt()}Hz，最高支持 ${displayInfo.maxSupportedRefreshRate.toInt()}Hz",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -1412,12 +1411,12 @@ fun SettingsPanel(
                         }
                     }
                     Text(
-                        text = "出征 ${profile.totalRuns} 局 · 击杀 ${profile.totalKills} · 锻造 ${profile.totalSyntheses} 次",
+                        text = "出征 ${profile.totalRuns} 局   击杀 ${profile.totalKills}   锻造 ${profile.totalSyntheses} 次",
                         style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary
                     )
                     Text(
-                        text = "版本 v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                        text = "版本 v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.labelSmall,
                         color = CyberCyan
                     )
@@ -1433,7 +1432,7 @@ fun SettingsPanel(
                         }
                     } else {
                         Text(
-                            text = "本地存档已开启 · 覆盖安装保留进度",
+                            text = "本地存档已开启，更新保留进度",
                             style = MaterialTheme.typography.labelMedium,
                             color = EmeraldVital
                         )

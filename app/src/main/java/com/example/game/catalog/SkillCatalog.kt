@@ -260,7 +260,7 @@ object SkillCatalog {
                 InRunShopOffer(
                     id = "m_book_${rng.nextInt(100000)}",
                     title = "【技能书】${book.name}",
-                    desc = "${book.rarity.label} · ${book.desc}",
+                    desc = "[${book.rarity.label}] ${book.desc}",
                     goldPrice = book.rarity.goldPrice + floor * 20,
                     accentColor = book.rarity.color,
                     skillBook = book

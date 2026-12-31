@@ -39,9 +39,9 @@ class BossBgmPlayer(context: Context) {
     private var activeSynthStopToken: AtomicBoolean? = null
 
     private val builtInThemeNames = listOf(
-        "内置曲目 · 血月狂想曲",
-        "内置曲目 · 星界终焉曲",
-        "内置曲目 · 虚空机甲交响"
+        "血月狂想曲",
+        "星界终焉曲",
+        "虚空机甲交响"
     )
 
     private fun effectiveVolume(): Float {

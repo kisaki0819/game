@@ -493,7 +493,7 @@ private fun CampHomeScene(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "尖塔幻刃 · 最高 F${profile.bestEndlessFloor}",
+                        text = "最高 F${profile.bestEndlessFloor}",
                         style = MaterialTheme.typography.labelSmall,
                         color = AmberGold,
                         fontWeight = FontWeight.Bold
@@ -732,7 +732,7 @@ private fun CampHomeScene(
                             modifier = Modifier.size(12.dp)
                         )
                         Text(
-                            text = "专属 · ${signatureWeapon.name}",
+                            text = "专属 ${signatureWeapon.name}",
                             style = MaterialTheme.typography.labelMedium,
                             color = AmberGold,
                             fontWeight = FontWeight.Bold,
@@ -760,7 +760,7 @@ private fun CampHomeScene(
 
                 // Companion subtle caption
                 Text(
-                    text = "伙伴 ${pet.name} · ${pet.passiveBonus}",
+                    text = "伙伴 ${pet.name}  ${pet.passiveBonus}",
                     style = MaterialTheme.typography.labelSmall.copy(
                         shadow = Shadow(color = Color.Black, offset = Offset(1f, 1f), blurRadius = 4f)
                     ),
@@ -851,7 +851,7 @@ private fun CampHomeScene(
                         Icon(Icons.Default.Restore, contentDescription = "继续存档", modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(
-                            text = "继续 F${savedRun.floor} · ${savedRun.ownedRelicIds.size}Buff",
+                            text = "继续 F${savedRun.floor} (${savedRun.ownedRelicIds.size}增益)",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Black,
                             maxLines = 1,

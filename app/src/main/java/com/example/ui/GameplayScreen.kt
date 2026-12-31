@@ -101,6 +101,7 @@ import com.example.game.engine.RunSummary
 import com.example.game.render.GameCanvasRenderer
 import com.example.game.render.PixelSpriteAtlas
 import com.example.ui.modals.InRunMerchantShopPane
+import com.example.ui.modals.NearbyPickupInspectionOverlay
 import com.example.ui.modals.SkillBookLearnModal
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ArcaneViolet
@@ -392,8 +393,9 @@ fun GameplayScreen(
                 onSkill2Click = { engine.triggerSkill2() },
                 onDashClick = { engine.triggerDash() },
                 onInteractClick = {
+                    val hasDrop = engine.findNearbySkillBookDrop() != null || engine.findNearbyWeaponDrop() != null
                     val prop = engine.findNearbyProp()
-                    if (prop?.kind == "anvil") {
+                    if (!hasDrop && prop?.kind == "anvil") {
                         engine.isPaused = true
                         feedbackManager.stopAll()
                         showForgeModal = true
@@ -493,7 +495,7 @@ fun GameplayScreen(
                                     }
                                 }
                                 Text(
-                                    text = "${activeWpn.template.trajectory.label} · 攻${activeWpn.effectiveDamage} · 背包${hud.weapons.size}/${hud.maxBagSlots}",
+                                    text = "${activeWpn.template.trajectory.label}  攻${activeWpn.effectiveDamage}  ${hud.weapons.size}/${hud.maxBagSlots}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextSecondary
                                 )
@@ -529,7 +531,7 @@ fun GameplayScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "F${hud.floor} · ${hud.biomeName} · ${hud.roomLayoutName}",
+                            text = "F${hud.floor} ${hud.biomeName}",
                             style = MaterialTheme.typography.labelLarge,
                             color = AmberGold,
                             fontWeight = FontWeight.Bold
@@ -579,7 +581,7 @@ fun GameplayScreen(
                                         shape = RoundedCornerShape(4.dp)
                                     ) {
                                         Text(
-                                            text = if (hud.bossInvulnerable) "$phaseLabel · 无敌转阶" else phaseLabel,
+                                            text = if (hud.bossInvulnerable) "$phaseLabel 无敌" else phaseLabel,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = if (hud.bossInvulnerable) AmberGold else Color(0xFFFFB4C6),
                                             fontWeight = FontWeight.Bold,
@@ -738,6 +740,29 @@ fun GameplayScreen(
                         .padding(top = 58.dp, end = 68.dp)
                 )
             }
+
+            // Enlarged contextual Weapon / SkillBook / Prop pickup card (rendered above joystick for guaranteed tap priority)
+            NearbyPickupInspectionOverlay(
+                nearbySkillBookDrop = hud.nearbySkillBookDrop,
+                nearbyWeaponDrop = hud.nearbyWeaponDrop,
+                nearbyPrompt = hud.nearbyPrompt,
+                bagFull = hud.weapons.size >= hud.maxBagSlots,
+                onInteractClick = {
+                    val hasDrop = engine.findNearbySkillBookDrop() != null || engine.findNearbyWeaponDrop() != null
+                    val prop = engine.findNearbyProp()
+                    if (!hasDrop && prop?.kind == "anvil") {
+                        engine.isPaused = true
+                        feedbackManager.stopAll()
+                        showForgeModal = true
+                    } else {
+                        engine.interactNearby()
+                    }
+                    hud = engine.snapshotHud(measuredFps)
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 10.dp)
+            )
         }
 
         // --- IN-RUN MODALS ---
@@ -1293,7 +1318,7 @@ private fun WeaponSynthesisModal(
                             ),
                             modifier = Modifier.height(48.dp).testTag("bag_tab_merchant")
                         ) {
-                            Text(if (hasBookInShop) "行商·有秘籍!" else "地牢行商", fontWeight = FontWeight.Bold)
+                            Text(if (hasBookInShop) "行商(秘籍)" else "地牢行商", fontWeight = FontWeight.Bold)
                         }
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_forge_button")) {
@@ -1303,7 +1328,7 @@ private fun WeaponSynthesisModal(
 
                 if (selectedTab == 0) {
                     Text(
-                        text = "先选主武器，再选副武器（祭品）开炉升阶；初始专属武器不可丢弃或当祭品，仅可作为主武淬炼升阶。",
+                        text = "选择主武器与祭品即可开炉升阶，初始专属武器不可丢弃或作为祭品。",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -1396,13 +1421,14 @@ private fun WeaponSynthesisModal(
                                         }
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = "[${wpn.rarity.label}] ${wpn.displayName} ${if (idx == activeIndex) "·装备中" else ""}",
+                                                text = "[${wpn.rarity.label}] ${wpn.displayName}${if (idx == activeIndex) " (装备中)" else ""}",
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = wpn.rarity.color,
                                                 fontWeight = FontWeight.Bold
                                             )
+                                            val affixStr = if (wpn.affixes.isNotEmpty()) "  ${wpn.affixes.joinToString("/") { it.label }}" else ""
                                             Text(
-                                                text = "${wpn.template.trajectory.label} · 攻${wpn.effectiveDamage} · 弹${wpn.effectiveProjectileCount} · ${wpn.affixes.joinToString("/") { it.label }}",
+                                                text = "${wpn.template.trajectory.label}  攻${wpn.effectiveDamage}  弹${wpn.effectiveProjectileCount}$affixStr",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = TextSecondary
                                             )
@@ -1510,18 +1536,18 @@ private fun WeaponSynthesisModal(
                                             }
                                         }
                                         Text(
-                                            text = preview.breakdown.joinToString(" · "),
+                                            text = preview.breakdown.joinToString("  "),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = CyberCyan
                                         )
                                         Text(
-                                            text = "⚠ 失败将碎裂祭品副武器并返还少量金币/魂晶，主武器安全保留。",
+                                            text = "失败时祭品碎裂并返还少量金币魂晶，主武器保留。",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = TextSecondary
                                         )
                                     } else {
                                         Text(
-                                            "请选择 1 把主武器 + 1 把副武器（祭品）。品质对等且配方共鸣时成功率最高；高阶武器升神话极难！",
+                                            "选择主武器与祭品查看升阶成功率，同品质锻造成功率更高。",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextSecondary
                                         )
@@ -1693,7 +1719,7 @@ private fun RelicPickModal(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("战利增益三选一 · 前往第 $floorNext 层", style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Bold)
+                Text("选择一项增益  前往第 $floorNext 层", style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Bold)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     relics.forEachIndexed { idx, relic ->
                         Surface(
@@ -1766,7 +1792,7 @@ private fun PauseOverlayModal(
                 ) {
                     Text("暂停菜单", style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Bold)
                     Text(
-                        "F${hud.floor} · 击杀 ${hud.kills} · Buff ${hud.relicsOwned.size}",
+                        "F${hud.floor}  击杀 ${hud.kills}  增益 ${hud.relicsOwned.size}",
                         style = MaterialTheme.typography.labelMedium,
                         color = TextSecondary
                     )
@@ -1928,14 +1954,14 @@ private fun RunSummaryModal(
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             Text(
-                                text = "★ 本局爆出极品装备 (${summary.equipmentObtained.size}件，已自动存入营地仓库)：",
+                                text = "本局获得装备 (${summary.equipmentObtained.size}件，已入库)",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = AmberGold,
                                 fontWeight = FontWeight.Bold
                             )
                             summary.equipmentObtained.take(3).forEach { eq ->
                                 Text(
-                                    text = "• [${eq.rarity.label}] ${eq.name} (${eq.slot.label}) · ${eq.primaryDisplayText()}",
+                                    text = "[${eq.rarity.label}] ${eq.name} (${eq.slot.label})  ${eq.primaryDisplayText()}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = eq.rarity.color,
                                     fontWeight = FontWeight.Bold

@@ -370,6 +370,7 @@ data class HudSnapshot(
     val isManualAiming: Boolean = false,
     val nearbyPrompt: String? = null,
     val nearbyWeaponDrop: GroundWeaponDrop? = null,
+    val nearbySkillBookDrop: GroundSkillBookDrop? = null,
     val activeEvent: SpireRandomEvent? = null,
     val relicChoices: List<RoguelikeRelic> = emptyList(),
     val relicsOwned: List<RoguelikeRelic> = emptyList(),

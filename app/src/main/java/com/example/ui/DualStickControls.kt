@@ -495,28 +495,6 @@ fun BoxScope.CustomizableCombatControls(
         )
     }
 
-    // Contextual interact / pickup prompt above center bottom
-    if (nearbyPrompt != null) {
-        Surface(
-            onClick = onInteractClick,
-            color = AmberGold.copy(alpha = 0.94f),
-            border = BorderStroke(1.5.dp, Color(0xFFFFF3B0)),
-            shape = RoundedCornerShape(10.dp),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 14.dp)
-                .testTag("interact_button")
-        ) {
-            Text(
-                text = nearbyPrompt,
-                style = MaterialTheme.typography.labelLarge,
-                color = Color(0xFF0A0814),
-                fontWeight = FontWeight.Black,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-            )
-        }
-    }
-
     // Brawl Stars Aim + Attack Joystick (Tap = Auto-Aim, Drag = Live Trajectory Manual Aim)
     BrawlAimJoystick(
         label = "攻击",

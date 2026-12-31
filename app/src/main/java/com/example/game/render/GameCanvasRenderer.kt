@@ -265,36 +265,144 @@ private fun DrawScope.drawDungeonFloorAndWalls(
 
 private fun DrawScope.drawHazardZones(engine: RoguelikeEngine) {
     if (engine.hazardZones.isEmpty()) return
-    val pulse = 0.72f + 0.28f * sin(engine.elapsedTime * 5.2f)
+    val t = engine.elapsedTime
+    val pulse = 0.78f + 0.22f * sin(t * 4.5f)
     for (hz in engine.hazardZones) {
-        val center = Offset(hz.x, hz.y)
-        val (coreColor, rimColor) = when (hz.kind) {
-            HazardTileKind.LAVA -> Color(0xFFFF5722) to Color(0xFFFFB830)
-            HazardTileKind.FROST -> Color(0xFF38BDF8) to Color(0xFFA5F3FC)
-            HazardTileKind.BOOST -> Color(0xFF00F0FF) to Color(0xFF2EE59D)
+        val cx = hz.x
+        val cy = hz.y
+        val r = hz.radius
+        val center = Offset(cx, cy)
+        when (hz.kind) {
+            HazardTileKind.LAVA -> {
+                // Scorched obsidian rim + molten orange-red lava pool + animated magma bubbles
+                drawCircle(
+                    color = Color(0xFF2B0F0A).copy(alpha = 0.72f),
+                    radius = r + 4f,
+                    center = center
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFFB830).copy(alpha = 0.56f * pulse),
+                            Color(0xFFFF4500).copy(alpha = 0.44f),
+                            Color(0xFF8C1D04).copy(alpha = 0.22f)
+                        ),
+                        center = center,
+                        radius = r
+                    ),
+                    radius = r,
+                    center = center
+                )
+                drawCircle(
+                    color = Color(0xFFFF6B35).copy(alpha = 0.80f),
+                    radius = r,
+                    center = center,
+                    style = Stroke(width = 2.6f)
+                )
+                // Rising lava embers/bubbles
+                for (k in 0 until 4) {
+                    val phase = ((t * 0.9f + k * 0.27f) % 1f)
+                    val ang = k * 1.57f + 0.4f
+                    val dist = r * (0.28f + (k % 2) * 0.28f)
+                    val bx = cx + cos(ang) * dist
+                    val by = cy + sin(ang) * dist
+                    drawCircle(
+                        color = Color(0xFFFFD166).copy(alpha = (1f - phase) * 0.85f),
+                        radius = 3.5f + phase * 6f,
+                        center = Offset(bx, by),
+                        style = Stroke(width = 1.6f)
+                    )
+                }
+                drawHazardBadgeText(cx, cy, "灼烧", 0xFFFFB830.toInt())
+            }
+
+            HazardTileKind.FROST -> {
+                // Crystalline 6-sided ice hexagon + snowflake spokes so it unmistakably reads as frost/slow
+                val hexPath = androidx.compose.ui.graphics.Path().apply {
+                    for (i in 0 until 6) {
+                        val a = (i * 60.0 - 30.0) * (PI / 180.0)
+                        val px = cx + cos(a).toFloat() * r
+                        val py = cy + sin(a).toFloat() * r
+                        if (i == 0) moveTo(px, py) else lineTo(px, py)
+                    }
+                    close()
+                }
+                drawPath(
+                    path = hexPath,
+                    color = Color(0xFF1E88E5).copy(alpha = 0.22f * pulse)
+                )
+                drawPath(
+                    path = hexPath,
+                    color = Color(0xFF7DD3FC).copy(alpha = 0.78f),
+                    style = Stroke(width = 2.4f)
+                )
+                // 6-spoke ice crystal snowflake
+                for (i in 0 until 6) {
+                    val a = i * (PI.toFloat() / 3f)
+                    val ex = cx + cos(a) * (r * 0.68f)
+                    val ey = cy + sin(a) * (r * 0.68f)
+                    drawLine(
+                        color = Color(0xFFBAE6FD).copy(alpha = 0.45f),
+                        start = center,
+                        end = Offset(ex, ey),
+                        strokeWidth = 1.8f
+                    )
+                }
+                drawHazardBadgeText(cx, cy, "减速", 0xFF93E5FF.toInt())
+            }
+
+            HazardTileKind.BOOST -> {
+                // Emerald-gold speed boost pad with animated double forward chevrons (>>)
+                val padPath = androidx.compose.ui.graphics.Path().apply {
+                    for (i in 0 until 8) {
+                        val a = (i * 45.0 + 22.5) * (PI / 180.0)
+                        val px = cx + cos(a).toFloat() * r
+                        val py = cy + sin(a).toFloat() * r
+                        if (i == 0) moveTo(px, py) else lineTo(px, py)
+                    }
+                    close()
+                }
+                drawPath(
+                    path = padPath,
+                    color = Color(0xFF10B981).copy(alpha = 0.22f * pulse)
+                )
+                drawPath(
+                    path = padPath,
+                    color = Color(0xFF34D399).copy(alpha = 0.80f),
+                    style = Stroke(width = 2.4f)
+                )
+                // Animated upward speed chevrons
+                val slide = ((t * 1.4f) % 1f) * 14f
+                for (row in -1..0) {
+                    val yOff = row * 14f - slide + 8f
+                    val alpha = (0.85f - abs(yOff) / 28f).coerceIn(0.20f, 0.85f)
+                    val chev = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(cx - 16f, cy + yOff + 6f)
+                        lineTo(cx, cy + yOff - 5f)
+                        lineTo(cx + 16f, cy + yOff + 6f)
+                    }
+                    drawPath(
+                        path = chev,
+                        color = Color(0xFF6EE7B7).copy(alpha = alpha),
+                        style = Stroke(width = 2.6f, cap = StrokeCap.Round)
+                    )
+                }
+                drawHazardBadgeText(cx, cy + 16f, "加速", 0xFF6EE7B7.toInt())
+            }
         }
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(coreColor.copy(alpha = 0.36f * pulse), coreColor.copy(alpha = 0.14f), Color.Transparent),
-                center = center,
-                radius = hz.radius * 1.15f
-            ),
-            radius = hz.radius * 1.15f,
-            center = center
-        )
-        drawCircle(
-            color = rimColor.copy(alpha = 0.55f * pulse),
-            radius = hz.radius,
-            center = center,
-            style = Stroke(width = 2.5f)
-        )
-        drawCircle(
-            color = rimColor.copy(alpha = 0.32f),
-            radius = hz.radius * 0.55f * pulse,
-            center = center,
-            style = Stroke(width = 2f)
-        )
     }
+}
+
+private fun DrawScope.drawHazardBadgeText(cx: Float, cy: Float, label: String, colorArgb: Int) {
+    val canvas = drawContext.canvas.nativeCanvas
+    floatingTextStrokePaint.textSize = 13.5f
+    floatingTextStrokePaint.strokeWidth = 3.6f
+    floatingTextStrokePaint.alpha = 215
+    floatingTextFillPaint.textSize = 13.5f
+    floatingTextFillPaint.color = colorArgb
+    floatingTextFillPaint.alpha = 235
+    canvas.drawText(label, cx, cy + 4.5f, floatingTextStrokePaint)
+    canvas.drawText(label, cx, cy + 4.5f, floatingTextFillPaint)
 }
 
 private fun DrawScope.drawFloorDecals(

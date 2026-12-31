@@ -123,13 +123,21 @@ fun EquipmentPanel(
                 }
             }
 
+            val statParts = buildList {
+                if (totals.atkPct > 0f) add("攻+${totals.atkPct.toInt()}%")
+                if (totals.bonusHp > 0) add("血+${totals.bonusHp}")
+                if (totals.bonusShield > 0) add("盾+${totals.bonusShield}")
+                if (totals.critRatePct > 0f) add("暴+${totals.critRatePct.toInt()}%")
+                if (totals.critDmgPct > 0f) add("爆伤+${totals.critDmgPct.toInt()}%")
+                if (totals.fireRatePct > 0f) add("攻速+${totals.fireRatePct.toInt()}%")
+            }
             Surface(
                 color = SpireVoid.copy(alpha = 0.85f),
                 border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.45f)),
                 shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
-                    text = "装备总加成：攻+${totals.atkPct.toInt()}% · 血+${totals.bonusHp} · 盾+${totals.bonusShield} · 暴+${totals.critRatePct.toInt()}% · 爆伤+${totals.critDmgPct.toInt()}% · 攻速+${totals.fireRatePct.toInt()}%",
+                    text = if (statParts.isEmpty()) "暂未穿戴装备" else "装备加成  ${statParts.joinToString("  ")}",
                     style = MaterialTheme.typography.labelSmall,
                     color = CyberCyan,
                     maxLines = 1,
@@ -205,7 +213,7 @@ fun EquipmentPanel(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "地牢普通怪 0.8% / 精英 4.5% / 首领 18% 极低概率掉落稀有装备，也可前往「秘境黑市」用魂晶抽取与采购！",
+                                    "战斗中击败敌人可掉落装备，也可在秘境黑市获取。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TextSecondary
                                 )
@@ -284,7 +292,7 @@ fun EquipmentPanel(
                                                 }
                                             }
                                             Text(
-                                                text = "${item.primaryDisplayText()} · ${item.affixes.joinToString(" / ") { "T${it.tier}${it.type.label}" }}",
+                                                text = "${item.primaryDisplayText()}  ${item.affixes.joinToString(" / ") { "T${it.tier}${it.type.label}" }}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = TextSecondary,
                                                 maxLines = 1,
@@ -394,7 +402,7 @@ private fun EquipmentInspectorPane(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${item.slot.label} · ${item.primaryDisplayText()} (强化+${item.enhanceLevel}/${EquipmentItem.MAX_ENHANCE_LEVEL})",
+                        text = "${item.slot.label}  ${item.primaryDisplayText()} (+${item.enhanceLevel}/${EquipmentItem.MAX_ENHANCE_LEVEL})",
                         style = MaterialTheme.typography.labelMedium,
                         color = AmberGold,
                         fontWeight = FontWeight.Bold
@@ -409,7 +417,7 @@ private fun EquipmentInspectorPane(
             }
 
             Text(
-                text = "随机词条（点击右侧锁可保留 1 条词条继续洗炼）：",
+                text = "随机词条（可锁定 1 条后重铸）",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSecondary
             )
@@ -578,16 +586,7 @@ private fun BlackMarketShopPane(
                 modifier = Modifier.fillMaxSize().padding(12.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(color = ArcaneViolet.copy(alpha = 0.25f), shape = RoundedCornerShape(6.dp)) {
-                        Text(
-                            "稀有掉落补给",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFD8B4FE),
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "深渊秘匣",
                         style = MaterialTheme.typography.titleMedium,
@@ -595,10 +594,20 @@ private fun BlackMarketShopPane(
                         fontWeight = FontWeight.Black
                     )
                     Text(
-                        "随机开出 1 件精良～神话品质装备并附带随机词条。\n\n极稀概率公示：\n• 精良 83.34% · 史诗 16.0%\n• 传说 0.60% · 神话 0.06% (万分之六)",
+                        "开启获得 1 件随机品质装备与词条",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("精良 83.34%", style = MaterialTheme.typography.labelSmall, color = com.example.game.catalog.EquipRarity.RARE.color)
+                            Text("史诗 16.0%", style = MaterialTheme.typography.labelSmall, color = com.example.game.catalog.EquipRarity.EPIC.color)
+                        }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("传说 0.60%", style = MaterialTheme.typography.labelSmall, color = com.example.game.catalog.EquipRarity.LEGENDARY.color)
+                            Text("神话 0.06%", style = MaterialTheme.typography.labelSmall, color = com.example.game.catalog.EquipRarity.MYTHIC.color, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
                 Button(
                     onClick = onBuyMysteryBox,
@@ -627,7 +636,7 @@ private fun BlackMarketShopPane(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "黑市直购 · 神话0.08%(36万◆) · 传说0.8%(8.8万◆)",
+                    "黑市商品",
                     style = MaterialTheme.typography.titleSmall,
                     color = CyberCyan,
                     fontWeight = FontWeight.Bold
@@ -674,7 +683,7 @@ private fun BlackMarketShopPane(
                                     color = AmberGold
                                 )
                                 Text(
-                                    text = item.affixes.joinToString(" · ") { "T${it.tier} ${it.displayText()}" },
+                                    text = item.affixes.joinToString("  ") { "T${it.tier} ${it.displayText()}" },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextSecondary,
                                     maxLines = 2,

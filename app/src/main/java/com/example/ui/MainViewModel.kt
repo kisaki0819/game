@@ -50,10 +50,10 @@ sealed interface UiState<out T> {
 
 enum class TalentKind(val fieldKey: String, val title: String, val desc: String, val maxLevel: Int) {
     ATK("atkLevel", "利刃淬炼", "每级攻击力 +8%", 20),
-    HP("hpLevel", "铁壁体魄", "每级生命 +15 · 护盾 +8", 20),
-    CRIT("critLevel", "疾风直觉", "每级暴击 +2.5% · 移速 +2%", 20),
-    ENERGY("energyLevel", "星能循环", "每级回蓝 +12% · 冷却 -2.5%", 20),
-    GREED("greedLevel", "寻宝嗅觉", "每级魂晶收益 +15% · 提高极品掉率", 20)
+    HP("hpLevel", "铁壁体魄", "每级生命 +15，护盾 +8", 20),
+    CRIT("critLevel", "疾风直觉", "每级暴击 +2.5%，移速 +2%", 20),
+    ENERGY("energyLevel", "星能循环", "每级回蓝 +12%，冷却 -2.5%", 20),
+    GREED("greedLevel", "寻宝嗅觉", "每级魂晶收益 +15%，提升掉率", 20)
 }
 
 class MainViewModel(
@@ -314,7 +314,7 @@ class MainViewModel(
                     emitCelebration(
                         kind = CelebrationKind.UPGRADE,
                         title = "✦ 装备强化 +${upgraded.enhanceLevel}！",
-                        subtitle = "${upgraded.name} · ${upgraded.primaryDisplayText()}",
+                        subtitle = "${upgraded.name}  ${upgraded.primaryDisplayText()}",
                         accentColor = upgraded.rarity.color
                     )
                     _statusToast.value = "强化成功！「${upgraded.displayName}」主属性提升"
@@ -353,7 +353,7 @@ class MainViewModel(
                     emitCelebration(
                         kind = if (hasGodRoll) CelebrationKind.REROLL_GODROLL else CelebrationKind.REROLL,
                         title = if (hasGodRoll) "★ 极品 T4 词条降临！" else "✦ 词条洗炼完成",
-                        subtitle = rerolled.affixes.joinToString(" · ") { it.displayText() },
+                        subtitle = rerolled.affixes.joinToString("  ") { it.displayText() },
                         accentColor = if (hasGodRoll) AmberGold else CyberCyan
                     )
                     _statusToast.value = if (hasGodRoll) {
@@ -408,8 +408,8 @@ class MainViewModel(
                     onObtained?.invoke(rolled)
                     emitCelebration(
                         kind = if (rolled.rarity == EquipRarity.MYTHIC) CelebrationKind.FORGE_MYTHIC else CelebrationKind.UNLOCK_OR_BUY,
-                        title = "★ 开启深渊秘匣 · ${rolled.rarity.label}！",
-                        subtitle = "${rolled.name} · ${rolled.primaryDisplayText()}",
+                        title = "开启深渊秘匣：${rolled.rarity.label}",
+                        subtitle = "${rolled.name}  ${rolled.primaryDisplayText()}",
                         accentColor = rolled.rarity.color
                     )
                     _statusToast.value = "★ 开启深渊秘匣获得 [${rolled.rarity.label}] ${rolled.name}！"
@@ -443,7 +443,7 @@ class MainViewModel(
                     emitCelebration(
                         kind = if (offer.item.rarity == EquipRarity.MYTHIC) CelebrationKind.FORGE_MYTHIC else CelebrationKind.UNLOCK_OR_BUY,
                         title = "★ 购入${offer.item.rarity.label}装备！",
-                        subtitle = "${offer.item.name} · ${offer.item.primaryDisplayText()}",
+                        subtitle = "${offer.item.name}  ${offer.item.primaryDisplayText()}",
                         accentColor = offer.item.rarity.color
                     )
                     _statusToast.value = "已购入 [${offer.item.rarity.label}] ${offer.item.name}！"
@@ -635,7 +635,7 @@ class MainViewModel(
                     emitCelebration(
                         kind = CelebrationKind.UPGRADE,
                         title = "✦ 天赋进阶 Lv.$nextLevel！",
-                        subtitle = "${kind.title} · ${kind.desc}",
+                        subtitle = "${kind.title}  ${kind.desc}",
                         accentColor = AmberGold
                     )
                     _statusToast.value = "${kind.title} 升级至 Lv.$nextLevel" +
@@ -684,7 +684,7 @@ class MainViewModel(
                 emitCelebration(
                     kind = CelebrationKind.UNLOCK_OR_BUY,
                     title = "★ 新角色加入小队！",
-                    subtitle = "${hero.name} · ${hero.title}",
+                    subtitle = "${hero.name}  ${hero.title}",
                     accentColor = hero.accentColor
                 )
                 _statusToast.value = "「${hero.name}」加入小队！"
@@ -731,7 +731,7 @@ class MainViewModel(
                 emitCelebration(
                     kind = CelebrationKind.UNLOCK_OR_BUY,
                     title = "★ 新装扮解锁！",
-                    subtitle = "${skin.name} · ${skin.subtitle}",
+                    subtitle = "${skin.name}  ${skin.subtitle}",
                     accentColor = skin.accentColor
                 )
                 _statusToast.value = "已换上「${skin.name}」"
@@ -764,7 +764,7 @@ class MainViewModel(
                 emitCelebration(
                     kind = CelebrationKind.UNLOCK_OR_BUY,
                     title = "★ 伙伴契约缔结！",
-                    subtitle = "${pet.name} · ${pet.passiveBonus}",
+                    subtitle = "${pet.name}  ${pet.passiveBonus}",
                     accentColor = pet.accentColor
                 )
                 _statusToast.value = "已契约伙伴：${pet.name}！"
@@ -858,8 +858,8 @@ class MainViewModel(
                 markAchievementsClaimedLocal(listOf(achId))
                 emitCelebration(
                     kind = CelebrationKind.UPGRADE,
-                    title = "★ 成就达成 · ${ach.title}！",
-                    subtitle = "获得 +$reward 魂晶 · 称号「${ach.rewardTitle}」",
+                    title = "成就达成：${ach.title}",
+                    subtitle = "获得 +$reward 魂晶   称号「${ach.rewardTitle}」",
                     accentColor = AmberGold
                 )
                 _statusToast.value = "领取成就「${ach.title}」奖励 +$reward 魂晶！"
@@ -976,7 +976,7 @@ class MainViewModel(
             repository.createCoopRoom(profile.displayName, mode.cloudValue)
                 .onSuccess { room ->
                     attachToOnlineRoom(room.id)
-                    _statusToast.value = "在线房间已创建 · 房间码 ${room.roomCode}"
+                    _statusToast.value = "在线房间已创建，房间码 ${room.roomCode}"
                 }
                 .onFailure { _statusToast.value = "创建房间失败：${it.localizedMessage}" }
         }

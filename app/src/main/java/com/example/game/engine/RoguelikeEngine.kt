@@ -255,7 +255,7 @@ class RoguelikeEngine(
         if (weapons.size > 1) {
             activeWeaponIndex = (activeWeaponIndex + 1) % weapons.size
             triggerWeaponSwapFeedback()
-            showBanner("切换武器 · ${activeWeapon.displayName}")
+            showBanner("已切换至 ${activeWeapon.displayName}")
             triggerAutoSave()
         }
     }
@@ -277,7 +277,7 @@ class RoguelikeEngine(
         val dropped = weapons.removeAt(index)
         activeWeaponIndex = activeWeaponIndex.coerceIn(0, weapons.lastIndex)
         groundDrops.add(GroundWeaponDrop(nextEntityId++, playerX + 26f, playerY + 26f, dropped))
-        showBanner("已丢弃 · ${dropped.displayName}")
+        showBanner("已丢弃 ${dropped.displayName}")
         triggerAutoSave()
         return true
     }
@@ -380,7 +380,7 @@ class RoguelikeEngine(
             relicChoices = s.relicChoiceIds.mapNotNull { EventAndAchievementCatalog.relicById(it) }
             if (relicChoices.isNotEmpty()) isPaused = true
         }
-        showBanner("已读取存档 · 第 $floor 层 · ${biome.name}")
+        showBanner("继续冒险：第 $floor 层 ${biome.name}")
     }
 
     private fun triggerWeaponSwapFeedback() {
@@ -461,7 +461,7 @@ class RoguelikeEngine(
         isPaused = false
         gold += 45
         runShards += 8
-        showBanner("分解秘籍《${book.name}》· 获得 +45金 +8魂晶")
+        showBanner("分解秘籍《${book.name}》，获得 +45金 +8魂晶")
         triggerAutoSave()
     }
 
@@ -495,7 +495,7 @@ class RoguelikeEngine(
                 parts.add("能量+${offer.energyAmount}")
             }
             spawnBurst(playerX, playerY, offer.accentColor.toArgb(), 14)
-            showBanner("购入「${offer.title}」· ${parts.joinToString(" ")}")
+            showBanner("购入「${offer.title}」 ${parts.joinToString(" ")}")
         }
         triggerAutoSave()
         return true
@@ -543,8 +543,8 @@ class RoguelikeEngine(
                 gold += bonusGold
                 spawnBurst(prop.x, prop.y, 0xFFFFB830.toInt(), 22)
                 addImpactShake(4.5f)
-                floatingTexts.add(FloatingText(prop.x, prop.y - 24f, text = "${rolled.rarity.label}·${rolled.template.name}", colorHex = rolled.rarity.color.toArgb(), isCrit = true, life = 1.4f))
-                showBanner("宝箱掉落 · ${rolled.rarity.label}「${rolled.template.name}」")
+                floatingTexts.add(FloatingText(prop.x, prop.y - 24f, text = "[${rolled.rarity.label}] ${rolled.template.name}", colorHex = rolled.rarity.color.toArgb(), isCrit = true, life = 1.4f))
+                showBanner("宝箱掉落 ${rolled.rarity.label}「${rolled.template.name}」")
                 return true
             }
             "shrine" -> {
@@ -575,7 +575,7 @@ class RoguelikeEngine(
             weapons.add(drop.weapon)
             activeWeaponIndex = weapons.lastIndex
             triggerWeaponSwapFeedback()
-            showBanner("收入背包 (${weapons.size}/$maxBagSlots) · ${drop.weapon.displayName}")
+            showBanner("收入背包 (${weapons.size}/$maxBagSlots) ${drop.weapon.displayName}")
         } else {
             val replaceIdx = if (!weapons[activeWeaponIndex].isSignature) {
                 activeWeaponIndex
@@ -592,7 +592,7 @@ class RoguelikeEngine(
             activeWeaponIndex = replaceIdx
             groundDrops.add(GroundWeaponDrop(nextEntityId++, playerX + 24f, playerY + 24f, swappedOut))
             triggerWeaponSwapFeedback()
-            showBanner("背包已满 · 替换普通槽位为 ${drop.weapon.displayName}")
+            showBanner("已替换为 ${drop.weapon.displayName}")
         }
         triggerAutoSave()
     }
@@ -731,13 +731,13 @@ class RoguelikeEngine(
                 playerBloodOverlay = 0.85f
                 val legend = WeaponCatalog.rollWeaponDrop(floor + 6, 0.9f, rng)
                 groundDrops.add(GroundWeaponDrop(nextEntityId++, playerX, playerY + 36f, legend))
-                showBanner("血祭成功 · 掉落传说「${legend.template.name}」")
+                showBanner("血祭成功，掉落传说「${legend.template.name}」")
             }
             EventOutcomeType.GLITCH_OVERCLOCK -> {
                 relicCritBonus += 0.07f
                 relicFireRateBonus += 0.08f
                 runShards += 12
-                showBanner("终端超频 · 暴击+7% 攻速+8% 魂晶+12")
+                showBanner("终端超频：暴击+7% 攻速+8% 魂晶+12")
             }
             EventOutcomeType.REFORGE_WEAPON -> {
                 val cur = activeWeapon
@@ -748,13 +748,13 @@ class RoguelikeEngine(
                 )
                 weapons[activeWeaponIndex] = upgraded
                 spawnBurst(playerX, playerY, 0xFFB366FF.toInt(), 24)
-                showBanner("淬炼完成 · ${upgraded.displayName}！")
+                showBanner("淬炼完成：${upgraded.displayName}！")
             }
             EventOutcomeType.BUY_RELIC_BOOST -> {
                 relicAtkBonus += 0.08f
                 maxHp += 12
                 hp = min(maxHp, hp + 15)
-                showBanner("属性强化 · 攻击+8% 生命上限+12")
+                showBanner("属性强化：攻击+8% 生命上限+12")
             }
             EventOutcomeType.CURSED_TREASURE -> {
                 cursedEnemyEnrage = true
@@ -773,7 +773,7 @@ class RoguelikeEngine(
                 gold += 80
                 runShards += 10
                 hp = min(maxHp, hp + 25)
-                showBanner("补给到手 · 金币+80 魂晶+10")
+                showBanner("获得补给：金币+80 魂晶+10")
             }
         }
         triggerAutoSave()
@@ -903,8 +903,8 @@ class RoguelikeEngine(
             spawnFloorClearProps()
         } else {
             spawnWave(resumeWave)
-            val bossTag = if (floor % 2 == 0) " · BOSS层" else ""
-            showBanner("F$floor · ${biome.name} · ${mapLayout.label}$bossTag")
+            val bossTag = if (floor % 2 == 0) " [BOSS]" else ""
+            showBanner("第${floor}层 ${biome.name} ${mapLayout.label}$bossTag")
         }
     }
 
@@ -1063,7 +1063,7 @@ class RoguelikeEngine(
                 spawnSingleEnemy(escortPool[idx % escortPool.size], gx, worldHeight * 0.30f, hpScale, dmgScale, spdScale, false)
             }
             addImpactShake(12f)
-            showBanner("⚠ ${bossDisplayName(bossKind)} 降临！(F$floor · 3阶段首领战)")
+            showBanner("⚠ ${bossDisplayName(bossKind)} 降临！")
             return
         }
 
@@ -1213,10 +1213,10 @@ class RoguelikeEngine(
     }
 
     fun bossDisplayName(kind: EnemyKind): String = when (kind) {
-        EnemyKind.BOSS_OVERLORD -> "尖塔霸主·阿萨托斯"
-        EnemyKind.BOSS_CRIMSON_EMPRESS -> "血月女皇·莉莉丝"
-        EnemyKind.BOSS_VOID_ARCHITECT -> "虚空裁决者·奥米茄"
-        else -> "${biome.name}·领主"
+        EnemyKind.BOSS_OVERLORD -> "尖塔霸主 阿萨托斯"
+        EnemyKind.BOSS_CRIMSON_EMPRESS -> "血月女皇 莉莉丝"
+        EnemyKind.BOSS_VOID_ARCHITECT -> "虚空裁决者 奥米茄"
+        else -> "${biome.name}领主"
     }
 
     private fun randomSafeSpawnPos(): Pair<Float, Float> {
@@ -2005,8 +2005,8 @@ class RoguelikeEngine(
                     addImpactShake(14f)
                     triggerScreenFlash(0xFFFF2E63.toInt(), 0.24f)
                     spawnBurst(e.x, e.y, 0xFFFFB830.toInt(), 32)
-                    val phaseTitle = if (desiredPhase == 2) "二阶段·狂暴护盾展开" else "三阶段·终焉领域觉醒"
-                    showBanner("⚠ ${bossDisplayName(e.kind)} 进入$phaseTitle！")
+                    val phaseTitle = if (desiredPhase == 2) "二阶段狂暴护盾" else "三阶段终焉领域"
+                    showBanner("⚠ ${bossDisplayName(e.kind)} 开启$phaseTitle！")
                     // Queue phase reinforcements cleanly so we NEVER mutate `enemies` mid-iteration!
                     if (enemies.size + pendingSummons.size < 9) {
                         val summonKind = when (e.kind) {
@@ -3165,7 +3165,7 @@ class RoguelikeEngine(
         floatingTexts.add(
             FloatingText(
                 playerX, playerY - 40f,
-                text = "★ 入库 ${eq.rarity.label}·${eq.name}",
+                text = "★ 入库 [${eq.rarity.label}] ${eq.name}",
                 colorHex = eq.rarity.color.toArgb(),
                 isCrit = true,
                 life = 1.2f
@@ -3411,9 +3411,9 @@ class RoguelikeEngine(
         val drop = findNearbyWeaponDrop()
         val prop = findNearbyProp()
         val prompt = when {
-            bookDrop != null -> "研习技能书 · ${bookDrop.skill.name}"
-            drop != null -> "拾取 ${drop.weapon.rarity.label}·${drop.weapon.template.name}"
-            prop != null -> "互动 · ${prop.label}"
+            bookDrop != null -> "研习《${bookDrop.skill.name}》"
+            drop != null -> "拾取 ${drop.weapon.template.name}"
+            prop != null -> prop.label
             else -> null
         }
         return HudSnapshot(
@@ -3456,6 +3456,7 @@ class RoguelikeEngine(
             isManualAiming = isManualAiming,
             nearbyPrompt = prompt,
             nearbyWeaponDrop = drop,
+            nearbySkillBookDrop = bookDrop,
             activeEvent = activeEvent,
             relicChoices = relicChoices,
             relicsOwned = ownedRelics.toList(),
