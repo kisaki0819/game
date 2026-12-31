@@ -124,10 +124,10 @@ fun HeroPortraitBox(hero: HeroSpec, skinId: String, modifier: Modifier = Modifie
             bitmap = heroBitmap,
             contentDescription = "${hero.name} - ${skin.name}",
             contentScale = ContentScale.Fit,
-            filterQuality = FilterQuality.None,
+            filterQuality = FilterQuality.Medium,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(4.dp)
+                .padding(2.dp)
         )
         // Signature starter weapon badge in bottom-right corner
         Surface(
@@ -220,7 +220,7 @@ fun HeroAndSkinPanel(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(62.dp)
+                                    .size(72.dp)
                                     .clip(RoundedCornerShape(9.dp))
                                     .background(
                                         Brush.radialGradient(
@@ -233,8 +233,8 @@ fun HeroAndSkinPanel(
                                     bitmap = heroBitmap,
                                     contentDescription = hero.name,
                                     contentScale = ContentScale.Fit,
-                                    filterQuality = FilterQuality.None,
-                                    modifier = Modifier.fillMaxSize().padding(3.dp)
+                                    filterQuality = FilterQuality.Medium,
+                                    modifier = Modifier.fillMaxSize().padding(2.dp)
                                 )
                             }
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -313,7 +313,7 @@ fun HeroAndSkinPanel(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(88.dp)
+                                    .size(116.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(
                                         Brush.radialGradient(
@@ -326,8 +326,8 @@ fun HeroAndSkinPanel(
                                     bitmap = sprite,
                                     contentDescription = skin.name,
                                     contentScale = ContentScale.Fit,
-                                    filterQuality = FilterQuality.None,
-                                    modifier = Modifier.fillMaxSize().padding(3.dp)
+                                    filterQuality = FilterQuality.Medium,
+                                    modifier = Modifier.fillMaxSize().padding(2.dp)
                                 )
                             }
                             Text(
@@ -1268,6 +1268,30 @@ fun SettingsPanel(
                             modifier = Modifier.weight(1f).testTag("settings_scale_slider")
                         )
                         Text("${(controlSettings.controlScale * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = EmeraldVital, fontWeight = FontWeight.Bold, modifier = Modifier.width(46.dp))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("悬浮移动摇杆（推荐）", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            Text(
+                                text = if (controlSettings.floatingMoveJoystick) {
+                                    "已开启：点击左半屏任意位置即可从中心直接拖动走位"
+                                } else {
+                                    "已关闭：摇杆固定在左下角默认位置"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = controlSettings.floatingMoveJoystick,
+                            onCheckedChange = { checked -> onUpdateControlSettings { it.copy(floatingMoveJoystick = checked) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = SpireVoid, checkedTrackColor = AmberGold),
+                            modifier = Modifier.testTag("settings_floating_joystick_switch")
+                        )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),

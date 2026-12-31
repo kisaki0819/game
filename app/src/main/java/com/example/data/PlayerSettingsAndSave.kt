@@ -26,6 +26,7 @@ data class PlayerControlSettings(
     val customBossBgmNames: List<String> = emptyList(),
     val controlScale: Float = 1.0f,
     val leftHandedMode: Boolean = false,
+    val floatingMoveJoystick: Boolean = true,
     val moveStickOffsetX: Float = 0f,
     val moveStickOffsetY: Float = 0f,
     val aimStickOffsetX: Float = 0f,
@@ -57,7 +58,8 @@ data class SavedWeaponRecord(
     val templateId: String,
     val rarityName: String,
     val affixNames: List<String>,
-    val upgradeLevel: Int
+    val upgradeLevel: Int,
+    val isSignature: Boolean = false
 ) {
     fun toWeaponInstance(): WeaponInstance {
         val tmpl = WeaponCatalog.templateById(templateId)
@@ -68,7 +70,8 @@ data class SavedWeaponRecord(
             template = tmpl,
             rarity = rarity,
             affixes = affixes,
-            upgradeLevel = upgradeLevel.coerceAtLeast(0)
+            upgradeLevel = upgradeLevel.coerceAtLeast(0),
+            isSignature = isSignature
         )
     }
 
@@ -78,7 +81,8 @@ data class SavedWeaponRecord(
             templateId = w.template.id,
             rarityName = w.rarity.name,
             affixNames = w.affixes.map { it.name },
-            upgradeLevel = w.upgradeLevel
+            upgradeLevel = w.upgradeLevel,
+            isSignature = w.isSignature
         )
     }
 }
@@ -217,6 +221,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("customBossBgmNames", JSONArray(s.customBossBgmNames))
             put("controlScale", s.controlScale.toDouble())
             put("leftHandedMode", s.leftHandedMode)
+            put("floatingMoveJoystick", s.floatingMoveJoystick)
             put("moveStickOffsetX", s.moveStickOffsetX.toDouble())
             put("moveStickOffsetY", s.moveStickOffsetY.toDouble())
             put("aimStickOffsetX", s.aimStickOffsetX.toDouble())
@@ -250,6 +255,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 customBossBgmNames = o.optJSONArray("customBossBgmNames").toStringList(),
                 controlScale = o.optDouble("controlScale", 1.0).toFloat().coerceIn(0.75f, 1.35f),
                 leftHandedMode = o.optBoolean("leftHandedMode", false),
+                floatingMoveJoystick = o.optBoolean("floatingMoveJoystick", true),
                 moveStickOffsetX = o.optDouble("moveStickOffsetX", 0.0).toFloat(),
                 moveStickOffsetY = o.optDouble("moveStickOffsetY", 0.0).toFloat(),
                 aimStickOffsetX = o.optDouble("aimStickOffsetX", 0.0).toFloat(),
@@ -279,6 +285,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                     put("rarityName", w.rarityName)
                     put("affixNames", JSONArray(w.affixNames))
                     put("upgradeLevel", w.upgradeLevel)
+                    put("isSignature", w.isSignature)
                 }
             )
         }
@@ -331,7 +338,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                             templateId = wo.optString("templateId", "wpn_pulse_katana"),
                             rarityName = wo.optString("rarityName", WeaponRarity.COMMON.name),
                             affixNames = wo.optJSONArray("affixNames").toStringList(),
-                            upgradeLevel = wo.optInt("upgradeLevel", 0)
+                            upgradeLevel = wo.optInt("upgradeLevel", 0),
+                            isSignature = wo.optBoolean("isSignature", i == 0)
                         )
                     )
                 }

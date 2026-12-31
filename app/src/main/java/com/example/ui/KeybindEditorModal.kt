@@ -148,9 +148,20 @@ fun KeybindEditorModal(
                         )
                     }
 
+                    // Floating vs Fixed Joystick switch
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (settings.floatingMoveJoystick) "悬浮摇杆" else "固定摇杆", style = MaterialTheme.typography.labelMedium, color = AmberGold)
+                        Switch(
+                            checked = settings.floatingMoveJoystick,
+                            onCheckedChange = { checked -> onUpdateSettings { it.copy(floatingMoveJoystick = checked) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = SpireVoid, checkedTrackColor = AmberGold),
+                            modifier = Modifier.testTag("keybind_floating_switch")
+                        )
+                    }
+
                     // Left-handed mirror switch
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("左手模式", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
+                        Text("左手", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
                         Switch(
                             checked = settings.leftHandedMode,
                             onCheckedChange = { checked -> onUpdateSettings { it.copy(leftHandedMode = checked) } },
@@ -250,9 +261,9 @@ fun KeybindEditorModal(
             DraggableControlPreview(
                 label = "奥义",
                 accent = AmberGold,
-                size = skillSize,
-                offsetX = sideSign * (76f * scale) + settings.skill2BtnOffsetX,
-                offsetY = -(142f * scale) + settings.skill2BtnOffsetY,
+                size = (60f * scale).coerceAtLeast(48f).dp,
+                offsetX = sideSign * (146f * scale) + settings.skill2BtnOffsetX,
+                offsetY = -(80f * scale) + settings.skill2BtnOffsetY,
                 icon = Icons.Default.Whatshot,
                 tag = "drag_skill2_btn",
                 onDragDelta = { dx, dy ->
@@ -271,7 +282,7 @@ fun KeybindEditorModal(
                 label = "闪避",
                 accent = EmeraldVital,
                 size = actionSize,
-                offsetX = sideSign * (216f * scale) + settings.dashBtnOffsetX,
+                offsetX = sideSign * (218f * scale) + settings.dashBtnOffsetX,
                 offsetY = -6f + settings.dashBtnOffsetY,
                 icon = Icons.Default.Bolt,
                 tag = "drag_dash_btn",
@@ -286,33 +297,13 @@ fun KeybindEditorModal(
                 modifier = Modifier.align(combatAnchor)
             )
 
-            // Swap Weapon Button
-            DraggableControlPreview(
-                label = "切武器",
-                accent = CyberCyan,
-                size = actionSize,
-                offsetX = sideSign * (146f * scale) + settings.swapBtnOffsetX,
-                offsetY = -(76f * scale) + settings.swapBtnOffsetY,
-                icon = Icons.Default.SwapHoriz,
-                tag = "drag_swap_btn",
-                onDragDelta = { dx, dy ->
-                    onUpdateSettings {
-                        it.copy(
-                            swapBtnOffsetX = (it.swapBtnOffsetX + dx).coerceIn(-240f, 240f),
-                            swapBtnOffsetY = (it.swapBtnOffsetY + dy).coerceIn(-220f, 120f)
-                        )
-                    }
-                },
-                modifier = Modifier.align(combatAnchor)
-            )
-
             // Bag / Forge Button
             DraggableControlPreview(
                 label = "背包",
                 accent = AmberGold,
                 size = actionSize,
-                offsetX = sideSign * (212f * scale) + settings.bagBtnOffsetX,
-                offsetY = -(76f * scale) + settings.bagBtnOffsetY,
+                offsetX = sideSign * (214f * scale) + settings.bagBtnOffsetX,
+                offsetY = -(74f * scale) + settings.bagBtnOffsetY,
                 icon = Icons.Default.Handyman,
                 tag = "drag_bag_btn",
                 onDragDelta = { dx, dy ->

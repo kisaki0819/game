@@ -658,7 +658,63 @@ class GameEngineUnitTest {
         val firstRun = list.first { it.id == "ach_first_run" }
         assertTrue(firstRun.checkUnlocked(1L, 100L, 5L, 1L, 0L, 1, false, 0L, 1, 1, 0, 0))
     }
+
+    @Test
+    fun `hero initial weapon is exclusive signature and cannot be dropped, replaced, or sacrificed`() {
+        for (hero in HeroCatalog.heroes) {
+            val engine = RoguelikeEngine(
+                hero = hero,
+                skinId = HeroCatalog.defaultSkinForHero(hero.id).id,
+                petSpec = HeroCatalog.petById("pet_wisp"),
+                mode = GameMode.ENDLESS,
+                meta = MetaBonuses(maxBagSlots = 3),
+                seed = 888L
+            )
+            val sig = engine.weapons.first()
+            assertEquals("Slot 0 must be hero starting weapon", hero.startingWeaponId, sig.template.id)
+            assertTrue("Slot 0 starter weapon must be marked isSignature=true", sig.isSignature)
+            assertTrue("Slot 1 secondary weapon must not be signature", !engine.weapons[1].isSignature)
+
+            // 1. Cannot drop signature weapon
+            assertTrue("Dropping signature weapon must be rejected", !engine.dropWeaponFromBag(0))
+            assertEquals(hero.startingWeaponId, engine.weapons[0].template.id)
+
+            // 2. Picking up new weapons when bag is full while holding slot 0 never replaces signature weapon
+            engine.weapons.add(WeaponCatalog.rollWeaponDrop(floor = 2, luckBonus = 0f, rng = Random(3)))
+            assertEquals(3, engine.weapons.size)
+            engine.activeWeaponIndex = 0
+            val loot = WeaponCatalog.rollWeaponDrop(floor = 3, luckBonus = 0f, rng = Random(9))
+            val drop = com.example.game.engine.GroundWeaponDrop(7777, engine.playerX, engine.playerY, loot)
+            engine.groundDrops.add(drop)
+            engine.pickUpWeapon(drop)
+            assertEquals("Signature weapon must remain at slot 0 after full-bag pickup", hero.startingWeaponId, engine.weapons[0].template.id)
+            assertTrue("Signature flag must remain true after full-bag pickup", engine.weapons[0].isSignature)
+
+            // 3. Cannot use signature weapon as forge catalyst
+            val sizeBeforeCatalystAttempt = engine.weapons.size
+            val blockedForge = engine.forgeWeapons(primaryIndex = 1, catalystIndex = 0)
+            assertTrue("Sacrificing signature weapon as catalyst must fail", !blockedForge.success)
+            assertEquals(sizeBeforeCatalystAttempt, engine.weapons.size)
+            assertTrue(engine.weapons[0].isSignature)
+
+            // 4. Forging with signature weapon as primary keeps template & signature flag intact
+            val forgeRes = engine.forgeWeapons(primaryIndex = 0, catalystIndex = 1)
+            assertEquals("Signature weapon template must stay exclusive after forge", hero.startingWeaponId, engine.weapons[0].template.id)
+            assertTrue("Signature weapon must keep isSignature=true after forge", engine.weapons[0].isSignature)
+            if (forgeRes.success) {
+                assertNotNull(forgeRes.forgedWeapon)
+                assertTrue(forgeRes.forgedWeapon!!.isSignature)
+            }
+        }
+    }
+
+    @Test
+    fun `floating movement joystick defaults to enabled in player control settings`() {
+        val defaults = com.example.data.PlayerControlSettings()
+        assertTrue("Floating movement joystick should be enabled by default", defaults.floatingMoveJoystick)
+    }
 }
+
 
 
 

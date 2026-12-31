@@ -81,7 +81,8 @@ data class WeaponInstance(
     val template: WeaponTemplate,
     val rarity: WeaponRarity,
     val affixes: List<WeaponAffix>,
-    val upgradeLevel: Int = 0
+    val upgradeLevel: Int = 0,
+    val isSignature: Boolean = false
 ) {
     val displayName: String
         get() = buildString {
@@ -185,7 +186,7 @@ object WeaponCatalog {
     fun templateById(id: String): WeaponTemplate =
         templates.firstOrNull { it.id == id } ?: templates.first()
 
-    fun createStartingWeapon(weaponId: String): WeaponInstance {
+    fun createStartingWeapon(weaponId: String, isSignature: Boolean = false): WeaponInstance {
         val tpl = templateById(weaponId)
         val initialAffix = when (tpl.type) {
             WeaponType.BLADE -> WeaponAffix.FURY
@@ -195,10 +196,11 @@ object WeaponCatalog {
             else -> WeaponAffix.PIERCING
         }
         return WeaponInstance(
-            uid = "start_${tpl.id}",
+            uid = if (isSignature) "sig_${tpl.id}" else "start_${tpl.id}",
             template = tpl,
             rarity = WeaponRarity.COMMON,
-            affixes = listOf(initialAffix)
+            affixes = listOf(initialAffix),
+            isSignature = isSignature
         )
     }
 
@@ -306,10 +308,12 @@ object WeaponCatalog {
         }
 
         val clamped = chance.coerceIn(0.05f, 0.90f)
-        val resultName = if (targetRarity == WeaponRarity.MYTHIC) {
-            if (recipe != null) templateById(recipe.resultWeaponId).name else "随机神话神兵"
-        } else {
-            "${targetRarity.label}·${primary.template.name}"
+        val resultName = when {
+            primary.isSignature -> "专属·${targetRarity.label}·${primary.template.name}"
+            targetRarity == WeaponRarity.MYTHIC -> {
+                if (recipe != null) templateById(recipe.resultWeaponId).name else "随机神话神兵"
+            }
+            else -> "${targetRarity.label}·${primary.template.name}"
         }
         return ForgePreview(
             targetRarity = targetRarity,
@@ -323,12 +327,22 @@ object WeaponCatalog {
     /**
      * Executes a forge attempt obeying previewForge() odds.
      * On failure, the catalyst weapon shatters into Gold & Soul Shards while the primary weapon survives.
+     * Hero signature weapons stay bound to their original template and upgrade in-place.
      */
     fun attemptForge(
         primary: WeaponInstance,
         catalyst: WeaponInstance,
         rng: Random = Random.Default
     ): ForgeOutcome {
+        if (catalyst.isSignature) {
+            return ForgeOutcome(
+                success = false,
+                forgedWeapon = null,
+                refundGold = 0,
+                refundShards = 0,
+                message = "专属武器不可作为祭品消耗"
+            )
+        }
         val preview = previewForge(primary, catalyst)
         val rolled = rng.nextFloat()
         if (rolled > preview.successChance) {
@@ -354,6 +368,7 @@ object WeaponCatalog {
         val nextUpgrade = maxOf(primary.upgradeLevel, catalyst.upgradeLevel) + 1
 
         val resultTemplate = when {
+            primary.isSignature -> primary.template
             targetRarity == WeaponRarity.MYTHIC && preview.matchedRecipe != null ->
                 templateById(preview.matchedRecipe.resultWeaponId)
             targetRarity == WeaponRarity.MYTHIC ->
@@ -361,18 +376,23 @@ object WeaponCatalog {
             else -> primary.template
         }
         val forged = WeaponInstance(
-            uid = "forge_${System.nanoTime()}_${rng.nextInt(999)}",
+            uid = if (primary.isSignature) primary.uid else "forge_${System.nanoTime()}_${rng.nextInt(999)}",
             template = resultTemplate,
             rarity = targetRarity,
             affixes = finalAffixes,
-            upgradeLevel = nextUpgrade
+            upgradeLevel = nextUpgrade,
+            isSignature = primary.isSignature
         )
         return ForgeOutcome(
             success = true,
             forgedWeapon = forged,
             refundGold = 0,
             refundShards = 0,
-            message = "锻造成功！升阶为【${targetRarity.label}】${forged.displayName}"
+            message = if (forged.isSignature) {
+                "专属淬炼成功！进阶为【${targetRarity.label}】${forged.displayName}"
+            } else {
+                "锻造成功！升阶为【${targetRarity.label}】${forged.displayName}"
+            }
         )
     }
 

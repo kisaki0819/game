@@ -166,8 +166,8 @@ class RoguelikeEngine(
     var comboCount = 0
     var comboTimer = 0f
     val weapons = mutableListOf(
-        WeaponCatalog.createStartingWeapon(hero.startingWeaponId),
-        WeaponCatalog.createStartingWeapon(secondaryStarterWeaponId(hero.id))
+        WeaponCatalog.createStartingWeapon(hero.startingWeaponId, isSignature = true),
+        WeaponCatalog.createStartingWeapon(secondaryStarterWeaponId(hero.id), isSignature = false)
     )
     var activeWeaponIndex = 0
     val ownedRelics = mutableListOf<RoguelikeRelic>()
@@ -270,6 +270,10 @@ class RoguelikeEngine(
 
     fun dropWeaponFromBag(index: Int): Boolean {
         if (weapons.size <= 1 || index !in weapons.indices) return false
+        if (weapons[index].isSignature) {
+            showBanner("✦ 专属武器无法丢弃或替换")
+            return false
+        }
         val dropped = weapons.removeAt(index)
         activeWeaponIndex = activeWeaponIndex.coerceIn(0, weapons.lastIndex)
         groundDrops.add(GroundWeaponDrop(nextEntityId++, playerX + 26f, playerY + 26f, dropped))
@@ -346,7 +350,15 @@ class RoguelikeEngine(
         weapons.clear()
         weapons.addAll(s.weapons.map { it.toWeaponInstance() })
         if (weapons.isEmpty()) {
-            weapons.add(WeaponCatalog.createStartingWeapon(hero.startingWeaponId))
+            weapons.add(WeaponCatalog.createStartingWeapon(hero.startingWeaponId, isSignature = true))
+        } else if (weapons.none { it.isSignature }) {
+            val sigIdx = weapons.indexOfFirst { it.template.id == hero.startingWeaponId }
+            if (sigIdx >= 0) {
+                val sig = weapons.removeAt(sigIdx).copy(isSignature = true)
+                weapons.add(0, sig)
+            } else {
+                weapons.add(0, WeaponCatalog.createStartingWeapon(hero.startingWeaponId, isSignature = true))
+            }
         }
         activeWeaponIndex = s.activeWeaponIndex.coerceIn(0, weapons.lastIndex)
         if (s.equippedSkill1Id.isNotBlank()) {
@@ -558,18 +570,29 @@ class RoguelikeEngine(
     }
 
     fun pickUpWeapon(drop: GroundWeaponDrop) {
-        groundDrops.removeAll { it.id == drop.id }
         if (weapons.size < maxBagSlots) {
+            groundDrops.removeAll { it.id == drop.id }
             weapons.add(drop.weapon)
             activeWeaponIndex = weapons.lastIndex
             triggerWeaponSwapFeedback()
             showBanner("收入背包 (${weapons.size}/$maxBagSlots) · ${drop.weapon.displayName}")
         } else {
-            val swappedOut = weapons[activeWeaponIndex]
-            weapons[activeWeaponIndex] = drop.weapon
+            val replaceIdx = if (!weapons[activeWeaponIndex].isSignature) {
+                activeWeaponIndex
+            } else {
+                weapons.indexOfLast { !it.isSignature }
+            }
+            if (replaceIdx < 0) {
+                showBanner("✦ 专属武器不可替换，请先扩充背包")
+                return
+            }
+            groundDrops.removeAll { it.id == drop.id }
+            val swappedOut = weapons[replaceIdx]
+            weapons[replaceIdx] = drop.weapon
+            activeWeaponIndex = replaceIdx
             groundDrops.add(GroundWeaponDrop(nextEntityId++, playerX + 24f, playerY + 24f, swappedOut))
             triggerWeaponSwapFeedback()
-            showBanner("背包已满 · 替换 ${drop.weapon.displayName}")
+            showBanner("背包已满 · 替换普通槽位为 ${drop.weapon.displayName}")
         }
         triggerAutoSave()
     }
@@ -647,6 +670,11 @@ class RoguelikeEngine(
         }
         val primary = weapons[primaryIndex]
         val catalyst = weapons[catalystIndex]
+        if (catalyst.isSignature) {
+            val msg = "✦ 专属武器不可作为祭品消耗（可作为主武淬炼升阶）"
+            showBanner(msg)
+            return ForgeOutcome(false, null, 0, 0, msg)
+        }
         val outcome = WeaponCatalog.attemptForge(primary, catalyst, rng)
         if (outcome.success && outcome.forgedWeapon != null) {
             val forged = outcome.forgedWeapon
@@ -654,8 +682,9 @@ class RoguelikeEngine(
             val lo = min(primaryIndex, catalystIndex)
             weapons.removeAt(hi)
             weapons.removeAt(lo)
-            weapons.add(0, forged)
-            activeWeaponIndex = 0
+            val insertAt = if (forged.isSignature) 0 else if (weapons.firstOrNull()?.isSignature == true) 1 else 0
+            weapons.add(insertAt.coerceIn(0, weapons.size), forged)
+            activeWeaponIndex = insertAt.coerceIn(0, weapons.lastIndex)
             weaponSwapAnimTimer = 0.34f
             synthesesCount++
             score += 1200L

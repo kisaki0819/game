@@ -213,6 +213,118 @@ object PixelSpriteAtlas {
         return propCache.getOrPut(propKey) { buildPropSprite(propKey) }
     }
 
+    /** Crisp pixel-art HUD icons (heart, shield, mana, coin, shard, lock) rendered with FilterQuality.None. */
+    fun hudIcon(iconKey: String): ImageBitmap {
+        return propCache.getOrPut("hud_$iconKey") { buildHudIcon(iconKey) }
+    }
+
+    private fun buildHudIcon(key: String): ImageBitmap {
+        val o = 0xFF0A0714.toInt()
+        val w = 0xFFFFFFFF.toInt()
+        return when (key) {
+            "heart" -> renderGrid(
+                listOf(
+                    "..oooo..oooo..",
+                    ".oRRRRooRRRRo.",
+                    "oRWWWRRRRkRRRo",
+                    "oRWWRRRRRRRRRo",
+                    "oRRRRRRRRRRRRo",
+                    "oRRRRRRRRRRDDo",
+                    ".oRRRRRRRRDDo.",
+                    "..oRRRRRRDDo..",
+                    "...oRRRRDDo...",
+                    "....oRRDDo....",
+                    ".....oDDo.....",
+                    "......oo......"
+                ),
+                mapOf('o' to o, 'R' to 0xFFFF2E63.toInt(), 'W' to 0xFFFFB3C6.toInt(), 'k' to 0xFFFF5C8A.toInt(), 'D' to 0xFFC2184B.toInt())
+            )
+            "shield" -> renderGrid(
+                listOf(
+                    "....oooooo....",
+                    "..ooGGGGGGoo..",
+                    ".oGLLGGGGGGGo.",
+                    "oGLLGGGGGGGDGo",
+                    "oGLGGGGGGGDGGo",
+                    "oGGGGCCCCGGGDo",
+                    "oGGGGCCCCGGDDo",
+                    ".oGGGCCCCGDDo.",
+                    ".oGGGGGGGDDo..",
+                    "..oGGGGGDDo...",
+                    "...oGGGDDo....",
+                    "....ooDoo.....",
+                    "......oo......"
+                ),
+                mapOf('o' to o, 'G' to 0xFFF59E0B.toInt(), 'L' to 0xFFFDE68A.toInt(), 'D' to 0xFFB45309.toInt(), 'C' to 0xFF38BDF8.toInt())
+            )
+            "energy" -> renderGrid(
+                listOf(
+                    "......oo......",
+                    ".....oCCo.....",
+                    "....oCWWCo....",
+                    "...oCWCCCo....",
+                    "..oCWCCCCCo...",
+                    ".oCWCCCCCCDo..",
+                    "oCCWCCCCCCCDo.",
+                    ".oCCCCCCCCDo..",
+                    "..oCCCCCCDo...",
+                    "...oCCCCDo....",
+                    "....oCCDo.....",
+                    ".....oDo......",
+                    "......oo......"
+                ),
+                mapOf('o' to o, 'C' to 0xFF00D8FF.toInt(), 'W' to 0xFFE0F9FF.toInt(), 'D' to 0xFF0284C7.toInt())
+            )
+            "coin" -> renderGrid(
+                listOf(
+                    "...oooooo...",
+                    "..oGGGGGGoo.",
+                    ".oGLLGGGGDGo",
+                    "oGLGYYYYGGDo",
+                    "oGGGYWWYGGDo",
+                    "oGGGYWWYGGDo",
+                    "oGGGYWWYGGDo",
+                    "oGGGYYYYGGDo",
+                    ".oGGGGGGDDo.",
+                    "..ooDDDDoo..",
+                    "....oooo...."
+                ),
+                mapOf('o' to o, 'G' to 0xFFFFB830.toInt(), 'L' to 0xFFFFF3B0.toInt(), 'Y' to 0xFFF59E0B.toInt(), 'W' to 0xFFFFFBEB.toInt(), 'D' to 0xFFB45309.toInt())
+            )
+            "shard" -> renderGrid(
+                listOf(
+                    ".....oo.....",
+                    "....oPPo....",
+                    "...oPWWPo...",
+                    "..oPWPPDPo..",
+                    ".oPWPPPPDPo.",
+                    "oPPPPPPPPDDo",
+                    ".oPPPPPPDDo.",
+                    "..oPPPPDDo..",
+                    "...oPPDDo...",
+                    "....oDDo....",
+                    ".....oo....."
+                ),
+                mapOf('o' to o, 'P' to 0xFFC084FC.toInt(), 'W' to 0xFFF5D0FE.toInt(), 'D' to 0xFF7E22CE.toInt())
+            )
+            else -> renderGrid(
+                listOf(
+                    "...oooooo...",
+                    "..oGGGGGGoo.",
+                    "..oGo..oGoo.",
+                    ".ooGooooGoo.",
+                    "oGGLLLLLLGGo",
+                    "oGGGGooGGGDo",
+                    "oGGGGooGGDDo",
+                    "oGGGGGGGGDDo",
+                    "oDDDDDDDDDDo",
+                    ".oooooooooo."
+                ),
+                mapOf('o' to o, 'G' to 0xFFFFB830.toInt(), 'L' to 0xFFFFF3B0.toInt(), 'D' to 0xFFB45309.toInt(), 'W' to w)
+            )
+        }
+    }
+
     private fun renderGrid(rows: List<String>, colorMap: Map<Char, Int>): ImageBitmap {
         val h = rows.size
         val w = rows.first().length

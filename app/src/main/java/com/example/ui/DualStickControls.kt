@@ -4,10 +4,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Handyman
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,13 +47,120 @@ import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ArcaneViolet
 import com.example.ui.theme.CrimsonMoon
 import com.example.ui.theme.CyberCyan
+import com.example.ui.theme.EmeraldVital
 import com.example.ui.theme.SpireSurface
 import com.example.ui.theme.TextPrimary
 import kotlin.math.hypot
 
 /**
- * High-precision virtual thumbstick using independent pointerInput gesture streams
- * so left movement stick and right aim/attack stick operate simultaneously without interference.
+ * Floating left-half (or right-half in left-handed mode) movement joystick:
+ * Touching ANY point inside the half-screen touch pad immediately spawns the joystick center
+ * right under the thumb so dragging begins cleanly from center with zero jump.
+ */
+@Composable
+fun FloatingMoveJoystickZone(
+    accentColor: Color,
+    outerSize: Dp = 132.dp,
+    leftHanded: Boolean = false,
+    restOffsetX: Float = 0f,
+    restOffsetY: Float = 0f,
+    testTagName: String,
+    onVectorChanged: (x: Float, y: Float, active: Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val radiusPx = with(density) { (outerSize / 2f).toPx() }
+    val knobMaxTravel = radiusPx * 0.62f
+    val restOffXPx = with(density) { restOffsetX.dp.toPx() }
+    val restOffYPx = with(density) { restOffsetY.dp.toPx() }
+
+    var active by remember { mutableStateOf(false) }
+    var touchOrigin by remember { mutableStateOf<Offset?>(null) }
+    var knobOffset by remember { mutableStateOf(Offset.Zero) }
+
+    Box(
+        modifier = modifier
+            .testTag(testTagName)
+            .pointerInput(outerSize) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val origin = down.position
+                    touchOrigin = origin
+                    knobOffset = Offset.Zero
+                    active = true
+                    onVectorChanged(0f, 0f, true)
+
+                    fun update(pos: Offset) {
+                        val dx = pos.x - origin.x
+                        val dy = pos.y - origin.y
+                        val dist = hypot(dx, dy)
+                        val clampedDist = dist.coerceAtMost(knobMaxTravel)
+                        val nx = if (dist > 0.001f) dx / dist else 0f
+                        val ny = if (dist > 0.001f) dy / dist else 0f
+                        knobOffset = Offset(nx * clampedDist, ny * clampedDist)
+                        val normMag = (clampedDist / knobMaxTravel).coerceIn(0f, 1f)
+                        onVectorChanged(nx * normMag, ny * normMag, true)
+                    }
+
+                    val pointerId = down.id
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                        if (!change.pressed) break
+                        update(change.position)
+                        change.consume()
+                    }
+                    active = false
+                    touchOrigin = null
+                    knobOffset = Offset.Zero
+                    onVectorChanged(0f, 0f, false)
+                }
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val restCenterX = if (leftHanded) {
+                (size.width - radiusPx - 14f + restOffXPx).coerceIn(radiusPx, size.width - radiusPx)
+            } else {
+                (radiusPx + 14f + restOffXPx).coerceIn(radiusPx, size.width - radiusPx)
+            }
+            val restCenterY = (size.height - radiusPx - 10f + restOffYPx).coerceIn(radiusPx, size.height - radiusPx)
+            val c = touchOrigin ?: Offset(restCenterX, restCenterY)
+
+            // Subtle translucent outer halo when active, ultra-clean idle anchor hint when resting
+            drawCircle(
+                color = SpireSurface.copy(alpha = if (active) 0.44f else 0.24f),
+                radius = radiusPx,
+                center = c
+            )
+            drawCircle(
+                color = accentColor.copy(alpha = if (active) 0.85f else 0.34f),
+                radius = radiusPx - 2f,
+                center = c,
+                style = Stroke(width = if (active) 3.2f else 1.8f)
+            )
+            drawCircle(
+                color = accentColor.copy(alpha = if (active) 0.22f else 0.14f),
+                radius = radiusPx * 0.46f,
+                center = c,
+                style = Stroke(width = 1.4f)
+            )
+            val knobCenter = c + knobOffset
+            drawCircle(
+                color = accentColor.copy(alpha = if (active) 0.34f else 0.16f),
+                radius = radiusPx * 0.46f,
+                center = knobCenter
+            )
+            drawCircle(
+                color = accentColor.copy(alpha = if (active) 0.92f else 0.56f),
+                radius = radiusPx * 0.32f,
+                center = knobCenter
+            )
+        }
+    }
+}
+
+/**
+ * Fixed-position virtual thumbstick (used when user switches to Fixed Joystick mode in Settings).
  */
 @Composable
 fun VirtualJoystick(
@@ -110,30 +218,30 @@ fun VirtualJoystick(
         Canvas(modifier = Modifier.size(outerSize)) {
             val c = Offset(size.width / 2f, size.height / 2f)
             drawCircle(
-                color = SpireSurface.copy(alpha = if (active) 0.68f else 0.42f),
+                color = SpireSurface.copy(alpha = if (active) 0.56f else 0.34f),
                 radius = size.minDimension / 2f,
                 center = c
             )
             drawCircle(
-                color = accentColor.copy(alpha = if (active) 0.9f else 0.48f),
+                color = accentColor.copy(alpha = if (active) 0.9f else 0.45f),
                 radius = size.minDimension / 2f - 2f,
                 center = c,
                 style = Stroke(width = if (active) 3.5f else 2f)
             )
             drawCircle(
-                color = accentColor.copy(alpha = 0.22f),
+                color = accentColor.copy(alpha = 0.20f),
                 radius = size.minDimension * 0.24f,
                 center = c,
                 style = Stroke(width = 1.5f)
             )
             val knobCenter = c + knobOffset
             drawCircle(
-                color = accentColor.copy(alpha = if (active) 0.4f else 0.22f),
+                color = accentColor.copy(alpha = if (active) 0.38f else 0.20f),
                 radius = size.minDimension * 0.24f,
                 center = knobCenter
             )
             drawCircle(
-                color = accentColor.copy(alpha = if (active) 0.95f else 0.72f),
+                color = accentColor.copy(alpha = if (active) 0.94f else 0.68f),
                 radius = size.minDimension * 0.17f,
                 center = knobCenter
             )
@@ -142,7 +250,7 @@ fun VirtualJoystick(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = TextPrimary.copy(alpha = 0.7f),
+                color = TextPrimary.copy(alpha = 0.72f),
                 fontWeight = FontWeight.Bold
             )
         }
@@ -151,7 +259,7 @@ fun VirtualJoystick(
 
 /**
  * Brawl Stars-style Attack & Aim Thumbstick:
- * - Quick Tap (< 210ms & small drag): triggers instant auto-aim shot (`onAutoAimTap`).
+ * - Quick Tap (< 220ms & small drag): triggers instant auto-aim shot (`onAutoAimTap`).
  * - Drag beyond deadzone: shows live weapon trajectory preview on the Canvas and sends
  *   normalized direction, magnitude (controls lobber throw range), and center cancel zone state.
  */
@@ -229,48 +337,41 @@ fun BrawlAimJoystick(
         Canvas(modifier = Modifier.size(outerSize)) {
             val c = Offset(size.width / 2f, size.height / 2f)
             drawCircle(
-                color = SpireSurface.copy(alpha = if (active) 0.72f else 0.44f),
+                color = SpireSurface.copy(alpha = if (active) 0.58f else 0.34f),
                 radius = size.minDimension / 2f,
                 center = c
             )
             drawCircle(
-                color = ringColor.copy(alpha = if (active) 0.94f else 0.52f),
+                color = ringColor.copy(alpha = if (active) 0.94f else 0.48f),
                 radius = size.minDimension / 2f - 2f,
                 center = c,
-                style = Stroke(width = if (active) 3.8f else 2f)
+                style = Stroke(width = if (active) 3.6f else 1.8f)
             )
             drawCircle(
-                color = if (inCancel) Color(0xFFFF4D6D).copy(alpha = 0.45f) else accentColor.copy(alpha = 0.24f),
+                color = if (inCancel) Color(0xFFFF4D6D).copy(alpha = 0.45f) else accentColor.copy(alpha = 0.20f),
                 radius = size.minDimension * 0.24f,
                 center = c,
-                style = Stroke(width = 1.8f)
+                style = Stroke(width = 1.6f)
             )
             val knobCenter = c + knobOffset
             drawCircle(
-                color = ringColor.copy(alpha = if (active) 0.42f else 0.24f),
+                color = ringColor.copy(alpha = if (active) 0.38f else 0.22f),
                 radius = size.minDimension * 0.24f,
                 center = knobCenter
             )
             drawCircle(
-                color = ringColor.copy(alpha = if (active) 0.96f else 0.75f),
+                color = ringColor.copy(alpha = if (active) 0.94f else 0.72f),
                 radius = size.minDimension * 0.17f,
                 center = knobCenter
             )
         }
         if (!active) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextPrimary.copy(alpha = 0.85f),
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = if (releaseToFireMode) "拖瞄/点射" else "点自瞄/拖手瞄",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = accentColor.copy(alpha = 0.85f)
-                )
-            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = TextPrimary.copy(alpha = 0.88f),
+                fontWeight = FontWeight.Black
+            )
         } else if (inCancel) {
             Text(
                 text = "取消",
@@ -283,8 +384,10 @@ fun BrawlAimJoystick(
 }
 
 /**
- * Full customizable dual-stick & action button overlay.
- * Matches exact coordinates of KeybindEditorModal so player drag layouts apply 1:1 in battle.
+ * Clean ergonomic combat overlay matching commercial pixel-roguelike ergonomics:
+ * - Left half supports full-zone Floating Joystick (or Fixed Joystick via Settings)
+ * - Right-edge weapon switching is handled by the 3 vertical weapon slot frames in GameplayScreen,
+ *   keeping the bottom-right button cluster clean and spacious!
  */
 @Composable
 fun BoxScope.CustomizableCombatControls(
@@ -306,7 +409,6 @@ fun BoxScope.CustomizableCombatControls(
     onSkillClick: () -> Unit,
     onSkill2Click: () -> Unit,
     onDashClick: () -> Unit,
-    onSwapWeaponClick: () -> Unit,
     onInteractClick: () -> Unit,
     onOpenForgeClick: () -> Unit
 ) {
@@ -325,11 +427,40 @@ fun BoxScope.CustomizableCombatControls(
         y = with(density) { yDp.dp.roundToPx() }
     )
 
-    // Contextual interact / pickup prompt above combat controls
+    // Floating or Fixed Move Joystick
+    if (settings.floatingMoveJoystick) {
+        FloatingMoveJoystickZone(
+            accentColor = CyberCyan,
+            outerSize = stickSize,
+            leftHanded = settings.leftHandedMode,
+            restOffsetX = settings.moveStickOffsetX,
+            restOffsetY = settings.moveStickOffsetY,
+            testTagName = "left_move_joystick",
+            onVectorChanged = onMoveStickChanged,
+            modifier = Modifier
+                .align(moveAnchor)
+                .fillMaxWidth(0.46f)
+                .fillMaxHeight(0.70f)
+        )
+    } else {
+        VirtualJoystick(
+            label = "移动",
+            accentColor = CyberCyan,
+            outerSize = stickSize,
+            testTagName = "left_move_joystick",
+            onVectorChanged = onMoveStickChanged,
+            modifier = Modifier
+                .align(moveAnchor)
+                .offset { dpOffset(settings.moveStickOffsetX, settings.moveStickOffsetY) }
+        )
+    }
+
+    // Contextual interact / pickup prompt above center bottom
     if (nearbyPrompt != null) {
         Surface(
             onClick = onInteractClick,
             color = AmberGold.copy(alpha = 0.94f),
+            border = BorderStroke(1.5.dp, Color(0xFFFFF3B0)),
             shape = RoundedCornerShape(10.dp),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -340,23 +471,11 @@ fun BoxScope.CustomizableCombatControls(
                 text = nearbyPrompt,
                 style = MaterialTheme.typography.labelLarge,
                 color = Color(0xFF0A0814),
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.Black,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
             )
         }
     }
-
-    // Move Virtual Joystick
-    VirtualJoystick(
-        label = "移动",
-        accentColor = CyberCyan,
-        outerSize = stickSize,
-        testTagName = "left_move_joystick",
-        onVectorChanged = onMoveStickChanged,
-        modifier = Modifier
-            .align(moveAnchor)
-            .offset { dpOffset(settings.moveStickOffsetX, settings.moveStickOffsetY) }
-    )
 
     // Brawl Stars Aim + Attack Joystick (Tap = Auto-Aim, Drag = Live Trajectory Manual Aim)
     BrawlAimJoystick(
@@ -375,7 +494,7 @@ fun BoxScope.CustomizableCombatControls(
     // Active Hero Skill 1 Ring Button
     SkillRingButton(
         skillName = skillName,
-        shortLabel = "技能一",
+        shortLabel = "技能",
         accent = CyberCyan,
         icon = Icons.Default.AutoAwesome,
         tag = "skill_button",
@@ -393,7 +512,7 @@ fun BoxScope.CustomizableCombatControls(
             }
     )
 
-    // Active Hero Skill 2 (Ultimate) Ring Button positioned ergonomically above Aim Stick
+    // Active Hero Skill 2 (Ultimate) Ring Button cleanly nestled above Skill 1
     SkillRingButton(
         skillName = skill2Name,
         shortLabel = "奥义",
@@ -402,14 +521,14 @@ fun BoxScope.CustomizableCombatControls(
         tag = "skill2_button",
         cooldownRemaining = skill2CooldownRemaining,
         cooldownTotal = skill2CooldownTotal,
-        size = skillSize,
+        size = (60f * scale).coerceAtLeast(48f).dp,
         onClick = onSkill2Click,
         modifier = Modifier
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (76f * scale) + settings.skill2BtnOffsetX,
-                    -(142f * scale) + settings.skill2BtnOffsetY
+                    sideSign * (146f * scale) + settings.skill2BtnOffsetX,
+                    -(80f * scale) + settings.skill2BtnOffsetY
                 )
             }
     )
@@ -417,7 +536,7 @@ fun BoxScope.CustomizableCombatControls(
     // Dash Button
     ActionRoundButton(
         label = "闪避",
-        accent = Color(0xFF2EE59D),
+        accent = EmeraldVital,
         cooldownText = if (dashCooldownRemaining > 0.05f) String.format("%.1f", dashCooldownRemaining) else null,
         icon = Icons.Default.Bolt,
         size = actionSize,
@@ -427,34 +546,15 @@ fun BoxScope.CustomizableCombatControls(
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (216f * scale) + settings.dashBtnOffsetX,
+                    sideSign * (218f * scale) + settings.dashBtnOffsetX,
                     -6f + settings.dashBtnOffsetY
                 )
             }
     )
 
-    // Swap Weapon Button
+    // Backpack & Forge Button cleanly above Dash
     ActionRoundButton(
-        label = "切换($weaponCount)",
-        accent = CyberCyan,
-        cooldownText = null,
-        icon = Icons.Default.SwapHoriz,
-        size = actionSize,
-        tag = "swap_weapon_button",
-        onClick = onSwapWeaponClick,
-        modifier = Modifier
-            .align(combatAnchor)
-            .offset {
-                dpOffset(
-                    sideSign * (146f * scale) + settings.swapBtnOffsetX,
-                    -(76f * scale) + settings.swapBtnOffsetY
-                )
-            }
-    )
-
-    // Backpack & Forge Button
-    ActionRoundButton(
-        label = "背包$weaponCount/$maxBagSlots",
+        label = "$weaponCount/$maxBagSlots",
         accent = AmberGold,
         cooldownText = null,
         icon = Icons.Default.Handyman,
@@ -465,8 +565,8 @@ fun BoxScope.CustomizableCombatControls(
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (212f * scale) + settings.bagBtnOffsetX,
-                    -(76f * scale) + settings.bagBtnOffsetY
+                    sideSign * (214f * scale) + settings.bagBtnOffsetX,
+                    -(74f * scale) + settings.bagBtnOffsetY
                 )
             }
     )
@@ -486,21 +586,21 @@ private fun ActionRoundButton(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = SpireSurface.copy(alpha = 0.85f),
-        border = BorderStroke(1.5.dp, if (cooldownText == null) accent else Color.Gray),
+        color = SpireSurface.copy(alpha = 0.78f),
+        border = BorderStroke(1.6.dp, if (cooldownText == null) accent.copy(alpha = 0.9f) else Color.Gray),
         modifier = modifier
             .size(size)
             .testTag(tag)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
         ) {
             if (cooldownText != null) {
-                Text(cooldownText, style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+                Text(cooldownText, style = MaterialTheme.typography.labelLarge, color = TextPrimary, fontWeight = FontWeight.Bold)
             } else {
                 Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(19.dp))
-                Text(label, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1)
+                Text(label, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -524,7 +624,7 @@ private fun SkillRingButton(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = if (ready) accent.copy(alpha = 0.24f) else SpireSurface.copy(alpha = 0.82f),
+        color = if (ready) accent.copy(alpha = 0.20f) else SpireSurface.copy(alpha = 0.78f),
         border = BorderStroke(2.dp, if (ready) accent else ArcaneViolet.copy(alpha = 0.5f)),
         modifier = modifier
             .size(size)
@@ -542,7 +642,7 @@ private fun SkillRingButton(
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (ready) {
-                    Icon(icon, contentDescription = skillName, tint = accent, modifier = Modifier.size(22.dp))
+                    Icon(icon, contentDescription = skillName, tint = accent, modifier = Modifier.size(21.dp))
                     Text(shortLabel, style = MaterialTheme.typography.labelSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
                 } else {
                     Text(

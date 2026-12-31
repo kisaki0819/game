@@ -81,7 +81,7 @@ fun GameCanvasRenderer(
             (cos(engine.elapsedTime * 87f) * 0.7f + sin(engine.elapsedTime * 131f) * 0.3f) * engine.screenShake
         } else 0f
 
-        val scale = (size.height / 560f).coerceIn(0.85f, 2.2f)
+        val scale = (size.height / 470f).coerceIn(0.95f, 2.5f)
         val camOffsetX = size.width * 0.5f - engine.cameraX * scale + (shakeX + engine.camKickX) * scale
         val camOffsetY = size.height * 0.5f - engine.cameraY * scale + (shakeY + engine.camKickY) * scale
 
@@ -784,15 +784,15 @@ private fun DrawScope.drawRemoteTeammates(engine: RoguelikeEngine) {
         }) {
             drawImage(
                 image = sprite,
-                dstOffset = IntOffset((mate.x - 40f).toInt(), (mate.y - 46f + bob).toInt()),
-                dstSize = IntSize(80, 80),
+                dstOffset = IntOffset((mate.x - 56f).toInt(), (mate.y - 68f + bob).toInt()),
+                dstSize = IntSize(112, 112),
                 alpha = if (mate.alive) 0.94f else 0.35f,
-                filterQuality = FilterQuality.None
+                filterQuality = FilterQuality.Medium
             )
         }
         val ratio = (mate.hp.toFloat() / mate.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
-        drawRect(color = Color(0xFF140D24), topLeft = Offset(mate.x - 26f, mate.y - 54f), size = Size(52f, 6f))
-        drawRect(color = Color(0xFF2EE59D), topLeft = Offset(mate.x - 26f, mate.y - 54f), size = Size(52f * ratio, 6f))
+        drawRect(color = Color(0xFF140D24), topLeft = Offset(mate.x - 28f, mate.y - 64f), size = Size(56f, 6f))
+        drawRect(color = Color(0xFF2EE59D), topLeft = Offset(mate.x - 28f, mate.y - 64f), size = Size(56f * ratio, 6f))
     }
 }
 
@@ -803,17 +803,17 @@ private fun DrawScope.drawPet(engine: RoguelikeEngine) {
     val facingLeft = engine.playerFacingLeft
 
     drawOval(
-        color = Color.Black.copy(alpha = 0.32f),
-        topLeft = Offset(pet.x - 16f, pet.y + 22f),
-        size = Size(32f, 9f)
+        color = Color.Black.copy(alpha = 0.34f),
+        topLeft = Offset(pet.x - 20f, pet.y + 26f),
+        size = Size(40f, 11f)
     )
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(Color(pet.spec.glowColor).copy(alpha = 0.32f), Color.Transparent),
             center = Offset(pet.x, pet.y + bob),
-            radius = 38f
+            radius = 44f
         ),
-        radius = 38f,
+        radius = 44f,
         center = Offset(pet.x, pet.y + bob)
     )
     withTransform({
@@ -823,9 +823,9 @@ private fun DrawScope.drawPet(engine: RoguelikeEngine) {
     }) {
         drawImage(
             image = bmp,
-            dstOffset = IntOffset((pet.x - 32f).toInt(), (pet.y - 34f + bob).toInt()),
-            dstSize = IntSize(64, 64),
-            filterQuality = FilterQuality.None
+            dstOffset = IntOffset((pet.x - 39f).toInt(), (pet.y - 42f + bob).toInt()),
+            dstSize = IntSize(78, 78),
+            filterQuality = FilterQuality.Medium
         )
     }
 }
@@ -840,9 +840,9 @@ private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
             PixelSpriteAtlas.enemyColorFilter(e.kind)
         }
         val drawSize = when {
-            e.isBoss -> (e.radius * 3.1f).toInt().coerceAtLeast(148)
-            e.isElite -> (e.radius * 2.95f).toInt().coerceAtLeast(94)
-            else -> (e.radius * 2.85f).toInt().coerceAtLeast(72)
+            e.isBoss -> (e.radius * 3.65f).toInt().coerceAtLeast(182)
+            e.isElite -> (e.radius * 3.5f).toInt().coerceAtLeast(116)
+            else -> (e.radius * 3.35f).toInt().coerceAtLeast(92)
         }
         val bob = sin(engine.elapsedTime * 7f + e.id * 1.3f) * (if (e.isBoss) 3.5f else 2.2f)
         val facingLeft = engine.playerX < e.x
@@ -924,7 +924,7 @@ private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
 
 private fun DrawScope.drawAfterimages(engine: RoguelikeEngine) {
     if (engine.afterimages.isEmpty()) return
-    val drawSize = 88
+    val drawSize = 122
     val poses = HeroAnimPose.entries
     for (ghost in engine.afterimages) {
         val ratio = (ghost.life / ghost.maxLife.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
@@ -937,11 +937,11 @@ private fun DrawScope.drawAfterimages(engine: RoguelikeEngine) {
         }) {
             drawImage(
                 image = sprite,
-                dstOffset = IntOffset((ghost.x - drawSize / 2).toInt(), (ghost.y - drawSize * 0.60f).toInt()),
+                dstOffset = IntOffset((ghost.x - drawSize / 2).toInt(), (ghost.y - drawSize * 0.65f).toInt()),
                 dstSize = IntSize(drawSize, drawSize),
                 alpha = ratio * 0.36f,
                 colorFilter = ColorFilter.tint(Color(ghost.colorHex), BlendMode.SrcAtop),
-                filterQuality = FilterQuality.None
+                filterQuality = FilterQuality.Medium
             )
         }
     }
@@ -958,14 +958,14 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
     }
     val sprite = PixelSpriteAtlas.heroineAnimFrame(engine.hero.id, engine.skinId, animPose)
     val glow = Color(HeroCatalog.skinById(engine.skinId).palette.glow)
-    val drawSize = 88
+    val drawSize = 122
 
     // State-driven secondary motion (breathing on IDLE, rhythmic stride on WALK, forward speed bounce on RUN, lunge on ATTACK)
     val verticalBob = when (actionState) {
-        PlayerActionState.IDLE -> sin(engine.elapsedTime * 3.4f) * 1.2f
-        PlayerActionState.WALK -> -abs(sin(engine.playerAnimTime)) * 3.6f
-        PlayerActionState.RUN -> -abs(sin(engine.playerAnimTime)) * 6.0f
-        PlayerActionState.ATTACK -> -2.0f
+        PlayerActionState.IDLE -> sin(engine.elapsedTime * 3.4f) * 1.4f
+        PlayerActionState.WALK -> -abs(sin(engine.playerAnimTime)) * 4.2f
+        PlayerActionState.RUN -> -abs(sin(engine.playerAnimTime)) * 6.8f
+        PlayerActionState.ATTACK -> -2.2f
     }
     val bodyScaleX = when (actionState) {
         PlayerActionState.IDLE -> 1f
@@ -981,31 +981,31 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
     }
     val lungeOffset = if (actionState == PlayerActionState.ATTACK) {
         val atkT = (engine.attackPoseTimer / 0.24f).coerceIn(0f, 1f)
-        atkT * 6f
+        atkT * 7f
     } else 0f
     val lungeX = cos(engine.playerAimAngle) * lungeOffset
     val lungeY = sin(engine.playerAimAngle) * lungeOffset * 0.65f
 
     drawOval(
         color = Color.Black.copy(alpha = 0.52f),
-        topLeft = Offset(engine.playerX - 26f, engine.playerY + 24f),
-        size = Size(52f, 15f)
+        topLeft = Offset(engine.playerX - 32f, engine.playerY + 30f),
+        size = Size(64f, 18f)
     )
 
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(glow.copy(alpha = 0.28f), Color.Transparent),
-            center = Offset(engine.playerX, engine.playerY + 14f),
-            radius = 44f
+            center = Offset(engine.playerX, engine.playerY + 16f),
+            radius = 54f
         ),
-        radius = 44f,
-        center = Offset(engine.playerX, engine.playerY + 14f)
+        radius = 54f,
+        center = Offset(engine.playerX, engine.playerY + 16f)
     )
 
     if (engine.skillActiveTimer > 0f) {
         drawCircle(
             color = glow.copy(alpha = 0.5f),
-            radius = 46f + sin(engine.elapsedTime * 18f) * 5f,
+            radius = 56f + sin(engine.elapsedTime * 18f) * 5f,
             center = Offset(engine.playerX, engine.playerY),
             style = Stroke(width = 3.5f)
         )
@@ -1013,7 +1013,7 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
 
     val blinkAlpha = if (engine.invulnTimer > 0f && ((engine.elapsedTime * 24f).toInt() % 2 == 0)) 0.65f else 1f
     val hurtFilter = if (engine.playerHurtFlash > 0.55f) PixelSpriteAtlas.hitFlashCrimsonFilter else null
-    val footPivot = Offset(engine.playerX + lungeX, engine.playerY + 26f + lungeY)
+    val footPivot = Offset(engine.playerX + lungeX, engine.playerY + 32f + lungeY)
     withTransform({
         scale(
             scaleX = if (engine.playerFacingLeft) -bodyScaleX else bodyScaleX,
@@ -1023,11 +1023,11 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
     }) {
         drawImage(
             image = sprite,
-            dstOffset = IntOffset((engine.playerX + lungeX - drawSize / 2).toInt(), (engine.playerY + lungeY - drawSize * 0.60f + verticalBob).toInt()),
+            dstOffset = IntOffset((engine.playerX + lungeX - drawSize / 2).toInt(), (engine.playerY + lungeY - drawSize * 0.65f + verticalBob).toInt()),
             dstSize = IntSize(drawSize, drawSize),
             alpha = blinkAlpha,
             colorFilter = hurtFilter,
-            filterQuality = FilterQuality.None
+            filterQuality = FilterQuality.Medium
         )
     }
 
@@ -1046,11 +1046,11 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
 
     val aimDeg = Math.toDegrees(engine.playerAimAngle.toDouble()).toFloat() + swingAngleOffset
     val aimLeft = abs(engine.playerAimAngle) > (PI * 0.5).toFloat()
-    val attackReachBonus = if (actionState == PlayerActionState.ATTACK) 7f else if (actionState == PlayerActionState.RUN) 3f else 0f
-    val recoilPull = engine.weaponRecoil * 10f
-    val handX = engine.playerX + lungeX + cos(engine.playerAimAngle) * (26f + attackReachBonus - recoilPull)
-    val handY = engine.playerY + lungeY + 3f + sin(engine.playerAimAngle) * (20f + attackReachBonus * 0.7f - recoilPull * 0.8f) + verticalBob * 0.7f
-    val wpnSize = (58 + (swapT * 16f).toInt())
+    val attackReachBonus = if (actionState == PlayerActionState.ATTACK) 8f else if (actionState == PlayerActionState.RUN) 3.5f else 0f
+    val recoilPull = engine.weaponRecoil * 11f
+    val handX = engine.playerX + lungeX + cos(engine.playerAimAngle) * (31f + attackReachBonus - recoilPull)
+    val handY = engine.playerY + lungeY + 4f + sin(engine.playerAimAngle) * (24f + attackReachBonus * 0.7f - recoilPull * 0.8f) + verticalBob * 0.7f
+    val wpnSize = (68 + (swapT * 18f).toInt())
 
     // Brief glowing weapon-color swap ring so switching weapons pops clearly on screen
     if (swapT > 0f) {
