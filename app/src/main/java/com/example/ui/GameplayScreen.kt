@@ -84,9 +84,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.PlayerControlSettings
 import com.example.data.SavedRunState
 import com.example.data.UserProfile
+import com.example.game.audio.BossBgmPlayer
 import com.example.game.audio.CombatFeedbackManager
 import com.example.game.catalog.ForgeOutcome
 import com.example.game.catalog.HeroCatalog
+import com.example.game.catalog.InRunShopOffer
 import com.example.game.catalog.RoguelikeRelic
 import com.example.game.catalog.SpireRandomEvent
 import com.example.game.catalog.WeaponCatalog
@@ -99,6 +101,8 @@ import com.example.game.engine.RoguelikeEngine
 import com.example.game.engine.RunSummary
 import com.example.game.render.GameCanvasRenderer
 import com.example.game.render.PixelSpriteAtlas
+import com.example.ui.modals.InRunMerchantShopPane
+import com.example.ui.modals.SkillBookLearnModal
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ArcaneViolet
 import com.example.ui.theme.ComboDisplayFamily
@@ -111,6 +115,7 @@ import com.example.ui.theme.SpireSurfaceElevated
 import com.example.ui.theme.SpireVoid
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
 
 @Composable
 fun GameplayScreen(
@@ -129,6 +134,7 @@ fun GameplayScreen(
 
     val controlSettings by viewModel.controlSettings.collectAsStateWithLifecycle()
     val feedbackManager = remember(context) { CombatFeedbackManager(context) }
+    val bossBgmPlayer = remember(context) { BossBgmPlayer(context) }
     var sfxMutedQuick by remember { mutableStateOf(false) }
 
     LaunchedEffect(controlSettings, sfxMutedQuick) {
@@ -136,6 +142,11 @@ fun GameplayScreen(
         feedbackManager.sfxVolume = controlSettings.sfxVolume
         feedbackManager.sfxEnabled = !sfxMutedQuick && controlSettings.masterVolume > 0.01f && controlSettings.sfxVolume > 0.01f
         feedbackManager.hapticsEnabled = controlSettings.hapticsEnabled
+        bossBgmPlayer.customTrackUris = controlSettings.customBossBgmUris
+        bossBgmPlayer.updateVolume(
+            master = if (sfxMutedQuick) 0f else controlSettings.masterVolume,
+            bgm = controlSettings.bgmVolume
+        )
         if (!feedbackManager.sfxEnabled) {
             feedbackManager.stopAll()
         }
@@ -170,11 +181,12 @@ fun GameplayScreen(
     var showKeybindEditor by remember { mutableStateOf(false) }
     var summarySubmitted by remember { mutableStateOf(false) }
 
-    // Auto-save mid-run and stop all active attack voices whenever app backgrounds or screen disposes!
-    DisposableEffect(lifecycleOwner, engine, feedbackManager) {
+    // Auto-save mid-run and pause/stop audio whenever app backgrounds or screen disposes!
+    DisposableEffect(lifecycleOwner, engine, feedbackManager, bossBgmPlayer) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 feedbackManager.stopAll()
+                bossBgmPlayer.pauseBgm()
                 engine.isFiringInput = false
                 engine.aimInputX = 0f
                 engine.aimInputY = 0f
@@ -185,6 +197,11 @@ fun GameplayScreen(
                     engine.triggerAutoSave()
                     hud = engine.snapshotHud(measuredFps)
                 }
+            } else if (event == Lifecycle.Event.ON_RESUME) {
+                feedbackManager.resumeAudio()
+                if (!engine.isPaused && hud.bossName != null && hud.runSummary == null) {
+                    bossBgmPlayer.resumeBgm()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -194,12 +211,33 @@ fun GameplayScreen(
                 engine.triggerAutoSave()
             }
             feedbackManager.release()
+            bossBgmPlayer.release()
+        }
+    }
+
+    LaunchedEffect(hud.bossName) {
+        if (hud.bossName != null && hud.runSummary == null) {
+            bossBgmPlayer.startBossBgm()
+        } else {
+            bossBgmPlayer.stopBossBgm()
+        }
+    }
+
+    LaunchedEffect(hud.isPaused, showForgeModal, showKeybindEditor, hud.pendingSkillBook != null, hud.runSummary != null) {
+        if (hud.runSummary != null) {
+            bossBgmPlayer.stopBossBgm()
+        } else if (hud.isPaused || showForgeModal || showKeybindEditor || hud.pendingSkillBook != null) {
+            bossBgmPlayer.pauseBgm()
+        } else if (hud.bossName != null) {
+            bossBgmPlayer.resumeBgm()
         }
     }
 
     BackHandler {
         if (showKeybindEditor) {
             showKeybindEditor = false
+        } else if (hud.pendingSkillBook != null) {
+            // Keep Skill Book decision modal active until player chooses a slot or discards
         } else if (showForgeModal) {
             showForgeModal = false
             engine.isPaused = false
@@ -224,19 +262,33 @@ fun GameplayScreen(
         if (summary != null && !summarySubmitted) {
             summarySubmitted = true
             feedbackManager.stopAll()
+            bossBgmPlayer.stopBossBgm()
             viewModel.clearSavedRun()
             viewModel.recordRunCompleted(summary)
         }
     }
 
-    // Native display-rate game loop (60Hz / 90Hz / 120Hz / 144Hz / 240Hz via Choreographer withFrameNanos)
+    // Native display-rate game loop with power-saving idle sleep & optional 60Hz canvas throttle
     LaunchedEffect(engine) {
         var lastNanos = 0L
+        var lastDrawNanos = 0L
         var fpsFrames = 0
         var fpsAccum = 0f
         var hudAccum = 0f
         var coopSyncAccum = 0f
         while (true) {
+            val modalOrPaused = engine.isPaused ||
+                showForgeModal ||
+                showKeybindEditor ||
+                engine.pendingSkillBook != null ||
+                engine.activeEvent != null ||
+                engine.relicChoices.isNotEmpty() ||
+                engine.runSummary != null
+            if (modalOrPaused) {
+                lastNanos = 0L
+                delay(90L)
+                continue
+            }
             withFrameNanos { now ->
                 if (lastNanos != 0L) {
                     val dt = (now - lastNanos) / 1_000_000_000f
@@ -251,7 +303,12 @@ fun GameplayScreen(
                     }
 
                     hudAccum += dt
-                    if (hudAccum >= 0.05f || engine.runSummary != null || engine.activeEvent != null || engine.relicChoices.isNotEmpty()) {
+                    if (hudAccum >= 0.05f ||
+                        engine.runSummary != null ||
+                        engine.activeEvent != null ||
+                        engine.relicChoices.isNotEmpty() ||
+                        engine.pendingSkillBook != null
+                    ) {
                         hud = engine.snapshotHud(measuredFps)
                         hudAccum = 0f
                     }
@@ -275,14 +332,21 @@ fun GameplayScreen(
                     }
                 }
                 lastNanos = now
-                frameTick++
+                if (!controlSettings.powerSaveMode || now - lastDrawNanos >= 15_500_000L) {
+                    frameTick++
+                    lastDrawNanos = now
+                }
             }
         }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(SpireVoid)) {
-        // Full-bleed 2D pixel arena canvas (with screen shake, hit-stop, slashes, sparks & blood vignette)
-        GameCanvasRenderer(engine = engine, frameTick = frameTick)
+        // Full-bleed 2D pixel arena canvas (with frustum culling, power-save mode & detailed pixel drops)
+        GameCanvasRenderer(
+            engine = engine,
+            frameTick = frameTick,
+            powerSaveMode = controlSettings.powerSaveMode
+        )
 
         // Safe-area HUD + Dual-Stick Overlay
         Box(
@@ -454,6 +518,16 @@ fun GameplayScreen(
                                     modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
                                 )
                             }
+                            val bgmTitle = bossBgmPlayer.currentTrackTitle
+                            if (!bgmTitle.isNullOrBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "♪ $bgmTitle",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = AmberGold.copy(alpha = 0.85f),
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
@@ -558,9 +632,12 @@ fun GameplayScreen(
             val activeWeaponRef = hud.weapons.getOrNull(hud.activeWeaponIndex)
             CustomizableCombatControls(
                 settings = controlSettings,
-                skillName = hud.hero.skillName,
+                skillName = hud.equippedSkill1.name,
                 skillCooldownRemaining = hud.skillCooldownRemaining,
                 skillCooldownTotal = hud.skillCooldownTotal,
+                skill2Name = hud.equippedSkill2.name,
+                skill2CooldownRemaining = hud.skill2CooldownRemaining,
+                skill2CooldownTotal = hud.skill2CooldownTotal,
                 dashCooldownRemaining = hud.dashCooldownRemaining,
                 weaponCount = hud.weapons.size,
                 maxBagSlots = hud.maxBagSlots,
@@ -580,6 +657,7 @@ fun GameplayScreen(
                     }
                 },
                 onSkillClick = { engine.triggerSkill() },
+                onSkill2Click = { engine.triggerSkill2() },
                 onDashClick = { engine.triggerDash() },
                 onSwapWeaponClick = { engine.swapWeapon() },
                 onInteractClick = {
@@ -608,6 +686,9 @@ fun GameplayScreen(
                 activeIndex = hud.activeWeaponIndex,
                 maxBagSlots = hud.maxBagSlots,
                 ownedRelics = hud.relicsOwned,
+                gold = hud.gold,
+                merchantOffers = hud.merchantOffers,
+                merchantRefreshCost = hud.merchantRefreshCost,
                 onSelectWeapon = {
                     engine.selectWeapon(it)
                     hud = engine.snapshotHud(measuredFps)
@@ -621,9 +702,40 @@ fun GameplayScreen(
                     hud = engine.snapshotHud(measuredFps)
                     outcome
                 },
+                onBuyMerchantOffer = { offerId ->
+                    val bought = engine.buyMerchantOffer(offerId)
+                    hud = engine.snapshotHud(measuredFps)
+                    if (bought && engine.pendingSkillBook != null) {
+                        showForgeModal = false
+                    }
+                },
+                onRefreshMerchant = {
+                    engine.refreshMerchantShop()
+                    hud = engine.snapshotHud(measuredFps)
+                },
                 onDismiss = {
                     showForgeModal = false
                     engine.isPaused = false
+                }
+            )
+        }
+
+        hud.pendingSkillBook?.let { newBook ->
+            SkillBookLearnModal(
+                newSkill = newBook,
+                currentSkill1 = hud.equippedSkill1,
+                currentSkill2 = hud.equippedSkill2,
+                onReplaceSlot1 = {
+                    engine.learnPendingSkillBook(1)
+                    hud = engine.snapshotHud(measuredFps)
+                },
+                onReplaceSlot2 = {
+                    engine.learnPendingSkillBook(2)
+                    hud = engine.snapshotHud(measuredFps)
+                },
+                onDiscard = {
+                    engine.discardPendingSkillBook()
+                    hud = engine.snapshotHud(measuredFps)
                 }
             )
         }
@@ -649,7 +761,7 @@ fun GameplayScreen(
             )
         }
 
-        if (hud.isPaused && !showForgeModal && !showKeybindEditor && hud.activeEvent == null && hud.relicChoices.isEmpty() && hud.runSummary == null) {
+        if (hud.isPaused && !showForgeModal && !showKeybindEditor && hud.pendingSkillBook == null && hud.activeEvent == null && hud.relicChoices.isEmpty() && hud.runSummary == null) {
             PauseOverlayModal(
                 hud = hud,
                 controlSettings = controlSettings,
@@ -896,9 +1008,14 @@ private fun WeaponSynthesisModal(
     activeIndex: Int,
     maxBagSlots: Int,
     ownedRelics: List<RoguelikeRelic>,
+    gold: Int,
+    merchantOffers: List<InRunShopOffer>,
+    merchantRefreshCost: Int,
     onSelectWeapon: (Int) -> Unit,
     onDropWeapon: (Int) -> Unit,
     onForge: (primaryIndex: Int, catalystIndex: Int) -> ForgeOutcome,
+    onBuyMerchantOffer: (String) -> Unit,
+    onRefreshMerchant: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -906,13 +1023,14 @@ private fun WeaponSynthesisModal(
     var catalystIdx by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.size >= 2) 1 else null) }
     var lastOutcome by remember { mutableStateOf<ForgeOutcome?>(null) }
     var forgeFxEvent by remember { mutableStateOf<CelebrationFxEvent?>(null) }
+    val hasBookInShop = merchantOffers.any { !it.sold && it.skillBook != null }
 
     Box(
         modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.fillMaxWidth(0.88f).widthIn(max = 730.dp),
+            modifier = Modifier.fillMaxWidth(0.90f).widthIn(max = 750.dp),
             color = SpireSurface,
             border = BorderStroke(1.5.dp, AmberGold),
             shape = RoundedCornerShape(14.dp)
@@ -923,10 +1041,10 @@ private fun WeaponSynthesisModal(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Default.Handyman, contentDescription = "背包与星炉", tint = AmberGold)
                         Text(
-                            text = "次元背包 (${weapons.size}/$maxBagSlots) · 阶梯星炉",
+                            text = "背包(${weapons.size}/$maxBagSlots)",
                             style = MaterialTheme.typography.titleMedium,
                             color = AmberGold,
                             fontWeight = FontWeight.Bold
@@ -939,7 +1057,7 @@ private fun WeaponSynthesisModal(
                             ),
                             modifier = Modifier.height(48.dp).testTag("bag_tab_weapons")
                         ) {
-                            Text("武器与锻造", fontWeight = FontWeight.Bold)
+                            Text("武器锻造", fontWeight = FontWeight.Bold)
                         }
                         Button(
                             onClick = { selectedTab = 1 },
@@ -949,7 +1067,17 @@ private fun WeaponSynthesisModal(
                             ),
                             modifier = Modifier.height(48.dp).testTag("bag_tab_buffs")
                         ) {
-                            Text("已获Buff (${ownedRelics.size})", fontWeight = FontWeight.Bold)
+                            Text("Buff(${ownedRelics.size})", fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = { selectedTab = 2 },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (selectedTab == 2) EmeraldVital else SpireSurfaceElevated,
+                                contentColor = if (selectedTab == 2) SpireVoid else TextPrimary
+                            ),
+                            modifier = Modifier.height(48.dp).testTag("bag_tab_merchant")
+                        ) {
+                            Text(if (hasBookInShop) "行商·有秘籍!" else "地牢行商", fontWeight = FontWeight.Bold)
                         }
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_forge_button")) {
@@ -1194,7 +1322,7 @@ private fun WeaponSynthesisModal(
                             }
                         }
                     }
-                } else {
+                } else if (selectedTab == 1) {
                     if (ownedRelics.isEmpty()) {
                         Box(
                             modifier = Modifier.fillMaxWidth().height(190.dp),
@@ -1231,6 +1359,14 @@ private fun WeaponSynthesisModal(
                             }
                         }
                     }
+                } else {
+                    InRunMerchantShopPane(
+                        gold = gold,
+                        refreshCost = merchantRefreshCost,
+                        offers = merchantOffers,
+                        onBuyOffer = onBuyMerchantOffer,
+                        onRefreshShop = onRefreshMerchant
+                    )
                 }
             }
         }

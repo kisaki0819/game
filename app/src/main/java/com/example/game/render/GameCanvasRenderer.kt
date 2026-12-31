@@ -59,6 +59,7 @@ private val floatingTextStrokePaint = android.graphics.Paint().apply {
 fun GameCanvasRenderer(
     engine: RoguelikeEngine,
     frameTick: Long,
+    powerSaveMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -84,21 +85,29 @@ fun GameCanvasRenderer(
         val camOffsetX = size.width * 0.5f - engine.cameraX * scale + (shakeX + engine.camKickX) * scale
         val camOffsetY = size.height * 0.5f - engine.cameraY * scale + (shakeY + engine.camKickY) * scale
 
+        // Viewport frustum culling bounds in world coordinates (with 96px margin)
+        val halfWorldW = (size.width * 0.5f) / scale + 96f
+        val halfWorldH = (size.height * 0.5f) / scale + 96f
+        val viewLeft = engine.cameraX - halfWorldW
+        val viewRight = engine.cameraX + halfWorldW
+        val viewTop = engine.cameraY - halfWorldH
+        val viewBottom = engine.cameraY + halfWorldH
+
         drawRect(color = Color(engine.biome.floorBgHex))
 
         withTransform({
             translate(left = camOffsetX, top = camOffsetY)
             scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
         }) {
-            drawDungeonFloorAndWalls(engine)
+            drawDungeonFloorAndWalls(engine, viewLeft, viewRight, viewTop, viewBottom, powerSaveMode)
             drawHazardZones(engine)
             drawBossTelegraphs(engine)
             drawAimTrajectoryPreview(engine)
-            drawFloorDecals(engine)
-            drawObstacles(engine)
+            drawFloorDecals(engine, viewLeft, viewRight, viewTop, viewBottom)
+            drawObstacles(engine, viewLeft, viewRight, viewTop, viewBottom)
             drawInteractiveProps(engine)
             drawGroundDrops(engine)
-            drawPickups(engine)
+            drawPickups(engine, viewLeft, viewRight, viewTop, viewBottom, powerSaveMode)
             drawRemoteTeammates(engine)
             drawPet(engine)
             drawEnemies(engine)
@@ -106,10 +115,10 @@ fun GameCanvasRenderer(
             drawPlayer(engine)
             drawMuzzleFlashes(engine)
             drawSlashArcs(engine)
-            drawProjectiles(engine)
+            drawProjectiles(engine, viewLeft, viewRight, viewTop, viewBottom, powerSaveMode)
             drawHitImpacts(engine)
             drawLightningBolts(engine)
-            drawParticles(engine)
+            drawParticles(engine, viewLeft, viewRight, viewTop, viewBottom)
             drawFloatingTexts(engine)
         }
 
@@ -118,7 +127,14 @@ fun GameCanvasRenderer(
     }
 }
 
-private fun DrawScope.drawDungeonFloorAndWalls(engine: RoguelikeEngine) {
+private fun DrawScope.drawDungeonFloorAndWalls(
+    engine: RoguelikeEngine,
+    viewLeft: Float,
+    viewRight: Float,
+    viewTop: Float,
+    viewBottom: Float,
+    powerSaveMode: Boolean
+) {
     val biome = engine.biome
     val tileSize = 64f
     val wall = engine.wallThickness
@@ -135,11 +151,15 @@ private fun DrawScope.drawDungeonFloorAndWalls(engine: RoguelikeEngine) {
 
     val cols = ((engine.worldWidth - wall * 2) / tileSize).toInt() + 1
     val rows = ((engine.worldHeight - wall * 2) / tileSize).toInt() + 1
+    val cStart = (((viewLeft - wall) / tileSize).toInt() - 1).coerceIn(0, cols)
+    val cEnd = (((viewRight - wall) / tileSize).toInt() + 1).coerceIn(0, cols)
+    val rStart = (((viewTop - wall) / tileSize).toInt() - 1).coerceIn(0, rows)
+    val rEnd = (((viewBottom - wall) / tileSize).toInt() + 1).coerceIn(0, rows)
     val mortarColor = Color.Black.copy(alpha = 0.36f)
     val highlightColor = Color.White.copy(alpha = 0.05f)
 
-    for (r in 0 until rows) {
-        for (c in 0 until cols) {
+    for (r in rStart until rEnd) {
+        for (c in cStart until cEnd) {
             val tx = wall + c * tileSize
             val ty = wall + r * tileSize
             val w = (engine.worldWidth - wall - tx).coerceAtMost(tileSize)
@@ -227,15 +247,17 @@ private fun DrawScope.drawDungeonFloorAndWalls(engine: RoguelikeEngine) {
         Offset(engine.worldWidth - wall - 24f, engine.worldHeight - wall - 24f)
     )
     for (pos in brazierPositions) {
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(accent.copy(alpha = 0.28f * flicker), Color.Transparent),
-                center = pos,
-                radius = 96f * flicker
-            ),
-            radius = 96f * flicker,
-            center = pos
-        )
+        if (!powerSaveMode) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent.copy(alpha = 0.28f * flicker), Color.Transparent),
+                    center = pos,
+                    radius = 96f * flicker
+                ),
+                radius = 96f * flicker,
+                center = pos
+            )
+        }
         drawCircle(color = Color(0xFF1A1426), radius = 10f, center = pos)
         drawCircle(color = accent.copy(alpha = 0.9f), radius = 5f * flicker, center = pos)
     }
@@ -275,8 +297,15 @@ private fun DrawScope.drawHazardZones(engine: RoguelikeEngine) {
     }
 }
 
-private fun DrawScope.drawFloorDecals(engine: RoguelikeEngine) {
+private fun DrawScope.drawFloorDecals(
+    engine: RoguelikeEngine,
+    viewLeft: Float,
+    viewRight: Float,
+    viewTop: Float,
+    viewBottom: Float
+) {
     for (d in engine.floorDecals) {
+        if (d.x < viewLeft || d.x > viewRight || d.y < viewTop || d.y > viewBottom) continue
         val alpha = (d.life / d.maxLife).coerceIn(0f, 1f) * 0.62f
         val c = Color(d.colorHex)
         drawOval(
@@ -511,10 +540,17 @@ private fun DrawScope.drawAimTrajectoryPreview(engine: RoguelikeEngine) {
     }
 }
 
-private fun DrawScope.drawObstacles(engine: RoguelikeEngine) {
+private fun DrawScope.drawObstacles(
+    engine: RoguelikeEngine,
+    viewLeft: Float,
+    viewRight: Float,
+    viewTop: Float,
+    viewBottom: Float
+) {
     val wallColor = Color(engine.biome.wallHex)
     val accent = Color(engine.biome.accentHex)
     for (o in engine.obstacles) {
+        if (o.x + o.w < viewLeft || o.x > viewRight || o.y + o.h < viewTop || o.y > viewBottom) continue
         if (o.isCrystalWall) {
             // Player-constructed glowing cyan energy crystal barrier!
             drawRect(color = Color(0xFF00F0FF).copy(alpha = 0.28f), topLeft = Offset(o.x - 4f, o.y - 4f), size = Size(o.w + 8f, o.h + 8f))
@@ -660,32 +696,70 @@ private fun DrawScope.drawGroundDrops(engine: RoguelikeEngine) {
         drawCircle(color = rc, radius = 11f, center = Offset(eq.x, eq.y + bob))
         drawCircle(color = rc.copy(alpha = 0.9f), radius = 24f, center = Offset(eq.x, eq.y + bob), style = Stroke(width = 3f))
     }
+
+    // Ultra-rare Skill Book drops: gleaming pixel grimoire + arcane light pillar!
+    val bookBmp = PixelSpriteAtlas.skillBookDropSprite()
+    for (book in engine.groundSkillBooks) {
+        val rc = book.skill.rarity.color
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, rc.copy(alpha = 0.28f), rc.copy(alpha = 0.72f)),
+                startY = book.y - 200f,
+                endY = book.y + 12f
+            ),
+            topLeft = Offset(book.x - 14f, book.y - 200f),
+            size = Size(28f, 212f)
+        )
+        drawOval(
+            color = rc.copy(alpha = 0.65f),
+            topLeft = Offset(book.x - 22f, book.y + 12f),
+            size = Size(44f, 11f),
+            style = Stroke(width = 2.5f)
+        )
+        drawImage(
+            image = bookBmp,
+            dstOffset = IntOffset((book.x - 22f).toInt(), (book.y - 24f + bob).toInt()),
+            dstSize = IntSize(44, 44),
+            filterQuality = FilterQuality.None
+        )
+    }
 }
 
-private fun DrawScope.drawPickups(engine: RoguelikeEngine) {
-    val bob = sin(engine.elapsedTime * 7f) * 2.5f
+private fun DrawScope.drawPickups(
+    engine: RoguelikeEngine,
+    viewLeft: Float,
+    viewRight: Float,
+    viewTop: Float,
+    viewBottom: Float,
+    powerSaveMode: Boolean
+) {
+    val bob = sin(engine.elapsedTime * 7f) * 2.8f
     for (item in engine.pickups) {
+        if (item.x < viewLeft || item.x > viewRight || item.y < viewTop || item.y > viewBottom) continue
         val color = when (item.kind) {
             PickupKind.GOLD -> Color(0xFFFFB830)
             PickupKind.ENERGY -> Color(0xFF00F0FF)
             PickupKind.HEAL -> Color(0xFF2EE59D)
             PickupKind.SHARD -> Color(0xFFB366FF)
         }
-        drawCircle(color = color.copy(alpha = 0.32f), radius = 13f, center = Offset(item.x, item.y + bob))
-        drawRect(
-            color = Color(0xFF0A0814),
-            topLeft = Offset(item.x - 7f, item.y - 7f + bob),
-            size = Size(14f, 14f)
+        val bmp = PixelSpriteAtlas.dropSprite(item.kind)
+        val spriteSize = when (item.kind) {
+            PickupKind.SHARD, PickupKind.HEAL -> 32
+            else -> 28
+        }
+        drawOval(
+            color = Color.Black.copy(alpha = 0.42f),
+            topLeft = Offset(item.x - 10f, item.y + 10f),
+            size = Size(20f, 6f)
         )
-        drawRect(
-            color = color,
-            topLeft = Offset(item.x - 5f, item.y - 5f + bob),
-            size = Size(10f, 10f)
-        )
-        drawRect(
-            color = Color.White.copy(alpha = 0.85f),
-            topLeft = Offset(item.x - 3f, item.y - 3f + bob),
-            size = Size(3f, 3f)
+        if (!powerSaveMode) {
+            drawCircle(color = color.copy(alpha = 0.24f), radius = 16f, center = Offset(item.x, item.y + bob))
+        }
+        drawImage(
+            image = bmp,
+            dstOffset = IntOffset((item.x - spriteSize / 2f).toInt(), (item.y - spriteSize / 2f + bob).toInt()),
+            dstSize = IntSize(spriteSize, spriteSize),
+            filterQuality = FilterQuality.None
         )
     }
 }
@@ -1120,8 +1194,19 @@ private fun DrawScope.drawHitImpacts(engine: RoguelikeEngine) {
     }
 }
 
-private fun DrawScope.drawProjectiles(engine: RoguelikeEngine) {
+private fun DrawScope.drawProjectiles(
+    engine: RoguelikeEngine,
+    viewLeft: Float,
+    viewRight: Float,
+    viewTop: Float,
+    viewBottom: Float,
+    powerSaveMode: Boolean
+) {
     for (p in engine.projectiles) {
+        if (p.x < viewLeft && p.targetX < viewLeft) continue
+        if (p.x > viewRight && p.targetX > viewRight) continue
+        if (p.y < viewTop && p.targetY < viewTop) continue
+        if (p.y > viewBottom && p.targetY > viewBottom) continue
         val c = Color(p.colorHex)
         if (p.motionKind == ProjectileMotionKind.LOB_ARC || p.motionKind == ProjectileMotionKind.TERRAIN_CRYSTAL) {
             val progress = (1f - (p.life / p.maxLife.coerceAtLeast(0.05f))).coerceIn(0f, 1f)
@@ -1134,7 +1219,7 @@ private fun DrawScope.drawProjectiles(engine: RoguelikeEngine) {
             drawOval(color = Color.Black.copy(alpha = 0.42f), topLeft = Offset(p.x - 10f, p.y - 4f), size = Size(20f, 9f))
             // Elevated bomb / crystal orb flying over obstacles!
             val drawY = p.y - arcHeight
-            drawCircle(color = c.copy(alpha = 0.42f), radius = p.radius * 1.7f, center = Offset(p.x, drawY))
+            if (!powerSaveMode) drawCircle(color = c.copy(alpha = 0.42f), radius = p.radius * 1.7f, center = Offset(p.x, drawY))
             drawCircle(color = Color(0xFF14091E), radius = p.radius + 2.5f, center = Offset(p.x, drawY))
             drawCircle(color = c, radius = p.radius, center = Offset(p.x, drawY))
             drawCircle(color = Color.White, radius = p.radius * 0.45f, center = Offset(p.x, drawY))
@@ -1142,7 +1227,7 @@ private fun DrawScope.drawProjectiles(engine: RoguelikeEngine) {
         }
         if (p.motionKind == ProjectileMotionKind.BOOMERANG) {
             // Spinning neon chakram boomerang ring!
-            drawCircle(color = c.copy(alpha = 0.35f), radius = p.radius * 1.85f, center = Offset(p.x, p.y))
+            if (!powerSaveMode) drawCircle(color = c.copy(alpha = 0.35f), radius = p.radius * 1.85f, center = Offset(p.x, p.y))
             drawCircle(color = c, radius = p.radius * 1.25f, center = Offset(p.x, p.y), style = Stroke(width = 5f))
             drawCircle(color = Color.White, radius = p.radius * 0.55f, center = Offset(p.x, p.y), style = Stroke(width = 2.2f))
             continue
@@ -1153,17 +1238,17 @@ private fun DrawScope.drawProjectiles(engine: RoguelikeEngine) {
             drawLine(color = c.copy(alpha = 0.52f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 2.5f, cap = StrokeCap.Round)
             drawLine(color = Color.White, start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 0.9f, cap = StrokeCap.Round)
         } else if (!p.fromPlayer && p.radius >= 11.5f) {
-            drawCircle(color = c.copy(alpha = 0.34f), radius = p.radius * 1.75f, center = Offset(p.x, p.y))
+            if (!powerSaveMode) drawCircle(color = c.copy(alpha = 0.34f), radius = p.radius * 1.75f, center = Offset(p.x, p.y))
             drawCircle(color = Color(0xFF14091E), radius = p.radius + 2.2f, center = Offset(p.x, p.y))
             drawCircle(color = c, radius = p.radius, center = Offset(p.x, p.y))
             drawCircle(color = Color.White.copy(alpha = 0.92f), radius = p.radius * 0.45f, center = Offset(p.x, p.y))
         } else {
-            if (p.fromPlayer || (abs(p.vx) + abs(p.vy)) > 360f) {
+            if (!powerSaveMode && (p.fromPlayer || (abs(p.vx) + abs(p.vy)) > 360f)) {
                 val tailX = p.x - p.vx * 0.024f
                 val tailY = p.y - p.vy * 0.024f
                 drawLine(color = c.copy(alpha = 0.45f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 1.4f, cap = StrokeCap.Round)
             }
-            drawCircle(color = c.copy(alpha = 0.40f), radius = p.radius * 1.85f, center = Offset(p.x, p.y))
+            if (!powerSaveMode) drawCircle(color = c.copy(alpha = 0.40f), radius = p.radius * 1.85f, center = Offset(p.x, p.y))
             drawCircle(color = c, radius = p.radius, center = Offset(p.x, p.y))
             drawCircle(color = Color.White, radius = p.radius * 0.48f, center = Offset(p.x, p.y))
         }
@@ -1182,8 +1267,15 @@ private fun DrawScope.drawLightningBolts(engine: RoguelikeEngine) {
     }
 }
 
-private fun DrawScope.drawParticles(engine: RoguelikeEngine) {
+private fun DrawScope.drawParticles(
+    engine: RoguelikeEngine,
+    viewLeft: Float,
+    viewRight: Float,
+    viewTop: Float,
+    viewBottom: Float
+) {
     for (p in engine.particles) {
+        if (p.x < viewLeft || p.x > viewRight || p.y < viewTop || p.y > viewBottom) continue
         val alpha = (p.life / p.maxLife).coerceIn(0f, 1f)
         val c = Color(p.colorHex).copy(alpha = alpha)
         if (p.isStreak && (abs(p.vx) + abs(p.vy)) > 40f) {

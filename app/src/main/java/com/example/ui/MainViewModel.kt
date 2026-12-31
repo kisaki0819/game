@@ -78,6 +78,10 @@ class MainViewModel(
     val equipmentState: StateFlow<EquipmentStorageState> =
         settingsStore?.equipmentState ?: _fallbackEquipment.asStateFlow()
 
+    private val _fallbackClaimedAch = MutableStateFlow<Set<String>>(emptySet())
+    val claimedAchievementIds: StateFlow<Set<String>> =
+        settingsStore?.claimedAchievementIds ?: _fallbackClaimedAch.asStateFlow()
+
     private val _statusToast = MutableStateFlow<String?>(null)
     val statusToast: StateFlow<String?> = _statusToast.asStateFlow()
 
@@ -477,6 +481,8 @@ class MainViewModel(
                 aimStickOffsetY = 0f,
                 skillBtnOffsetX = 0f,
                 skillBtnOffsetY = 0f,
+                skill2BtnOffsetX = 0f,
+                skill2BtnOffsetY = 0f,
                 dashBtnOffsetX = 0f,
                 dashBtnOffsetY = 0f,
                 swapBtnOffsetX = 0f,
@@ -486,6 +492,36 @@ class MainViewModel(
             )
         }
         _statusToast.value = "按键布局已恢复默认"
+    }
+
+    fun addCustomBossBgmTracks(tracks: List<Pair<String, String>>) {
+        if (tracks.isEmpty()) return
+        updateControlSettings { cur ->
+            val existing = cur.customBossBgmUris.zip(cur.customBossBgmNames).toMutableList()
+            val seen = existing.map { it.first }.toMutableSet()
+            for ((uri, name) in tracks) {
+                if (uri.isNotBlank() && seen.add(uri)) {
+                    existing.add(uri to name.ifBlank { "自定义Boss音乐" })
+                }
+            }
+            val capped = existing.take(12)
+            cur.copy(
+                customBossBgmUris = capped.map { it.first },
+                customBossBgmNames = capped.map { it.second }
+            )
+        }
+        _statusToast.value = "已导入 ${tracks.size} 首 Boss 战音乐，将在 Boss 战随机播放！"
+    }
+
+    fun removeCustomBossBgmTrack(uri: String) {
+        updateControlSettings { cur ->
+            val filtered = cur.customBossBgmUris.zip(cur.customBossBgmNames).filterNot { it.first == uri }
+            cur.copy(
+                customBossBgmUris = filtered.map { it.first },
+                customBossBgmNames = filtered.map { it.second }
+            )
+        }
+        _statusToast.value = "已移除该 Boss 音乐"
     }
 
     fun saveMidRun(state: SavedRunState) {
@@ -784,6 +820,104 @@ class MainViewModel(
         }
     }
 
+    fun claimAchievementReward(achId: String) {
+        val ach = EventAndAchievementCatalog.achievements.firstOrNull { it.id == achId } ?: return
+        val profile = currentProfileOrDefault()
+        if (achId !in profile.unlockedAchievementIds && !isAchievementConditionMet(profile, ach)) {
+            _statusToast.value = "该成就尚未达成"
+            return
+        }
+        if (achId in claimedAchievementIds.value) {
+            _statusToast.value = "该成就奖励已领取"
+            return
+        }
+        val nextUnlocked = (profile.unlockedAchievementIds + achId).distinct()
+        val reward = ach.rewardShards
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "soulShards" to (profile.soulShards + reward),
+                    "unlockedAchievementIds" to nextUnlocked
+                )
+            ).onSuccess {
+                markAchievementsClaimedLocal(listOf(achId))
+                emitCelebration(
+                    kind = CelebrationKind.UPGRADE,
+                    title = "★ 成就达成 · ${ach.title}！",
+                    subtitle = "获得 +$reward 魂晶 · 称号「${ach.rewardTitle}」",
+                    accentColor = AmberGold
+                )
+                _statusToast.value = "领取成就「${ach.title}」奖励 +$reward 魂晶！"
+            }.onFailure {
+                _statusToast.value = "领取失败：${it.localizedMessage}"
+            }
+        }
+    }
+
+    fun claimAllAchievementRewards() {
+        val profile = currentProfileOrDefault()
+        val claimed = claimedAchievementIds.value
+        val claimable = EventAndAchievementCatalog.achievements.filter { ach ->
+            ach.id !in claimed && (ach.id in profile.unlockedAchievementIds || isAchievementConditionMet(profile, ach))
+        }
+        if (claimable.isEmpty()) {
+            _statusToast.value = "暂无可领取的成就奖励"
+            return
+        }
+        val totalReward = claimable.sumOf { it.rewardShards }
+        val ids = claimable.map { it.id }
+        val nextUnlocked = (profile.unlockedAchievementIds + ids).distinct()
+        viewModelScope.launch {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf(
+                    "soulShards" to (profile.soulShards + totalReward),
+                    "unlockedAchievementIds" to nextUnlocked
+                )
+            ).onSuccess {
+                markAchievementsClaimedLocal(ids)
+                emitCelebration(
+                    kind = CelebrationKind.FORGE_MYTHIC,
+                    title = "★ 一键领取 ${claimable.size} 项成就奖励！",
+                    subtitle = "总计入账 +$totalReward 魂晶",
+                    accentColor = AmberGold
+                )
+                _statusToast.value = "已领取 ${claimable.size} 项成就奖励，共 +$totalReward 魂晶！"
+            }.onFailure {
+                _statusToast.value = "领取失败：${it.localizedMessage}"
+            }
+        }
+    }
+
+    fun isAchievementConditionMet(profile: UserProfile, ach: com.example.game.catalog.AchievementSpec): Boolean {
+        val maxTalent = maxOf(
+            profile.atkLevel, profile.hpLevel, profile.critLevel, profile.energyLevel, profile.greedLevel
+        )
+        return ach.checkUnlocked(
+            profile.bestEndlessFloor,
+            profile.bestScore,
+            profile.totalKills,
+            profile.totalRuns,
+            profile.totalSyntheses,
+            profile.unlockedSkinIds.size,
+            playedCoopInSession,
+            maxTalent,
+            profile.unlockedHeroIds.size,
+            profile.unlockedPetIds.size,
+            equipmentState.value.stash.size,
+            controlSettings.value.bagLevel
+        )
+    }
+
+    private fun markAchievementsClaimedLocal(ids: Collection<String>) {
+        if (settingsStore != null) {
+            settingsStore.markAchievementsClaimed(ids)
+        } else {
+            _fallbackClaimedAch.value = _fallbackClaimedAch.value + ids
+        }
+    }
+
     private fun evaluateAchievements(
         profile: UserProfile,
         maxTalentOverride: Long? = null
@@ -792,7 +926,7 @@ class MainViewModel(
             profile.atkLevel, profile.hpLevel, profile.critLevel, profile.energyLevel, profile.greedLevel
         )
         val owned = profile.unlockedAchievementIds.toMutableList()
-        var bonusShards = 0L
+        var newlyUnlockedCount = 0
         for (ach in EventAndAchievementCatalog.achievements) {
             if (ach.id in owned) continue
             val unlocked = ach.checkUnlocked(
@@ -803,14 +937,21 @@ class MainViewModel(
                 profile.totalSyntheses,
                 profile.unlockedSkinIds.size,
                 playedCoopInSession,
-                maxTalent
+                maxTalent,
+                profile.unlockedHeroIds.size,
+                profile.unlockedPetIds.size,
+                equipmentState.value.stash.size,
+                controlSettings.value.bagLevel
             )
             if (unlocked) {
                 owned.add(ach.id)
-                bonusShards += ach.rewardShards
+                newlyUnlockedCount++
             }
         }
-        return owned to bonusShards
+        if (newlyUnlockedCount > 0) {
+            _statusToast.value = "★ 解锁 $newlyUnlockedCount 项新成就！前往【成就】页面领取魂晶奖励"
+        }
+        return owned to 0L
     }
 
     // --- ONLINE CO-OP ---

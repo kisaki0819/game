@@ -2,8 +2,11 @@ package com.example.game.engine
 
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.HeroSpec
+import com.example.game.catalog.InRunShopOffer
 import com.example.game.catalog.PetSpec
 import com.example.game.catalog.RoguelikeRelic
+import com.example.game.catalog.SkillCatalog
+import com.example.game.catalog.SkillSpec
 import com.example.game.catalog.SpireRandomEvent
 import com.example.game.catalog.WeaponInstance
 import com.example.game.render.EnemyKind
@@ -238,6 +241,13 @@ data class GroundEquipmentDrop(
     val equipment: com.example.game.catalog.EquipmentItem
 )
 
+data class GroundSkillBookDrop(
+    val id: Int,
+    val x: Float,
+    val y: Float,
+    val skill: SkillSpec
+)
+
 data class EnemyEntity(
     val id: Int,
     val kind: EnemyKind,
@@ -345,7 +355,11 @@ data class HudSnapshot(
     val skillCooldownRemaining: Float = 0f,
     val skillCooldownTotal: Float = 4.5f,
     val skillActiveTimer: Float = 0f,
+    val skill2CooldownRemaining: Float = 0f,
+    val skill2CooldownTotal: Float = 9.5f,
+    val skill2ActiveTimer: Float = 0f,
     val dashCooldownRemaining: Float = 0f,
+    val dashCooldownTotal: Float = 2.8f,
     val bossName: String? = null,
     val bossHp: Int = 0,
     val bossMaxHp: Int = 1,
@@ -368,6 +382,11 @@ data class HudSnapshot(
     val skinId: String = "iceya_default",
     val petName: String = "露娜",
     val teammateCount: Int = 0,
-    val synthesesCount: Int = 0
+    val synthesesCount: Int = 0,
+    val equippedSkill1: SkillSpec = SkillCatalog.defaultSkill1ForHero("iceya"),
+    val equippedSkill2: SkillSpec = SkillCatalog.defaultSkill2ForHero("iceya"),
+    val pendingSkillBook: SkillSpec? = null,
+    val merchantOffers: List<InRunShopOffer> = emptyList(),
+    val merchantRefreshCost: Int = 35
 )
 

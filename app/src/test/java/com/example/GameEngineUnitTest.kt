@@ -494,6 +494,171 @@ class GameEngineUnitTest {
         assertNotNull(summary)
         assertTrue("Short floor-1 run shard payout (${summary!!.shardsEarned}) should stay modest (<= 30)", summary.shardsEarned <= 30L)
     }
+
+    @Test
+    fun `center stick stops hero immediately and reverse pull has zero forward slide`() {
+        val iceya = HeroCatalog.heroById("iceya")
+        val engine = RoguelikeEngine(
+            hero = iceya,
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.CAMPAIGN,
+            meta = MetaBonuses(),
+            seed = 404L
+        )
+        engine.obstacles.clear()
+        engine.playerX = engine.worldWidth * 0.5f
+        engine.playerY = engine.worldHeight * 0.5f
+
+        // 1. Accelerate right to full top speed
+        engine.moveInputX = 1f
+        engine.moveInputY = 0f
+        repeat(55) { engine.step(0.016f) }
+        assertTrue("Hero should reach near top speed right", engine.playerVelX >= iceya.moveSpeed * 0.95f)
+
+        // 2. Drag stick into center deadzone (without releasing) -> must stop dead immediately on first tick!
+        engine.moveInputX = 0.10f
+        engine.moveInputY = 0.04f
+        engine.step(0.016f)
+        assertEquals("Dragging stick to center must stop X velocity immediately", 0f, engine.playerVelX, 0.001f)
+        assertEquals("Dragging stick to center must stop Y velocity immediately", 0f, engine.playerVelY, 0.001f)
+
+        // 3. Accelerate right to full top speed again, then snap reverse-pull left (-1, 0)
+        engine.moveInputX = 1f
+        engine.moveInputY = 0f
+        repeat(55) { engine.step(0.016f) }
+        val xBeforeReverse = engine.playerX
+
+        engine.moveInputX = -1f
+        engine.moveInputY = 0f
+        engine.step(0.016f)
+        assertTrue("Reverse-pull must immediately reverse velocity (< 0f) with zero forward slide, got ${engine.playerVelX}", engine.playerVelX < -30f)
+        assertTrue("Hero X must move left immediately on reverse-pull", engine.playerX < xBeforeReverse)
+
+        // Continuing left smoothly accelerates to full left top speed
+        repeat(55) { engine.step(0.016f) }
+        assertTrue("Hero should accelerate to full top speed left", engine.playerVelX <= -iceya.moveSpeed * 0.95f)
+    }
+
+    @Test
+    fun `dash cooldown is raised and all four heroes have distinct functional second active skills`() {
+        val skill2Names = HeroCatalog.heroes.map { it.skill2Name }.distinct()
+        assertEquals("All 4 heroes must have distinct Skill 2 names", 4, skill2Names.size)
+
+        var ultimateCasts = 0
+        val listener = object : com.example.game.audio.CombatFeedbackListener {
+            override fun onAttack(isMelee: Boolean) {}
+            override fun onHit(isCrit: Boolean) {}
+            override fun onKill(isBoss: Boolean) {}
+            override fun onPlayerHurt(tookHpDamage: Boolean, shieldBroken: Boolean) {}
+            override fun onSkillCast(isUltimate: Boolean) {
+                if (isUltimate) ultimateCasts++
+            }
+        }
+
+        for (hero in HeroCatalog.heroes) {
+            val engine = RoguelikeEngine(
+                hero = hero,
+                skinId = HeroCatalog.defaultSkinForHero(hero.id).id,
+                petSpec = HeroCatalog.petById("pet_wisp"),
+                mode = GameMode.ENDLESS,
+                meta = MetaBonuses(),
+                seed = 512L,
+                feedback = listener
+            )
+            // Verify raised dash cooldown (>= 2.5s base)
+            engine.triggerDash()
+            assertTrue("Dash cooldown (${engine.dashCooldown}) should be raised (>= 2.5s)", engine.dashCooldown >= 2.5f)
+
+            // Verify Skill 2 activates cooldown, HUD snapshot, and runs cleanly for 30 frames
+            engine.hp = (engine.maxHp * 0.5f).toInt()
+            engine.triggerSkill2()
+            assertTrue("${hero.id} Skill 2 must set cooldown > 0", engine.skill2Cooldown >= 8.0f)
+            val hud = engine.snapshotHud(60)
+            assertTrue("${hero.id} HudSnapshot must expose Skill 2 cooldown", hud.skill2CooldownRemaining > 0f)
+            assertTrue("${hero.id} HudSnapshot must expose dashCooldownTotal >= 2.5f", hud.dashCooldownTotal >= 2.5f)
+            repeat(30) { engine.step(0.016f) }
+        }
+        assertEquals("All 4 heroes' Skill 2 casts must trigger ultimate audio feedback", 4, ultimateCasts)
+    }
+
+    @Test
+    fun `ultra rare mythic and legendary gear odds and high-stakes pricing hold`() {
+        assertTrue(
+            "Mythic shop price should be hundreds of thousands (>= 300,000)",
+            com.example.game.catalog.EquipRarity.MYTHIC.shopPrice >= 300_000L
+        )
+        assertTrue(
+            "Legendary shop price should be high (>= 35,000)",
+            com.example.game.catalog.EquipRarity.LEGENDARY.shopPrice >= 35_000L
+        )
+        val rng = Random(20261231)
+        var mythicCount = 0
+        var legendaryCount = 0
+        repeat(10_000) {
+            val item = com.example.game.catalog.EquipmentCatalog.rollMysteryBox(rng)
+            if (item.rarity == com.example.game.catalog.EquipRarity.MYTHIC) mythicCount++
+            if (item.rarity == com.example.game.catalog.EquipRarity.LEGENDARY) legendaryCount++
+        }
+        assertTrue("Mythic mystery box rate must be a few per 10,000 (< 30/10000), got $mythicCount", mythicCount < 30)
+        assertTrue("Legendary mystery box rate must be under 1.5% (< 150/10000), got $legendaryCount", legendaryCount in 1..150)
+    }
+
+    @Test
+    fun `skill book library learning replaces skills and merchant stocks rare books`() {
+        assertEquals("SkillCatalog must contain 14 total skills", 14, com.example.game.catalog.SkillCatalog.allSkills.size)
+        assertEquals("SkillCatalog must contain 6 book-exclusive skills", 6, com.example.game.catalog.SkillCatalog.bookExclusiveSkills.size)
+
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 777L
+        )
+        // Learn a book-exclusive skill into Slot 1 and Slot 2, then execute both cleanly
+        val book1 = com.example.game.catalog.SkillCatalog.byId("sk_void_cataclysm")
+        val book2 = com.example.game.catalog.SkillCatalog.byId("sk_thunder_judgment")
+        engine.pendingSkillBook = book1
+        engine.learnPendingSkillBook(1)
+        assertEquals(book1.id, engine.equippedSkill1.id)
+        engine.triggerSkill()
+        assertTrue("Replaced Skill 1 must start cooldown", engine.skillCooldown > 0f)
+        repeat(20) { engine.step(0.016f) }
+
+        engine.pendingSkillBook = book2
+        engine.learnPendingSkillBook(2)
+        assertEquals(book2.id, engine.equippedSkill2.id)
+        engine.triggerSkill2()
+        assertTrue("Replaced Skill 2 must start cooldown", engine.skill2Cooldown > 0f)
+        repeat(20) { engine.step(0.016f) }
+
+        // Save/restore must preserve learned skills
+        val saved = engine.exportSaveState()
+        assertEquals(book1.id, saved.equippedSkill1Id)
+        assertEquals(book2.id, saved.equippedSkill2Id)
+
+        // Merchant stock over 200 refreshes should produce rare Skill Books
+        val rng = Random(4242)
+        var bookOffers = 0
+        repeat(200) {
+            val stock = com.example.game.catalog.SkillCatalog.generateInRunMerchantStock(floor = 3, rng = rng)
+            if (stock.any { it.skillBook != null }) bookOffers++
+        }
+        assertTrue("In-run merchant should occasionally stock rare Skill Books (5..40 of 200), got $bookOffers", bookOffers in 5..40)
+    }
+
+    @Test
+    fun `expanded 24 achievement catalog has rewards and titles`() {
+        val list = com.example.game.catalog.EventAndAchievementCatalog.achievements
+        assertEquals("Should have 24 achievements", 24, list.size)
+        assertTrue("All achievements must grant positive shard rewards", list.all { it.rewardShards > 0L })
+        assertTrue("All achievements must have non-blank categories and titles", list.all { it.category.isNotBlank() && it.rewardTitle.isNotBlank() })
+        val firstRun = list.first { it.id == "ach_first_run" }
+        assertTrue(firstRun.checkUnlocked(1L, 100L, 5L, 1L, 0L, 1, false, 0L, 1, 1, 0, 0))
+    }
 }
+
 
 

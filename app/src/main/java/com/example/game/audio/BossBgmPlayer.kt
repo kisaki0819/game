@@ -1,0 +1,315 @@
+package com.example.game.audio
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.media.MediaPlayer
+import android.net.Uri
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Dedicated Boss Fight Background Music (BGM) player.
+ *
+ * Priority order when a Boss appears:
+ * 1. If the player has imported custom Boss BGM audio files (via Settings SAF zero-permission picker),
+ *    picks one at random and loops it via Android MediaPlayer.
+ * 2. Otherwise (or if a custom URI cannot be opened), seamlessly plays one of 3 built-in high-energy
+ *    procedural chiptune-rock Boss themes on a low-overhead looping AudioTrack with dead-track recovery.
+ */
+class BossBgmPlayer(context: Context) {
+    private val appContext = context.applicationContext
+    private val released = AtomicBoolean(false)
+    private val playingBoss = AtomicBoolean(false)
+    private val paused = AtomicBoolean(false)
+
+    @Volatile var masterVolume: Float = 0.85f
+    @Volatile var bgmVolume: Float = 0.72f
+    @Volatile var customTrackUris: List<String> = emptyList()
+    @Volatile var currentTrackTitle: String? = null
+        private set
+
+    private var mediaPlayer: MediaPlayer? = null
+    private var synthThread: Thread? = null
+    private val synthStopFlag = AtomicBoolean(false)
+
+    private val builtInThemeNames = listOf(
+        "内置曲目 · 血月狂想曲",
+        "内置曲目 · 星界终焉曲",
+        "内置曲目 · 虚空机甲交响"
+    )
+
+    private fun effectiveVolume(): Float {
+        if (released.get() || paused.get()) return 0f
+        return (masterVolume.coerceIn(0f, 1f) * bgmVolume.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+    }
+
+    fun updateVolume(master: Float, bgm: Float) {
+        masterVolume = master.coerceIn(0f, 1f)
+        bgmVolume = bgm.coerceIn(0f, 1f)
+        val vol = effectiveVolume()
+        runCatching { mediaPlayer?.setVolume(vol, vol) }
+    }
+
+    /** Starts a randomly selected Boss BGM if not already active. */
+    fun startBossBgm() {
+        if (released.get()) return
+        if (!playingBoss.compareAndSet(false, true)) return
+        paused.set(false)
+
+        // 1. Try user-imported custom Boss music tracks first (random selection!)
+        val uris = customTrackUris
+        if (uris.isNotEmpty()) {
+            val shuffled = uris.shuffled(Random.Default)
+            for (rawUri in shuffled) {
+                if (tryStartMediaPlayer(rawUri)) {
+                    currentTrackTitle = "自定义 Boss BGM"
+                    return
+                }
+            }
+        }
+
+        // 2. Fallback to one of 3 built-in procedural chiptune-rock Boss themes
+        val themeIdx = Random.nextInt(builtInThemeNames.size)
+        currentTrackTitle = builtInThemeNames[themeIdx]
+        startProceduralTheme(themeIdx)
+    }
+
+    fun pauseBgm() {
+        paused.set(true)
+        runCatching {
+            if (mediaPlayer?.isPlaying == true) mediaPlayer?.pause()
+        }
+    }
+
+    fun resumeBgm() {
+        if (released.get() || !playingBoss.get()) return
+        paused.set(false)
+        val vol = effectiveVolume()
+        runCatching {
+            mediaPlayer?.let { mp ->
+                mp.setVolume(vol, vol)
+                if (!mp.isPlaying) mp.start()
+            }
+        }
+    }
+
+    fun stopBossBgm() {
+        if (!playingBoss.compareAndSet(true, false)) return
+        currentTrackTitle = null
+        stopInternal()
+    }
+
+    fun release() {
+        if (!released.compareAndSet(false, true)) return
+        playingBoss.set(false)
+        currentTrackTitle = null
+        stopInternal()
+    }
+
+    private fun stopInternal() {
+        synthStopFlag.set(true)
+        runCatching {
+            mediaPlayer?.let { mp ->
+                if (mp.isPlaying) mp.stop()
+                mp.release()
+            }
+        }
+        mediaPlayer = null
+        synthThread = null
+    }
+
+    private fun tryStartMediaPlayer(rawUri: String): Boolean {
+        return runCatching {
+            val uri = Uri.parse(rawUri)
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                setDataSource(appContext, uri)
+                isLooping = true
+                prepare()
+                val vol = effectiveVolume()
+                setVolume(vol, vol)
+                start()
+            }
+            mediaPlayer = mp
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun startProceduralTheme(themeIdx: Int) {
+        synthStopFlag.set(false)
+        val t = Thread({ runProceduralLoop(themeIdx) }, "spire-boss-bgm").apply {
+            isDaemon = true
+        }
+        synthThread = t
+        t.start()
+    }
+
+    private fun runProceduralLoop(themeIdx: Int) {
+        val sampleRate = 22050
+        val loopPcm = synthBossThemeLoop(themeIdx, sampleRate)
+        val chunkSamples = 1024
+        val outBuf = ShortArray(chunkSamples)
+        var cursor = 0
+        var track: AudioTrack? = null
+
+        try {
+            val minBuf = runCatching {
+                AudioTrack.getMinBufferSize(
+                    sampleRate,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+            }.getOrDefault(-1)
+            if (minBuf <= 0) return
+            val bufferBytes = maxOf(minBuf * 2, chunkSamples * 8)
+
+            while (!released.get() && !synthStopFlag.get() && playingBoss.get()) {
+                if (paused.get() || effectiveVolume() <= 0.005f) {
+                    runCatching {
+                        if (track?.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                            track?.pause()
+                            track?.flush()
+                        }
+                    }
+                    runCatching { Thread.sleep(80L) }
+                    continue
+                }
+
+                if (track == null || runCatching { track!!.state != AudioTrack.STATE_INITIALIZED }.getOrDefault(true)) {
+                    runCatching { track?.release() }
+                    track = runCatching {
+                        AudioTrack.Builder()
+                            .setAudioAttributes(
+                                AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_GAME)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                    .build()
+                            )
+                            .setAudioFormat(
+                                AudioFormat.Builder()
+                                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                    .setSampleRate(sampleRate)
+                                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                    .build()
+                            )
+                            .setTransferMode(AudioTrack.MODE_STREAM)
+                            .setBufferSizeInBytes(bufferBytes)
+                            .build()
+                    }.getOrNull()
+                    if (track == null || track.state != AudioTrack.STATE_INITIALIZED) {
+                        runCatching { Thread.sleep(150L) }
+                        continue
+                    }
+                }
+
+                if (runCatching { track!!.playState != AudioTrack.PLAYSTATE_PLAYING }.getOrDefault(true)) {
+                    val ok = runCatching { track!!.play() }.isSuccess
+                    if (!ok) {
+                        runCatching { track?.release() }
+                        track = null
+                        runCatching { Thread.sleep(100L) }
+                        continue
+                    }
+                }
+
+                val vol = effectiveVolume() * 0.55f
+                for (i in 0 until chunkSamples) {
+                    outBuf[i] = (loopPcm[cursor] * vol).toInt().coerceIn(-32767, 32767).toShort()
+                    cursor++
+                    if (cursor >= loopPcm.size) cursor = 0
+                }
+
+                val written = runCatching { track!!.write(outBuf, 0, chunkSamples) }.getOrDefault(-1)
+                if (written < 0) {
+                    runCatching { track?.release() }
+                    track = null
+                    runCatching { Thread.sleep(60L) }
+                }
+            }
+        } catch (_: Throwable) {
+            // Safe in headless/Robolectric environments
+        } finally {
+            runCatching {
+                if (track != null) {
+                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                        track.pause()
+                        track.flush()
+                        track.stop()
+                    }
+                    track.release()
+                }
+            }
+        }
+    }
+
+    /**
+     * Synthesizes a tight, high-energy 16-bit chiptune-rock Boss BGM loop (~5.3s seamless 16-beat bar)
+     * with driving bassline, arpeggiated anime-action lead, and kick/snare pulse.
+     */
+    private fun synthBossThemeLoop(themeIdx: Int, sampleRate: Int): ShortArray {
+        val stepDur = when (themeIdx) {
+            0 -> 0.145f // 155 BPM urgent crimson rhythm
+            1 -> 0.135f // 166 BPM astral speed
+            else -> 0.155f // 145 BPM heavy mecha march
+        }
+        val totalSteps = 32
+        val totalSamples = (totalSteps * stepDur * sampleRate).toInt()
+
+        val bassNotes = when (themeIdx) {
+            0 -> floatArrayOf(110f, 110f, 130.81f, 110f, 98f, 98f, 116.54f, 130.81f) // A minor
+            1 -> floatArrayOf(146.83f, 146.83f, 174.61f, 164.81f, 130.81f, 130.81f, 146.83f, 196f) // D minor
+            else -> floatArrayOf(82.41f, 82.41f, 98f, 110f, 92.5f, 92.5f, 110f, 123.47f) // E phrygian
+        }
+        val leadPattern = when (themeIdx) {
+            0 -> floatArrayOf(
+                440f, 523.25f, 659.25f, 587.33f, 523.25f, 659.25f, 783.99f, 659.25f,
+                392f, 493.88f, 587.33f, 523.25f, 440f, 523.25f, 659.25f, 880f
+            )
+            1 -> floatArrayOf(
+                587.33f, 698.46f, 880f, 783.99f, 698.46f, 659.25f, 587.33f, 523.25f,
+                587.33f, 783.99f, 880f, 1046.5f, 880f, 783.99f, 698.46f, 659.25f
+            )
+            else -> floatArrayOf(
+                329.63f, 392f, 493.88f, 440f, 392f, 329.63f, 349.23f, 392f,
+                493.88f, 587.33f, 659.25f, 587.33f, 493.88f, 440f, 392f, 329.63f
+            )
+        }
+        val rng = Random(themeIdx * 77 + 13)
+        return ShortArray(totalSamples) { i ->
+            val t = i.toFloat() / sampleRate
+            val step = ((t / stepDur).toInt()).coerceIn(0, totalSteps - 1)
+            val localT = t - step * stepDur
+
+            val bassFreq = bassNotes[(step / 2) % bassNotes.size]
+            val leadFreq = leadPattern[step % leadPattern.size]
+
+            // Punchy square-ish chiptune bass
+            val bassPhase = sin(2.0 * PI * bassFreq * t).toFloat()
+            val bass = (if (bassPhase >= 0f) 0.65f else -0.65f) * exp(-localT * 6.5f) * 0.42f
+
+            // Crisp anime-synth lead with harmonic overtone
+            val leadEnv = exp(-localT * 8.0f)
+            val leadWave = (sin(2.0 * PI * leadFreq * t) * 0.65 + sin(2.0 * PI * leadFreq * 2.0 * t) * 0.28).toFloat()
+            val lead = leadWave * leadEnv * 0.38f
+
+            // Kick on even beats, crisp hi-hat/snare on odd beats
+            val drum = when {
+                step % 4 == 0 -> sin(2.0 * PI * (125f * exp(-localT * 28f) + 42f) * localT).toFloat() * exp(-localT * 18f) * 0.55f
+                step % 4 == 2 -> (rng.nextFloat() * 2f - 1f) * exp(-localT * 32f) * 0.32f
+                else -> (rng.nextFloat() * 2f - 1f) * exp(-localT * 58f) * 0.14f
+            }
+
+            ((bass + lead + drum) * 23000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+}

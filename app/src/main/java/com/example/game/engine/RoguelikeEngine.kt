@@ -13,10 +13,13 @@ import com.example.game.catalog.EventOutcomeType
 import com.example.game.catalog.ForgeOutcome
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.HeroSpec
+import com.example.game.catalog.InRunShopOffer
 import com.example.game.catalog.PetAbilityType
 import com.example.game.catalog.PetSpec
 import com.example.game.catalog.RelicEffectType
 import com.example.game.catalog.RoguelikeRelic
+import com.example.game.catalog.SkillCatalog
+import com.example.game.catalog.SkillSpec
 import com.example.game.catalog.SpireRandomEvent
 import com.example.game.catalog.WeaponAffix
 import com.example.game.catalog.WeaponCatalog
@@ -24,6 +27,7 @@ import com.example.game.catalog.WeaponInstance
 import com.example.game.catalog.WeaponRarity
 import com.example.game.catalog.WeaponTrajectory
 import com.example.game.catalog.WeaponType
+import com.example.game.engine.skills.SkillExecutor
 import com.example.game.render.EnemyKind
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -80,6 +84,10 @@ class RoguelikeEngine(
     var fireCooldown = 0f
     var skillCooldown = 0f
     var skillActiveTimer = 0f
+    var skill2Cooldown = 0f
+    var skill2ActiveTimer = 0f
+    var equippedSkill1: SkillSpec = SkillCatalog.defaultSkill1ForHero(hero.id)
+    var equippedSkill2: SkillSpec = SkillCatalog.defaultSkill2ForHero(hero.id)
     var dashCooldown = 0f
     var dashActiveTimer = 0f
     var dashDirX = 1f
@@ -182,9 +190,15 @@ class RoguelikeEngine(
     val pickups = mutableListOf<PickupItem>()
     val groundDrops = mutableListOf<GroundWeaponDrop>()
     val groundEquipmentDrops = mutableListOf<GroundEquipmentDrop>()
+    val groundSkillBooks = mutableListOf<GroundSkillBookDrop>()
     val props = mutableListOf<InteractiveProp>()
     val remoteTeammates = mutableListOf<RemoteTeammateRender>()
     private val teammateFireTimers = HashMap<String, Float>()
+    var pendingSkillBook: SkillSpec? = null
+    var merchantOffers: MutableList<InRunShopOffer> = SkillCatalog.generateInRunMerchantStock(1, rng).toMutableList()
+    var merchantRefreshCount: Int = 0
+    val merchantRefreshCost: Int
+        get() = 35 + merchantRefreshCount * 20
 
     val pet = PetRuntime(petSpec, playerX - 42f, playerY + 28f)
 
@@ -292,7 +306,9 @@ class RoguelikeEngine(
         ownedRelicIds = ownedRelics.map { it.id },
         relicChoiceIds = relicChoices.map { it.id },
         cursedEnemyEnrage = cursedEnemyEnrage,
-        savedAtMillis = System.currentTimeMillis()
+        savedAtMillis = System.currentTimeMillis(),
+        equippedSkill1Id = equippedSkill1.id,
+        equippedSkill2Id = equippedSkill2.id
     )
 
     fun triggerAutoSave() {
@@ -333,6 +349,12 @@ class RoguelikeEngine(
             weapons.add(WeaponCatalog.createStartingWeapon(hero.startingWeaponId))
         }
         activeWeaponIndex = s.activeWeaponIndex.coerceIn(0, weapons.lastIndex)
+        if (s.equippedSkill1Id.isNotBlank()) {
+            equippedSkill1 = SkillCatalog.byId(s.equippedSkill1Id)
+        }
+        if (s.equippedSkill2Id.isNotBlank()) {
+            equippedSkill2 = SkillCatalog.byId(s.equippedSkill2Id)
+        }
 
         // Rebuild exact floor layout & state
         val forcedLayout = MapLayoutKind.entries.getOrNull(s.mapLayoutIndex) ?: MapLayoutKind.FOUR_PILLARS
@@ -379,98 +401,119 @@ class RoguelikeEngine(
             dashDirY = sin(playerAimAngle)
         }
         dashActiveTimer = 0.18f
-        dashCooldown = (1.6f * (1f - relicDashCdrBonus).coerceAtLeast(0.45f))
+        dashCooldown = (2.8f * (1f - relicDashCdrBonus).coerceAtLeast(0.50f))
         invulnTimer = max(invulnTimer, 0.28f + relicDashCdrBonus * 0.18f)
         spawnBurst(playerX, playerY, HeroCatalog.skinById(skinId).palette.glow, 10)
     }
 
     fun triggerSkill() {
         if (skillCooldown > 0f || isPaused || runSummary != null) return
-        val effectiveCd = hero.skillCooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.4f)
+        val effectiveCd = equippedSkill1.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.4f)
         skillCooldown = effectiveCd
         attackPoseTimer = 0.34f
         playerActionState = PlayerActionState.ATTACK
-        val glow = HeroCatalog.skinById(skinId).palette.glow
+        SkillExecutor.execute(this, equippedSkill1, isSlot2 = false)
+        feedback?.onSkillCast(isUltimate = false)
+    }
 
-        when (hero.id) {
-            "iceya" -> {
-                skillActiveTimer = 0.45f
-                invulnTimer = max(invulnTimer, 0.65f)
-                dashDirX = cos(playerAimAngle)
-                dashDirY = sin(playerAimAngle)
-                dashActiveTimer = 0.24f
-                val dmg = (68 * totalAtkMultiplier()).toInt()
-                for (i in -1..1) {
-                    val angle = playerAimAngle + i * 0.35f
-                    slashArcs.add(SlashArc(playerX, playerY, angle, 146f, glow, 0.28f, 0.28f, i % 2 == 0))
-                    projectiles.add(
-                        Projectile(
-                            x = playerX, y = playerY,
-                            vx = cos(angle) * 780f, vy = sin(angle) * 780f,
-                            radius = 16f, damage = dmg, fromPlayer = true,
-                            colorHex = glow, life = 0.55f, piercing = true, crit = true
-                        )
-                    )
-                }
-                damageEnemiesInRadius(playerX, playerY, 160f, dmg, glow, true)
-                addImpactShake(11f, cos(playerAimAngle) * 10f, sin(playerAimAngle) * 10f)
-                feedback?.onAttack(isMelee = true)
-                showBanner("幻影闪斩！")
-            }
-            "lumina" -> {
-                skillActiveTimer = 5.0f
-                val dmg = (36 * totalAtkMultiplier()).toInt()
-                for (k in 0 until 8) {
-                    val a = k * (PI.toFloat() * 2f / 8f)
-                    projectiles.add(
-                        Projectile(
-                            x = playerX, y = playerY,
-                            vx = cos(a) * 620f, vy = sin(a) * 620f,
-                            radius = 9f, damage = dmg, fromPlayer = true,
-                            colorHex = 0xFFFFB830.toInt(), life = 0.9f, homing = true
-                        )
-                    )
-                }
-                spawnBurst(playerX, playerY, 0xFFFF4D6D.toInt(), 20)
-                addImpactShake(7f)
-                feedback?.onAttack(isMelee = false)
-                showBanner("火力倾泻！")
-            }
-            "nova" -> {
-                skillActiveTimer = 1.4f
-                val dmg = (82 * totalAtkMultiplier()).toInt()
-                var hitCount = 0
-                for (enemy in enemies.toList()) {
-                    val d = hypot(enemy.x - playerX, enemy.y - playerY)
-                    if (d <= 330f) {
-                        val hitAngle = atan2(enemy.y - playerY, enemy.x - playerX)
-                        applyDamageToEnemy(enemy, dmg, isCrit = true, frost = true, ignite = false, vampiric = false, hitAngle = hitAngle, knockForce = 260f)
-                        lightningBolts.add(LightningBoltFx(playerX, playerY, enemy.x, enemy.y, 0xFFB366FF.toInt(), 0.34f))
-                        hitCount++
-                    }
-                }
-                slashArcs.add(SlashArc(playerX, playerY, 0f, 240f, 0xFFB366FF.toInt(), 0.35f, 0.35f))
-                addImpactShake(12f)
-                triggerScreenFlash(0xFFB366FF.toInt(), 0.18f)
-                showBanner(if (hitCount > 0) "星陨雷狱 · 命中 $hitCount！" else "星陨雷狱！")
-            }
-            "lilith" -> {
-                skillActiveTimer = 4.0f
-                shield = min(maxShield, shield + (maxShield * 0.55f).toInt())
-                val removedBullets = projectiles.count { !it.fromPlayer && hypot(it.x - playerX, it.y - playerY) < 260f }
-                projectiles.removeAll { !it.fromPlayer && hypot(it.x - playerX, it.y - playerY) < 260f }
-                val dmg = (58 * totalAtkMultiplier()).toInt()
-                damageEnemiesInRadius(playerX, playerY, 215f, dmg, 0xFFFF2E63.toInt(), true)
-                slashArcs.add(SlashArc(playerX, playerY, 0f, 215f, 0xFFFF2E63.toInt(), 0.32f, 0.32f))
-                addImpactShake(10f)
-                triggerScreenFlash(0xFFFF2E63.toInt(), 0.16f)
-                showBanner("猩红庇护 · 震碎 $removedBullets 弹幕！")
-            }
+    fun triggerSkill2() {
+        if (skill2Cooldown > 0f || isPaused || runSummary != null) return
+        val effectiveCd = equippedSkill2.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.45f)
+        skill2Cooldown = effectiveCd
+        attackPoseTimer = 0.42f
+        playerActionState = PlayerActionState.ATTACK
+        SkillExecutor.execute(this, equippedSkill2, isSlot2 = true)
+        feedback?.onSkillCast(isUltimate = true)
+    }
+
+    fun learnPendingSkillBook(slotIndex: Int) {
+        val book = pendingSkillBook ?: return
+        if (slotIndex == 1) {
+            equippedSkill1 = book
+            skillCooldown = 0f
+        } else {
+            equippedSkill2 = book
+            skill2Cooldown = 0f
         }
+        pendingSkillBook = null
+        isPaused = false
+        spawnBurst(playerX, playerY, book.accentColor.toArgb(), 26)
+        triggerScreenFlash(book.accentColor.toArgb(), 0.20f)
+        showBanner("★ 习得技能 [${book.rarity.label}] ${book.name}（替换槽位$slotIndex）！")
+        triggerAutoSave()
+    }
+
+    fun discardPendingSkillBook() {
+        val book = pendingSkillBook ?: return
+        pendingSkillBook = null
+        isPaused = false
+        gold += 45
+        runShards += 8
+        showBanner("分解秘籍《${book.name}》· 获得 +45金 +8魂晶")
+        triggerAutoSave()
+    }
+
+    fun buyMerchantOffer(offerId: String): Boolean {
+        val idx = merchantOffers.indexOfFirst { it.id == offerId && !it.sold }
+        if (idx < 0) return false
+        val offer = merchantOffers[idx]
+        if (gold < offer.goldPrice) {
+            showBanner("金币不足（需要 ${offer.goldPrice} 金币）")
+            return false
+        }
+        gold -= offer.goldPrice
+        merchantOffers[idx] = offer.copy(sold = true)
+        if (offer.skillBook != null) {
+            pendingSkillBook = offer.skillBook
+            isPaused = true
+            spawnBurst(playerX, playerY, offer.skillBook.accentColor.toArgb(), 24)
+            showBanner("★ 购得秘籍《${offer.skillBook.name}》！请选择替换技能槽")
+        } else {
+            val parts = mutableListOf<String>()
+            if (offer.healAmount > 0) {
+                hp = min(maxHp, hp + offer.healAmount)
+                parts.add("生命+${offer.healAmount}")
+            }
+            if (offer.shieldAmount > 0) {
+                shield = min(maxShield, shield + offer.shieldAmount)
+                parts.add("护盾回满")
+            }
+            if (offer.energyAmount > 0) {
+                energy = min(maxEnergy, energy + offer.energyAmount)
+                parts.add("能量+${offer.energyAmount}")
+            }
+            spawnBurst(playerX, playerY, offer.accentColor.toArgb(), 14)
+            showBanner("购入「${offer.title}」· ${parts.joinToString(" ")}")
+        }
+        triggerAutoSave()
+        return true
+    }
+
+    fun refreshMerchantShop(): Boolean {
+        val cost = merchantRefreshCost
+        if (gold < cost) {
+            showBanner("金币不足（刷新需要 $cost 金币）")
+            return false
+        }
+        gold -= cost
+        merchantRefreshCount++
+        merchantOffers = SkillCatalog.generateInRunMerchantStock(floor, rng).toMutableList()
+        val hasBook = merchantOffers.any { it.skillBook != null }
+        showBanner(if (hasBook) "★ 行商刷新出稀世技能书！" else "行商货架已刷新！")
+        triggerAutoSave()
+        return true
     }
 
     fun interactNearby(): Boolean {
         if (isPaused || runSummary != null) return false
+
+        val bookDrop = findNearbySkillBookDrop()
+        if (bookDrop != null) {
+            groundSkillBooks.removeAll { it.id == bookDrop.id }
+            pendingSkillBook = bookDrop.skill
+            isPaused = true
+            return true
+        }
 
         val drop = findNearbyWeaponDrop()
         if (drop != null) {
@@ -805,6 +848,9 @@ class RoguelikeEngine(
         pickups.clear()
         groundDrops.clear()
         groundEquipmentDrops.clear()
+        groundSkillBooks.clear()
+        merchantOffers = SkillCatalog.generateInRunMerchantStock(targetFloor, rng).toMutableList()
+        merchantRefreshCount = 0
         props.clear()
         obstacles.clear()
         hazardZones.clear()
@@ -1191,6 +1237,8 @@ class RoguelikeEngine(
         fireCooldown = max(0f, fireCooldown - dt)
         skillCooldown = max(0f, skillCooldown - dt)
         skillActiveTimer = max(0f, skillActiveTimer - dt)
+        skill2Cooldown = max(0f, skill2Cooldown - dt)
+        skill2ActiveTimer = max(0f, skill2ActiveTimer - dt)
         dashCooldown = max(0f, dashCooldown - dt)
         dashActiveTimer = max(0f, dashActiveTimer - dt)
         if (bannerTimer > 0f) {
@@ -1284,50 +1332,50 @@ class RoguelikeEngine(
             frostHazardSlowTimer > 0f -> 0.74f
             else -> 1f
         }
-        val maxSpd = hero.moveSpeed * meta.moveSpeedMult * (1f + relicMoveSpeedBonus) * terrainMult
+        val skill2SpeedMult = if (
+            (equippedSkill2.id == "sk_sword_domain" && skill2ActiveTimer > 0f) ||
+            (equippedSkill1.id == "sk_sword_domain" && skillActiveTimer > 0f)
+        ) 1.26f else 1f
+        val maxSpd = hero.moveSpeed * meta.moveSpeedMult * (1f + relicMoveSpeedBonus) * terrainMult * skill2SpeedMult
+
+        // Center-rest deadzone (~8dp center zone): dragging stick to center OR releasing immediately stops the hero
+        val centerDeadzone = 0.20f
 
         if (dashActiveTimer > 0f) {
             val dashSpd = maxSpd * 2.55f
             playerVelX = dashDirX * dashSpd
             playerVelY = dashDirY * dashSpd
-        } else if (moveMagnitude >= 0.08f) {
+        } else if (moveMagnitude >= centerDeadzone) {
             val dirX = moveInputX / rawMag.coerceAtLeast(0.001f)
             val dirY = moveInputY / rawMag.coerceAtLeast(0.001f)
-            val targetSpeed = maxSpd * moveMagnitude
-            val targetVx = dirX * targetSpeed
-            val targetVy = dirY * targetSpeed
+            // Remap [centerDeadzone..1] -> [0.18..1] so edge-of-deadzone feels crisp and proportional
+            val effectiveMag = ((moveMagnitude - centerDeadzone) / (1f - centerDeadzone)).coerceIn(0.18f, 1f)
+            val targetSpeed = maxSpd * effectiveMag
 
-            // Responsive initial launch speed (34% of top speed) followed by smooth acceleration to top speed (~0.46s ramp)
             val curSpeed = hypot(playerVelX, playerVelY)
-            val initLaunchSpeed = maxSpd * 0.34f * moveMagnitude
-            if (curSpeed < initLaunchSpeed) {
+            val initLaunchSpeed = maxSpd * 0.34f * effectiveMag
+            val dot = if (curSpeed > 1f) (playerVelX * dirX + playerVelY * dirY) / curSpeed else 1f
+
+            if (curSpeed < initLaunchSpeed || dot < 0.25f) {
+                // Reverse-pull or sharp cutback (>75°): cancel opposite inertia IMMEDIATELY (zero forward slide!)
+                // and launch crisply in the new stick direction before accelerating up to max speed
                 playerVelX = dirX * initLaunchSpeed
                 playerVelY = dirY * initLaunchSpeed
             } else {
-                val dvx = targetVx - playerVelX
-                val dvy = targetVy - playerVelY
-                val diff = hypot(dvx, dvy)
-                val maxDelta = maxSpd * 1.45f * dt
-                if (diff <= maxDelta || diff < 0.5f) {
-                    playerVelX = targetVx
-                    playerVelY = targetVy
-                } else {
-                    playerVelX += (dvx / diff) * maxDelta
-                    playerVelY += (dvy / diff) * maxDelta
+                // Continuing or gently curving: steer velocity cleanly onto (dirX, dirY) while ramping speed smoothly
+                val accelStep = maxSpd * 1.45f * dt
+                val nextSpeed = when {
+                    curSpeed < targetSpeed -> min(targetSpeed, curSpeed + accelStep)
+                    curSpeed > targetSpeed -> max(targetSpeed, curSpeed - accelStep * 2.4f)
+                    else -> targetSpeed
                 }
+                playerVelX = dirX * nextSpeed
+                playerVelY = dirY * nextSpeed
             }
         } else {
-            // Crisp deceleration back to rest when stick is released
-            val curSpeed = hypot(playerVelX, playerVelY)
-            val decel = maxSpd * 5.8f * dt
-            if (curSpeed <= decel) {
-                playerVelX = 0f
-                playerVelY = 0f
-            } else {
-                val scale = (curSpeed - decel) / curSpeed
-                playerVelX *= scale
-                playerVelY *= scale
-            }
+            // Instant standstill when stick is returned to center or released
+            playerVelX = 0f
+            playerVelY = 0f
         }
 
         val vx = playerVelX
@@ -1335,7 +1383,7 @@ class RoguelikeEngine(
         val curSpeed = hypot(vx, vy)
         playerSpeedRatio = (curSpeed / maxSpd.coerceAtLeast(1f)).coerceIn(0f, 1f)
         val isSprinting = dashActiveTimer > 0f || playerSpeedRatio >= 0.72f
-        val isWalking = !isSprinting && (curSpeed > 18f || moveMagnitude >= 0.08f)
+        val isWalking = !isSprinting && (curSpeed > 18f || moveMagnitude >= centerDeadzone)
 
         // Resolve distinct character action module (IDLE / WALK / RUN / ATTACK)
         playerActionState = when {
@@ -1486,7 +1534,8 @@ class RoguelikeEngine(
         playerAimAngle = overrideAngle
         val wpn = activeWeapon
         val traj = wpn.template.trajectory
-        val overdrive = (hero.id == "lumina" && skillActiveTimer > 0f)
+        val overdrive = (equippedSkill1.id == "sk_bullet_storm" && skillActiveTimer > 0f) ||
+            (equippedSkill2.id == "sk_bullet_storm" && skill2ActiveTimer > 0f)
         val cost = if (overdrive) 0 else wpn.effectiveEnergyCost
         attackPoseTimer = 0.24f
         playerActionState = PlayerActionState.ATTACK
@@ -1748,7 +1797,9 @@ class RoguelikeEngine(
                 ignite = burnProc,
                 chainLightning = WeaponAffix.CHAIN_LIGHTNING in affixes,
                 crit = isCrit,
-                vampiric = WeaponAffix.VAMPIRIC in affixes || (hero.id == "lilith" && skillActiveTimer > 0f),
+                vampiric = WeaponAffix.VAMPIRIC in affixes ||
+                    (equippedSkill1.id == "sk_crimson_aegis" && skillActiveTimer > 0f) ||
+                    (equippedSkill2.id == "sk_crimson_aegis" && skill2ActiveTimer > 0f),
                 executioner = WeaponAffix.EXECUTIONER in affixes,
                 isLaser = isLaser,
                 motionKind = motionKind,
@@ -2944,9 +2995,24 @@ class RoguelikeEngine(
         )
         if (equipDrop != null) {
             groundEquipmentDrops.add(GroundEquipmentDrop(nextEntityId++, e.x - 16f, e.y - 12f, equipDrop))
-            spawnBurst(e.x, e.y, equipDrop.rarity.color.toArgb(), 32)
+            spawnBurst(e.x, e.y, equipDrop.rarity.color.toArgb(), 26)
             triggerScreenFlash(equipDrop.rarity.color.toArgb(), 0.22f)
             showBanner("★ 极稀装备掉落！【${equipDrop.rarity.label}】${equipDrop.name}（走近拾取/自动入库）")
+        }
+
+        // Ultra-rare Skill Book drop from monsters (0.18% normal, 1.4% elite, 9% boss)
+        val bookDrop = SkillCatalog.tryRollMonsterSkillBook(
+            floor = floor,
+            isElite = e.isElite,
+            isBoss = e.isBoss,
+            luckBonus = meta.luckBonus,
+            rng = rng
+        )
+        if (bookDrop != null) {
+            groundSkillBooks.add(GroundSkillBookDrop(nextEntityId++, e.x + 18f, e.y + 12f, bookDrop))
+            spawnBurst(e.x, e.y, bookDrop.accentColor.toArgb(), 28)
+            triggerScreenFlash(bookDrop.accentColor.toArgb(), 0.24f)
+            showBanner("★ 秘籍掉落！【${bookDrop.rarity.label}】《${bookDrop.name}》技能书！")
         }
     }
 
@@ -3188,8 +3254,9 @@ class RoguelikeEngine(
     }
 
     private fun spawnBurst(x: Float, y: Float, colorHex: Int, count: Int) {
-        if (particles.size > 220) return
-        repeat(count) {
+        if (particles.size > 115) return
+        val cappedCount = count.coerceAtMost((120 - particles.size).coerceAtLeast(0))
+        repeat(cappedCount) {
             val a = rng.nextFloat() * (PI.toFloat() * 2f)
             val spd = 90f + rng.nextFloat() * 260f
             val life = 0.22f + rng.nextFloat() * 0.24f
@@ -3209,8 +3276,9 @@ class RoguelikeEngine(
     }
 
     private fun spawnDirectionalSparks(x: Float, y: Float, dirAngle: Float, colorHex: Int, count: Int, baseSpeed: Float) {
-        if (particles.size > 240) return
-        repeat(count) {
+        if (particles.size > 120) return
+        val cappedCount = count.coerceAtMost((125 - particles.size).coerceAtLeast(0))
+        repeat(cappedCount) {
             val spread = (rng.nextFloat() - 0.5f) * 1.15f
             val a = dirAngle + spread
             val spd = baseSpeed * (0.55f + rng.nextFloat() * 0.85f)
@@ -3252,6 +3320,10 @@ class RoguelikeEngine(
         return best
     }
 
+    fun findNearbySkillBookDrop(): GroundSkillBookDrop? =
+        groundSkillBooks.minByOrNull { hypot(it.x - playerX, it.y - playerY) }
+            ?.takeIf { hypot(it.x - playerX, it.y - playerY) < 86f }
+
     fun findNearbyWeaponDrop(): GroundWeaponDrop? =
         groundDrops.minByOrNull { hypot(it.x - playerX, it.y - playerY) }
             ?.takeIf { hypot(it.x - playerX, it.y - playerY) < 78f }
@@ -3268,11 +3340,34 @@ class RoguelikeEngine(
         bannerTimer = 2.4f
     }
 
+    // Internal bridges for modular SkillExecutor
+    internal fun totalAtkMultiplierInternal(): Float = totalAtkMultiplier()
+    internal fun damageEnemiesInRadiusInternal(cx: Float, cy: Float, radius: Float, dmg: Int, colorHex: Int, crit: Boolean) =
+        damageEnemiesInRadius(cx, cy, radius, dmg, colorHex, crit)
+    internal fun applyDamageToEnemyInternal(
+        enemy: EnemyEntity,
+        dmg: Int,
+        isCrit: Boolean,
+        frost: Boolean,
+        ignite: Boolean,
+        vampiric: Boolean,
+        hitAngle: Float = playerAimAngle,
+        knockForce: Float = 160f,
+        accentColorHex: Int = 0xFFFFB830.toInt()
+    ) = applyDamageToEnemy(enemy, dmg, isCrit, frost, ignite, vampiric, hitAngle, knockForce, accentColorHex)
+    internal fun spawnBurstInternal(x: Float, y: Float, colorHex: Int, count: Int) = spawnBurst(x, y, colorHex, count)
+    internal fun addImpactShakeInternal(shake: Float, kickX: Float = 0f, kickY: Float = 0f) = addImpactShake(shake, kickX, kickY)
+    internal fun triggerScreenFlashInternal(colorHex: Int, alpha: Float) = triggerScreenFlash(colorHex, alpha)
+    internal fun showBannerInternal(msg: String) = showBanner(msg)
+    internal fun collidesObstacleInternal(x: Float, y: Float, r: Float): Boolean = collidesObstacle(x, y, r)
+
     fun snapshotHud(currentFps: Int): HudSnapshot {
         val boss = enemies.firstOrNull { it.isBoss }
+        val bookDrop = findNearbySkillBookDrop()
         val drop = findNearbyWeaponDrop()
         val prop = findNearbyProp()
         val prompt = when {
+            bookDrop != null -> "研习技能书 · ${bookDrop.skill.name}"
             drop != null -> "拾取 ${drop.weapon.rarity.label}·${drop.weapon.template.name}"
             prop != null -> "互动 · ${prop.label}"
             else -> null
@@ -3300,9 +3395,13 @@ class RoguelikeEngine(
             activeWeaponIndex = activeWeaponIndex,
             maxBagSlots = maxBagSlots,
             skillCooldownRemaining = skillCooldown,
-            skillCooldownTotal = (hero.skillCooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.4f)),
+            skillCooldownTotal = (equippedSkill1.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.4f)),
             skillActiveTimer = skillActiveTimer,
+            skill2CooldownRemaining = skill2Cooldown,
+            skill2CooldownTotal = (equippedSkill2.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.45f)),
+            skill2ActiveTimer = skill2ActiveTimer,
             dashCooldownRemaining = dashCooldown,
+            dashCooldownTotal = (2.8f * (1f - relicDashCdrBonus).coerceAtLeast(0.50f)),
             bossName = if (boss != null) bossDisplayName(boss.kind) else null,
             bossHp = boss?.hp ?: 0,
             bossMaxHp = boss?.maxHp ?: 1,
@@ -3325,7 +3424,12 @@ class RoguelikeEngine(
             skinId = skinId,
             petName = petSpec.name,
             teammateCount = remoteTeammates.size,
-            synthesesCount = synthesesCount
+            synthesesCount = synthesesCount,
+            equippedSkill1 = equippedSkill1,
+            equippedSkill2 = equippedSkill2,
+            pendingSkillBook = pendingSkillBook,
+            merchantOffers = merchantOffers.toList(),
+            merchantRefreshCost = merchantRefreshCost
         )
     }
 }

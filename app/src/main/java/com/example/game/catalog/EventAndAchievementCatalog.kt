@@ -77,8 +77,23 @@ data class AchievementSpec(
     val id: String,
     val title: String,
     val desc: String,
+    val category: String,
     val rewardShards: Long,
-    val checkUnlocked: (bestFloor: Long, bestScore: Long, totalKills: Long, totalRuns: Long, totalSynth: Long, unlockedSkins: Int, playedCoop: Boolean, maxTalent: Long) -> Boolean
+    val rewardTitle: String = "",
+    val checkUnlocked: (
+        bestFloor: Long,
+        bestScore: Long,
+        totalKills: Long,
+        totalRuns: Long,
+        totalSynth: Long,
+        unlockedSkins: Int,
+        playedCoop: Boolean,
+        maxTalent: Long,
+        unlockedHeroes: Int,
+        unlockedPets: Int,
+        equipmentCount: Int,
+        bagLevel: Int
+    ) -> Boolean
 )
 
 object EventAndAchievementCatalog {
@@ -238,17 +253,36 @@ object EventAndAchievementCatalog {
     fun relicById(id: String): RoguelikeRelic? = relics.firstOrNull { it.id == id }
 
     val achievements: List<AchievementSpec> = listOf(
-        AchievementSpec("ach_first_run", "初入地牢", "完成首场尖塔冒险", 40L) { _, _, _, runs, _, _, _, _ -> runs >= 1 },
-        AchievementSpec("ach_floor_3", "血月破门", "杀入第 3 层", 70L) { floor, _, _, _, _, _, _, _ -> floor >= 3 },
-        AchievementSpec("ach_floor_8", "尖塔登顶", "通关第 8 层星界王座", 140L) { floor, _, _, _, _, _, _, _ -> floor >= 8 },
-        AchievementSpec("ach_endless_15", "深渊常客", "无尽模式抵达第 15 层", 220L) { floor, _, _, _, _, _, _, _ -> floor >= 15 },
-        AchievementSpec("ach_kills_50", "热身完毕", "累计击败 50 只怪物", 50L) { _, _, kills, _, _, _, _, _ -> kills >= 50 },
-        AchievementSpec("ach_kills_300", "无双割草", "累计击败 300 只怪物", 140L) { _, _, kills, _, _, _, _, _ -> kills >= 300 },
-        AchievementSpec("ach_synth_1", "首次熔铸", "合成 1 把高阶武器", 60L) { _, _, _, _, synth, _, _, _ -> synth >= 1 },
-        AchievementSpec("ach_synth_5", "神兵大师", "累计合成 5 把武器", 150L) { _, _, _, _, synth, _, _, _ -> synth >= 5 },
-        AchievementSpec("ach_score_20k", "积分狂人", "单局得分突破 20,000", 100L) { _, score, _, _, _, _, _, _ -> score >= 20000 },
-        AchievementSpec("ach_skins_3", "换装达人", "收藏 3 套角色时装", 120L) { _, _, _, _, _, skins, _, _ -> skins >= 3 },
-        AchievementSpec("ach_talent_5", "天赋觉醒", "任意天赋升至 Lv.5", 100L) { _, _, _, _, _, _, _, maxT -> maxT >= 5 },
-        AchievementSpec("ach_coop_ally", "并肩刷图", "体验一次联机合作", 90L) { _, _, _, _, _, _, coop, _ -> coop }
+        // 冒险深度 (Exploration)
+        AchievementSpec("ach_first_run", "初入地牢", "完成首场尖塔冒险", "冒险", 150L, "见习猎刃") { _, _, _, runs, _, _, _, _, _, _, _, _ -> runs >= 1 },
+        AchievementSpec("ach_runs_10", "身经百战", "累计完成 10 场尖塔出征", "冒险", 450L, "尖塔老兵") { _, _, _, runs, _, _, _, _, _, _, _, _ -> runs >= 10 },
+        AchievementSpec("ach_floor_3", "血月破门", "单局杀入第 3 层", "冒险", 240L, "破门先锋") { floor, _, _, _, _, _, _, _, _, _, _, _ -> floor >= 3 },
+        AchievementSpec("ach_floor_5", "深层突破", "单局杀入第 5 层", "冒险", 480L, "深层勇者") { floor, _, _, _, _, _, _, _, _, _, _, _ -> floor >= 5 },
+        AchievementSpec("ach_floor_8", "尖塔登顶", "通关第 8 层星界王座", "冒险", 1_200L, "星界征服者") { floor, _, _, _, _, _, _, _, _, _, _, _ -> floor >= 8 },
+        AchievementSpec("ach_endless_15", "深渊常客", "无尽模式抵达第 15 层", "冒险", 2_800L, "深渊行者") { floor, _, _, _, _, _, _, _, _, _, _, _ -> floor >= 15 },
+        AchievementSpec("ach_endless_25", "无尽传奇", "无尽模式抵达第 25 层", "冒险", 6_800L, "永恒主宰") { floor, _, _, _, _, _, _, _, _, _, _, _ -> floor >= 25 },
+
+        // 战斗杀敌 (Combat)
+        AchievementSpec("ach_kills_50", "热身完毕", "累计击败 50 只怪物", "战斗", 180L, "初露锋芒") { _, _, kills, _, _, _, _, _, _, _, _, _ -> kills >= 50 },
+        AchievementSpec("ach_kills_300", "无双割草", "累计击败 300 只怪物", "战斗", 520L, "弹幕清道夫") { _, _, kills, _, _, _, _, _, _, _, _, _ -> kills >= 300 },
+        AchievementSpec("ach_kills_1000", "千人斩", "累计击败 1,000 只怪物", "战斗", 1_600L, "血月修罗") { _, _, kills, _, _, _, _, _, _, _, _, _ -> kills >= 1000 },
+        AchievementSpec("ach_kills_3000", "魔物天敌", "累计击败 3,000 只怪物", "战斗", 4_200L, "灭世剑圣") { _, _, kills, _, _, _, _, _, _, _, _, _ -> kills >= 3000 },
+        AchievementSpec("ach_score_20k", "积分狂人", "单局得分突破 20,000", "战斗", 420L, "战局新星") { _, score, _, _, _, _, _, _, _, _, _, _ -> score >= 20_000 },
+        AchievementSpec("ach_score_80k", "殿堂高分", "单局得分突破 80,000", "战斗", 1_500L, "高分收割机") { _, score, _, _, _, _, _, _, _, _, _, _ -> score >= 80_000 },
+        AchievementSpec("ach_score_250k", "尖塔神话", "单局得分突破 250,000", "战斗", 5_000L, "霓虹传说") { _, score, _, _, _, _, _, _, _, _, _, _ -> score >= 250_000 },
+
+        // 锻造与养成 (Growth)
+        AchievementSpec("ach_synth_1", "首次熔铸", "局内成功锻造 1 把高阶武器", "养成", 220L, "星炉学徒") { _, _, _, _, synth, _, _, _, _, _, _, _ -> synth >= 1 },
+        AchievementSpec("ach_synth_5", "神兵大师", "累计成功锻造 5 把武器", "养成", 760L, "铁砧大师") { _, _, _, _, synth, _, _, _, _, _, _, _ -> synth >= 5 },
+        AchievementSpec("ach_synth_15", "传说铁匠", "累计成功锻造 15 把武器", "养成", 2_400L, "神话铸造师") { _, _, _, _, synth, _, _, _, _, _, _, _ -> synth >= 15 },
+        AchievementSpec("ach_talent_5", "天赋觉醒", "任意局外天赋升至 Lv.5", "养成", 420L, "潜能唤醒") { _, _, _, _, _, _, _, maxT, _, _, _, _ -> maxT >= 5 },
+        AchievementSpec("ach_talent_10", "满级潜能", "任意局外天赋升至 Lv.10", "养成", 1_800L, "极限突破者") { _, _, _, _, _, _, _, maxT, _, _, _, _ -> maxT >= 10 },
+        AchievementSpec("ach_bag_expand", "行囊扩容", "永久扩容至少 2 格武器背包", "养成", 460L, "次元行者") { _, _, _, _, _, _, _, _, _, _, _, bagLvl -> bagLvl >= 2 },
+
+        // 收藏与社交 (Collection)
+        AchievementSpec("ach_heroes_3", "小队集结", "解锁 3 名以上出战角色", "收藏", 900L, "剑姬指挥官") { _, _, _, _, _, _, _, _, heroes, _, _, _ -> heroes >= 3 },
+        AchievementSpec("ach_skins_3", "换装达人", "收藏 3 套以上角色时装", "收藏", 640L, "时尚潮人") { _, _, _, _, _, skins, _, _, _, _, _, _ -> skins >= 3 },
+        AchievementSpec("ach_pets_3", "萌宠成群", "解锁 3 位以上二次元宠物伙伴", "收藏", 960L, "星灵契约师") { _, _, _, _, _, _, _, _, _, pets, _, _ -> pets >= 3 },
+        AchievementSpec("ach_coop_ally", "并肩刷图", "体验一次联机或局域网合作", "社交", 380L, "默契拍档") { _, _, _, _, _, _, coop, _, _, _, _, _ -> coop }
     )
 }

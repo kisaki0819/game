@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -225,9 +226,9 @@ fun KeybindEditorModal(
                 modifier = Modifier.align(combatAnchor)
             )
 
-            // Skill Button
+            // Skill 1 Button
             DraggableControlPreview(
-                label = "技能",
+                label = "技能一",
                 accent = CyberCyan,
                 size = skillSize,
                 offsetX = sideSign * (146f * scale) + settings.skillBtnOffsetX,
@@ -239,6 +240,26 @@ fun KeybindEditorModal(
                         it.copy(
                             skillBtnOffsetX = (it.skillBtnOffsetX + dx).coerceIn(-240f, 240f),
                             skillBtnOffsetY = (it.skillBtnOffsetY + dy).coerceIn(-220f, 80f)
+                        )
+                    }
+                },
+                modifier = Modifier.align(combatAnchor)
+            )
+
+            // Skill 2 (Ultimate) Button
+            DraggableControlPreview(
+                label = "奥义",
+                accent = AmberGold,
+                size = skillSize,
+                offsetX = sideSign * (76f * scale) + settings.skill2BtnOffsetX,
+                offsetY = -(142f * scale) + settings.skill2BtnOffsetY,
+                icon = Icons.Default.Whatshot,
+                tag = "drag_skill2_btn",
+                onDragDelta = { dx, dy ->
+                    onUpdateSettings {
+                        it.copy(
+                            skill2BtnOffsetX = (it.skill2BtnOffsetX + dx).coerceIn(-240f, 240f),
+                            skill2BtnOffsetY = (it.skill2BtnOffsetY + dy).coerceIn(-220f, 140f)
                         )
                     }
                 },

@@ -1,5 +1,9 @@
 package com.example.ui
 
+import android.content.Intent
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,11 +26,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BatterySaver
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
@@ -35,6 +43,7 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -68,6 +77,7 @@ import com.example.data.LanRoomBeacon
 import com.example.data.LeaderboardEntry
 import com.example.data.PlayerControlSettings
 import com.example.data.UserProfile
+import com.example.game.catalog.AchievementSpec
 import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.HeroSpec
@@ -158,19 +168,34 @@ fun HeroAndSkinPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("出战角色", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
-                Text(
-                    text = "主动技：${selectedHero.skillName} · ${selectedHero.skillDesc}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("出战角色", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "技能一·${selectedHero.skillName}：${selectedHero.skillDesc}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyberCyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "奥义·${selectedHero.skill2Name} (${selectedHero.skill2Cooldown.toInt()}s)：${selectedHero.skill2Desc}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AmberGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
             Spacer(Modifier.height(6.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -756,35 +781,75 @@ fun CoopHubPanel(
 @Composable
 fun AchievementAndLeaderboardPanel(
     profile: UserProfile,
-    leaderboardState: UiState<List<LeaderboardEntry>>
+    leaderboardState: UiState<List<LeaderboardEntry>>,
+    claimedAchievementIds: Set<String>,
+    isConditionMet: (AchievementSpec) -> Boolean,
+    onClaimAchievement: (String) -> Unit,
+    onClaimAllAchievements: () -> Unit
 ) {
-    var showLeaderboard by remember { mutableStateOf(true) }
+    val claimableList = remember(profile, claimedAchievementIds) {
+        EventAndAchievementCatalog.achievements.filter { ach ->
+            ach.id !in claimedAchievementIds &&
+                (ach.id in profile.unlockedAchievementIds || isConditionMet(ach))
+        }
+    }
+    var showLeaderboard by remember { mutableStateOf(claimableList.isEmpty()) }
+    val unlockedCount = remember(profile) {
+        EventAndAchievementCatalog.achievements.count { ach ->
+            ach.id in profile.unlockedAchievementIds || isConditionMet(ach)
+        }
+    }
+    val claimableShardsTotal = claimableList.sumOf { it.rewardShards }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                onClick = { showLeaderboard = true },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (showLeaderboard) AmberGold else SpireSurfaceElevated,
-                    contentColor = if (showLeaderboard) SpireVoid else TextPrimary
-                ),
-                modifier = Modifier.height(48.dp).testTag("subtab_leaderboard")
-            ) {
-                Icon(Icons.Default.EmojiEvents, contentDescription = "战绩榜", modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("无尽战绩榜", fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { showLeaderboard = true },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (showLeaderboard) AmberGold else SpireSurfaceElevated,
+                        contentColor = if (showLeaderboard) SpireVoid else TextPrimary
+                    ),
+                    modifier = Modifier.height(48.dp).testTag("subtab_leaderboard")
+                ) {
+                    Icon(Icons.Default.EmojiEvents, contentDescription = "战绩榜", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("无尽战绩榜", fontWeight = FontWeight.Bold)
+                }
+                Button(
+                    onClick = { showLeaderboard = false },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (!showLeaderboard) ArcaneViolet else SpireSurfaceElevated,
+                        contentColor = if (!showLeaderboard) SpireVoid else TextPrimary
+                    ),
+                    modifier = Modifier.height(48.dp).testTag("subtab_achievements")
+                ) {
+                    Icon(Icons.Default.CheckCircle, contentDescription = "成就奖励", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (claimableList.isNotEmpty()) {
+                            "成就 ($unlockedCount/${EventAndAchievementCatalog.achievements.size}) · 可领${claimableList.size}!"
+                        } else {
+                            "成就 ($unlockedCount/${EventAndAchievementCatalog.achievements.size})"
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
-            Button(
-                onClick = { showLeaderboard = false },
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (!showLeaderboard) ArcaneViolet else SpireSurfaceElevated,
-                    contentColor = if (!showLeaderboard) SpireVoid else TextPrimary
-                ),
-                modifier = Modifier.height(48.dp).testTag("subtab_achievements")
-            ) {
-                Icon(Icons.Default.CheckCircle, contentDescription = "勋章", modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("勋章 (${profile.unlockedAchievementIds.size}/${EventAndAchievementCatalog.achievements.size})", fontWeight = FontWeight.Bold)
+            if (!showLeaderboard && claimableList.isNotEmpty()) {
+                Button(
+                    onClick = onClaimAllAchievements,
+                    colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
+                    modifier = Modifier.height(48.dp).testTag("claim_all_achievements_button")
+                ) {
+                    Icon(Icons.Default.CardGiftcard, contentDescription = "一键领取", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("一键领取 +${claimableShardsTotal}◆", fontWeight = FontWeight.Black)
+                }
             }
         }
 
@@ -849,30 +914,120 @@ fun AchievementAndLeaderboardPanel(
                 }
             }
         } else {
+            val sortedAchievements = remember(profile, claimedAchievementIds) {
+                EventAndAchievementCatalog.achievements.sortedBy { ach ->
+                    val met = ach.id in profile.unlockedAchievementIds || isConditionMet(ach)
+                    val claimed = ach.id in claimedAchievementIds
+                    when {
+                        met && !claimed -> 0 // Claimable first!
+                        !met -> 1            // In-progress next
+                        else -> 2            // Claimed last
+                    }
+                }
+            }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(EventAndAchievementCatalog.achievements, key = { it.id }) { ach ->
-                    val unlocked = ach.id in profile.unlockedAchievementIds
+                items(sortedAchievements, key = { it.id }) { ach ->
+                    val achieved = ach.id in profile.unlockedAchievementIds || isConditionMet(ach)
+                    val claimed = ach.id in claimedAchievementIds
+                    val borderColor = when {
+                        achieved && !claimed -> AmberGold
+                        claimed -> EmeraldVital.copy(alpha = 0.7f)
+                        else -> SpireBorder
+                    }
                     Surface(
-                        color = if (unlocked) EmeraldVital.copy(alpha = 0.14f) else SpireSurfaceElevated,
-                        border = BorderStroke(1.dp, if (unlocked) EmeraldVital else SpireBorder),
+                        color = when {
+                            achieved && !claimed -> AmberGold.copy(alpha = 0.14f)
+                            claimed -> EmeraldVital.copy(alpha = 0.10f)
+                            else -> SpireSurfaceElevated
+                        },
+                        border = BorderStroke(if (achieved && !claimed) 1.5.dp else 1.dp, borderColor),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(ach.title, style = MaterialTheme.typography.titleMedium, color = if (unlocked) EmeraldVital else TextPrimary, fontWeight = FontWeight.Bold)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        color = ArcaneViolet.copy(alpha = 0.22f),
+                                        shape = RoundedCornerShape(5.dp)
+                                    ) {
+                                        Text(
+                                            text = ach.category,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xFFD8B4FE),
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = ach.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = when {
+                                            achieved && !claimed -> AmberGold
+                                            claimed -> EmeraldVital
+                                            else -> TextPrimary
+                                        },
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (ach.rewardTitle.isNotBlank()) {
+                                        Surface(
+                                            color = CyberCyan.copy(alpha = 0.16f),
+                                            shape = RoundedCornerShape(5.dp)
+                                        ) {
+                                            Text(
+                                                text = "称号·${ach.rewardTitle}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = CyberCyan,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 Text(ach.desc, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                             }
-                            Text(
-                                text = if (unlocked) "已达成" else "+${ach.rewardShards} 魂晶",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (unlocked) EmeraldVital else AmberGold,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Spacer(Modifier.width(8.dp))
+                            when {
+                                achieved && !claimed -> {
+                                    Button(
+                                        onClick = { onClaimAchievement(ach.id) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = AmberGold, contentColor = SpireVoid),
+                                        shape = RoundedCornerShape(8.dp),
+                                        modifier = Modifier.height(48.dp).testTag("claim_ach_${ach.id}")
+                                    ) {
+                                        Text("领取 +${ach.rewardShards}◆", fontWeight = FontWeight.Black)
+                                    }
+                                }
+                                claimed -> {
+                                    Surface(
+                                        color = EmeraldVital.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, EmeraldVital.copy(alpha = 0.7f)),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "✓ 已领取",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = EmeraldVital,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                                else -> {
+                                    Text(
+                                        text = "+${ach.rewardShards}◆",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = AmberGold.copy(alpha = 0.85f),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -889,11 +1044,39 @@ fun SettingsPanel(
     onSelectTargetFps: (Int) -> Unit,
     onUpdateControlSettings: ((PlayerControlSettings) -> PlayerControlSettings) -> Unit,
     onOpenKeybindEditor: () -> Unit,
+    onImportCustomBossBgm: (List<Pair<String, String>>) -> Unit,
+    onRemoveCustomBossBgm: (String) -> Unit,
     onUpdateDisplayName: (String) -> Unit,
     onSignOut: (() -> Unit)? = null
 ) {
+    val context = LocalContext.current
     var nameDraft by remember(profile.displayName) { mutableStateOf(profile.displayName) }
     val fpsChoices = listOf(60, 120, 144, 240)
+
+    // Zero-permission SAF multi-audio picker (100% Google Play & Creator Program compliant)
+    val audioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val imported = uris.mapNotNull { uri ->
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
+                val displayName = runCatching {
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "自定义Boss音乐"
+                uri.toString() to displayName.substringBeforeLast('.')
+            }
+            if (imported.isNotEmpty()) {
+                onImportCustomBossBgm(imported)
+            }
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -917,7 +1100,7 @@ fun SettingsPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("总音量", style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.width(64.dp))
+                        Text("总音量", style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.width(72.dp))
                         Slider(
                             value = controlSettings.masterVolume,
                             onValueChange = { v -> onUpdateControlSettings { it.copy(masterVolume = v.coerceIn(0f, 1f)) } },
@@ -932,7 +1115,7 @@ fun SettingsPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("战斗音效", style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.width(64.dp))
+                        Text("战斗音效", style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.width(72.dp))
                         Slider(
                             value = controlSettings.sfxVolume,
                             onValueChange = { v -> onUpdateControlSettings { it.copy(sfxVolume = v.coerceIn(0f, 1f)) } },
@@ -941,6 +1124,21 @@ fun SettingsPanel(
                             modifier = Modifier.weight(1f).testTag("sfx_volume_slider")
                         )
                         Text("${(controlSettings.sfxVolume * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = CyberCyan, fontWeight = FontWeight.Bold, modifier = Modifier.width(42.dp))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text("Boss 音乐", style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.width(72.dp))
+                        Slider(
+                            value = controlSettings.bgmVolume,
+                            onValueChange = { v -> onUpdateControlSettings { it.copy(bgmVolume = v.coerceIn(0f, 1f)) } },
+                            valueRange = 0f..1f,
+                            colors = SliderDefaults.colors(thumbColor = ArcaneViolet, activeTrackColor = ArcaneViolet),
+                            modifier = Modifier.weight(1f).testTag("bgm_volume_slider")
+                        )
+                        Text("${(controlSettings.bgmVolume * 100).toInt()}%", style = MaterialTheme.typography.labelLarge, color = Color(0xFFD8B4FE), fontWeight = FontWeight.Bold, modifier = Modifier.width(42.dp))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -957,6 +1155,87 @@ fun SettingsPanel(
                             colors = SwitchDefaults.colors(checkedThumbColor = SpireVoid, checkedTrackColor = EmeraldVital),
                             modifier = Modifier.testTag("haptics_switch")
                         )
+                    }
+                }
+            }
+        }
+
+        // 1.5 Boss Fight Custom Music Card (Built-in 3 synth rock themes + User SAF import)
+        item {
+            val customPairs = remember(controlSettings.customBossBgmUris, controlSettings.customBossBgmNames) {
+                controlSettings.customBossBgmUris.zip(controlSettings.customBossBgmNames)
+            }
+            Surface(
+                color = SpireSurfaceElevated,
+                border = BorderStroke(1.dp, ArcaneViolet.copy(alpha = 0.72f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.MusicNote, contentDescription = "Boss战音乐", tint = Color(0xFFD8B4FE))
+                            Text("Boss 战音乐（随机轮播）", style = MaterialTheme.typography.titleMedium, color = Color(0xFFD8B4FE), fontWeight = FontWeight.Bold)
+                        }
+                        Button(
+                            onClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
+                            colors = ButtonDefaults.buttonColors(containerColor = ArcaneViolet, contentColor = TextPrimary),
+                            modifier = Modifier.height(48.dp).testTag("import_boss_bgm_button")
+                        ) {
+                            Icon(Icons.Default.MusicNote, contentDescription = "导入音乐", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("导入本地音乐", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Text(
+                        text = if (customPairs.isEmpty()) {
+                            "默认在 Boss 战随机播放 3 首内置像素摇滚曲目；你也可以导入手机里的 MP3/OGG/FLAC 音乐，Boss 战自动随机播放！"
+                        } else {
+                            "已导入 ${customPairs.size} 首自定义曲目，Boss 战将优先随机播放你的曲库："
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    if (customPairs.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            customPairs.forEachIndexed { idx, (uri, title) ->
+                                Surface(
+                                    color = SpireVoid.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.dp, ArcaneViolet.copy(alpha = 0.45f)),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "♪ ${idx + 1}. $title",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = CyberCyan,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = { onRemoveCustomBossBgm(uri) },
+                                            modifier = Modifier.testTag("remove_bgm_$idx")
+                                        ) {
+                                            Icon(
+                                                Icons.Default.DeleteOutline,
+                                                contentDescription = "移除曲目",
+                                                tint = CrimsonMoon
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1019,7 +1298,7 @@ fun SettingsPanel(
             }
         }
 
-        // 3. Refresh Rate Card
+        // 3. Refresh Rate & Power Optimization Card
         item {
             Surface(
                 color = SpireSurfaceElevated,
@@ -1029,11 +1308,11 @@ fun SettingsPanel(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Speed, contentDescription = "画面帧率", tint = CyberCyan)
-                        Text("画面帧率", style = MaterialTheme.typography.titleMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.Speed, contentDescription = "画面帧率与性能", tint = CyberCyan)
+                        Text("画面帧率与功耗优化", style = MaterialTheme.typography.titleMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
                     }
                     Text(
-                        text = "当前屏幕 ${displayInfo.activeRefreshRate.toInt()}Hz · 最高支持 ${displayInfo.maxSupportedRefreshRate.toInt()}Hz",
+                        text = "当前屏幕 ${displayInfo.activeRefreshRate.toInt()}Hz · 最高支持 ${displayInfo.maxSupportedRefreshRate.toInt()}Hz（已启用视野剔除与暂停休眠）",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -1052,6 +1331,29 @@ fun SettingsPanel(
                                 Text("${fps}Hz", fontWeight = FontWeight.Bold)
                             }
                         }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.BatterySaver, contentDescription = "省电模式", tint = EmeraldVital, modifier = Modifier.size(20.dp))
+                            Column {
+                                Text("低功耗省电渲染模式", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                                Text("锁定 60Hz 绘制并精简辉光叠加，显著降低发热与耗电", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                            }
+                        }
+                        Switch(
+                            checked = controlSettings.powerSaveMode,
+                            onCheckedChange = { checked -> onUpdateControlSettings { it.copy(powerSaveMode = checked) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = SpireVoid, checkedTrackColor = EmeraldVital),
+                            modifier = Modifier.testTag("power_save_switch")
+                        )
                     }
                 }
             }

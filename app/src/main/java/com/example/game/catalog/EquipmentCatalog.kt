@@ -25,10 +25,10 @@ enum class EquipRarity(
     val rerollBaseCost: Long,
     val shopPrice: Long
 ) {
-    RARE("精良", RarityRare, 1, 1.0f, 0.15f, 40L, 140L, 750L),
-    EPIC("史诗", RarityEpic, 2, 1.38f, 0.30f, 95L, 240L, 1350L),
-    LEGENDARY("传说", RarityLegendary, 3, 1.85f, 0.48f, 210L, 380L, 2400L),
-    MYTHIC("神话", RarityMythic, 4, 2.45f, 0.65f, 420L, 580L, 4200L)
+    RARE("精良", RarityRare, 1, 1.0f, 0.15f, 60L, 220L, 3_200L),
+    EPIC("史诗", RarityEpic, 2, 1.38f, 0.30f, 180L, 420L, 18_000L),
+    LEGENDARY("传说", RarityLegendary, 3, 1.85f, 0.48f, 900L, 950L, 88_000L),
+    MYTHIC("神话", RarityMythic, 4, 2.45f, 0.65f, 4_500L, 2_400L, 360_000L)
 }
 
 enum class EquipAffixType(
@@ -124,9 +124,15 @@ data class EquipmentStatTotals(
 )
 
 object EquipmentCatalog {
-    const val MYSTERY_BOX_PRICE = 680L
-    const val SHOP_REFRESH_PRICE = 150L
+    const val MYSTERY_BOX_PRICE = 1_800L
+    const val SHOP_REFRESH_PRICE = 600L
     const val MAX_STASH_SIZE = 48
+
+    // Authentic ultra-rare chase odds: Mythic = few per 10,000; Legendary = < 1%
+    const val MYSTERY_MYTHIC_RATE = 0.0006f      // 0.06% (万分之六)
+    const val MYSTERY_LEGENDARY_RATE = 0.0060f   // 0.60% (百分之零点六)
+    const val SHOP_MYTHIC_RATE = 0.0008f         // 0.08% (万分之八)
+    const val SHOP_LEGENDARY_RATE = 0.0080f      // 0.80% (百分之零点八)
 
     private val namesBySlot: Map<EquipSlot, List<String>> = mapOf(
         EquipSlot.HELMET to listOf("苍穹视界盔", "血月铁冠", "星骸角盔", "零号战术镜", "永夜王冠"),
@@ -143,8 +149,9 @@ object EquipmentCatalog {
     }
 
     /**
-     * Ultra-rare in-run drop chance:
-     * Normal enemy 0.8%, Elite 4.5%, Boss 18%, gently scaled by floor & luck.
+     * Ultra-rare in-run equipment drop:
+     * Drop trigger: Normal 0.6%, Elite 3.5%, Boss 15%.
+     * Rarity roll: Mythic = 0.04%~0.09% (万分之几), Legendary = 0.4%~0.9% (百分之零点几).
      */
     fun tryRollInRunDrop(
         floor: Int,
@@ -154,48 +161,66 @@ object EquipmentCatalog {
         rng: Random
     ): EquipmentItem? {
         val baseChance = when {
-            isBoss -> 0.18f
-            isElite -> 0.045f
-            else -> 0.008f
+            isBoss -> 0.15f
+            isElite -> 0.035f
+            else -> 0.006f
         }
-        val effectiveChance = (baseChance * (1f + floor * 0.025f + luckBonus * 0.6f)).coerceAtMost(
+        val effectiveChance = (baseChance * (1f + floor * 0.02f + luckBonus * 0.45f)).coerceAtMost(
             when {
-                isBoss -> 0.32f
-                isElite -> 0.09f
-                else -> 0.018f
+                isBoss -> 0.25f
+                isElite -> 0.065f
+                else -> 0.012f
             }
         )
         if (rng.nextFloat() > effectiveChance) return null
 
-        val rarityRoll = rng.nextFloat() + (if (isBoss) 0.16f else if (isElite) 0.06f else 0f) + floor * 0.008f
+        val r = rng.nextFloat()
+        val mythicChance = when {
+            isBoss -> 0.0009f
+            isElite -> 0.0006f
+            else -> 0.0004f
+        }
+        val legendaryChance = when {
+            isBoss -> 0.0090f
+            isElite -> 0.0065f
+            else -> 0.0040f
+        }
+        val epicChance = when {
+            isBoss -> 0.22f
+            isElite -> 0.16f
+            else -> 0.12f
+        }
         val rarity = when {
-            rarityRoll > 0.992f -> EquipRarity.MYTHIC
-            rarityRoll > 0.895f -> EquipRarity.LEGENDARY
-            rarityRoll > 0.60f -> EquipRarity.EPIC
+            r < mythicChance -> EquipRarity.MYTHIC
+            r < mythicChance + legendaryChance -> EquipRarity.LEGENDARY
+            r < mythicChance + legendaryChance + epicChance -> EquipRarity.EPIC
             else -> EquipRarity.RARE
         }
         return generateEquipment(slot = EquipSlot.entries[rng.nextInt(EquipSlot.entries.size)], rarity = rarity, rng = rng)
     }
 
+    /** Mystery box chase odds: Mythic 0.06% (6/10,000), Legendary 0.60%, Epic 16%, Rare 83.34%. */
     fun rollMysteryBox(rng: Random = Random.Default): EquipmentItem {
         val r = rng.nextFloat()
         val rarity = when {
-            r > 0.975f -> EquipRarity.MYTHIC
-            r > 0.87f -> EquipRarity.LEGENDARY
-            r > 0.54f -> EquipRarity.EPIC
+            r < MYSTERY_MYTHIC_RATE -> EquipRarity.MYTHIC
+            r < MYSTERY_MYTHIC_RATE + MYSTERY_LEGENDARY_RATE -> EquipRarity.LEGENDARY
+            r < MYSTERY_MYTHIC_RATE + MYSTERY_LEGENDARY_RATE + 0.16f -> EquipRarity.EPIC
             else -> EquipRarity.RARE
         }
         return generateEquipment(slot = EquipSlot.entries[rng.nextInt(EquipSlot.entries.size)], rarity = rarity, rng = rng)
     }
 
+    /** Black Market stock refresh: Mythic 0.08% (8/10,000), Legendary 0.80%, Epic 22%, Rare 77.12%. */
     fun generateBlackMarketStock(rng: Random = Random.Default): List<ShopEquipmentOffer> {
         val slots = EquipSlot.entries.shuffled(rng).take(3)
         return slots.mapIndexed { idx, slot ->
             val r = rng.nextFloat()
             val rarity = when {
-                idx == 2 && r > 0.82f -> EquipRarity.MYTHIC
-                idx == 2 || r > 0.55f -> EquipRarity.LEGENDARY
-                else -> EquipRarity.EPIC
+                r < SHOP_MYTHIC_RATE -> EquipRarity.MYTHIC
+                r < SHOP_MYTHIC_RATE + SHOP_LEGENDARY_RATE -> EquipRarity.LEGENDARY
+                r < SHOP_MYTHIC_RATE + SHOP_LEGENDARY_RATE + 0.22f -> EquipRarity.EPIC
+                else -> EquipRarity.RARE
             }
             val item = generateEquipment(slot = slot, rarity = rarity, rng = rng)
             ShopEquipmentOffer(

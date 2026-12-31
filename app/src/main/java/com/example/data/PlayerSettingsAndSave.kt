@@ -19,7 +19,11 @@ import org.json.JSONObject
 data class PlayerControlSettings(
     val masterVolume: Float = 0.85f,
     val sfxVolume: Float = 0.85f,
+    val bgmVolume: Float = 0.72f,
     val hapticsEnabled: Boolean = true,
+    val powerSaveMode: Boolean = false,
+    val customBossBgmUris: List<String> = emptyList(),
+    val customBossBgmNames: List<String> = emptyList(),
     val controlScale: Float = 1.0f,
     val leftHandedMode: Boolean = false,
     val moveStickOffsetX: Float = 0f,
@@ -28,6 +32,8 @@ data class PlayerControlSettings(
     val aimStickOffsetY: Float = 0f,
     val skillBtnOffsetX: Float = 0f,
     val skillBtnOffsetY: Float = 0f,
+    val skill2BtnOffsetX: Float = 0f,
+    val skill2BtnOffsetY: Float = 0f,
     val dashBtnOffsetX: Float = 0f,
     val dashBtnOffsetY: Float = 0f,
     val swapBtnOffsetX: Float = 0f,
@@ -109,7 +115,9 @@ data class SavedRunState(
     val ownedRelicIds: List<String>,
     val relicChoiceIds: List<String>,
     val cursedEnemyEnrage: Boolean,
-    val savedAtMillis: Long
+    val savedAtMillis: Long,
+    val equippedSkill1Id: String = "",
+    val equippedSkill2Id: String = ""
 ) {
     val gameMode: GameMode
         get() = GameMode.entries.firstOrNull { it.name == modeName } ?: GameMode.ENDLESS
@@ -120,6 +128,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     private val settingsKey = "settings_$userId"
     private val saveKey = "run_save_$userId"
     private val equipKey = "equipment_state_$userId"
+    private val claimedAchKey = "claimed_ach_$userId"
 
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<PlayerControlSettings> = _settings.asStateFlow()
@@ -129,6 +138,21 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
 
     private val _equipmentState = MutableStateFlow(loadEquipmentState())
     val equipmentState: StateFlow<EquipmentStorageState> = _equipmentState.asStateFlow()
+
+    private val _claimedAchievementIds = MutableStateFlow(loadClaimedAchievements())
+    val claimedAchievementIds: StateFlow<Set<String>> = _claimedAchievementIds.asStateFlow()
+
+    fun markAchievementsClaimed(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val next = _claimedAchievementIds.value + ids
+        _claimedAchievementIds.value = next
+        prefs.edit().putString(claimedAchKey, JSONArray(next.toList()).toString()).apply()
+    }
+
+    private fun loadClaimedAchievements(): Set<String> {
+        val raw = prefs.getString(claimedAchKey, null) ?: return emptySet()
+        return runCatching { JSONArray(raw).toStringList().toSet() }.getOrDefault(emptySet())
+    }
 
     fun updateSettings(transform: (PlayerControlSettings) -> PlayerControlSettings) {
         val next = transform(_settings.value)
@@ -160,6 +184,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 aimStickOffsetY = 0f,
                 skillBtnOffsetX = 0f,
                 skillBtnOffsetY = 0f,
+                skill2BtnOffsetX = 0f,
+                skill2BtnOffsetY = 0f,
                 dashBtnOffsetX = 0f,
                 dashBtnOffsetY = 0f,
                 swapBtnOffsetX = 0f,
@@ -184,7 +210,11 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
         val obj = JSONObject().apply {
             put("masterVolume", s.masterVolume.toDouble())
             put("sfxVolume", s.sfxVolume.toDouble())
+            put("bgmVolume", s.bgmVolume.toDouble())
             put("hapticsEnabled", s.hapticsEnabled)
+            put("powerSaveMode", s.powerSaveMode)
+            put("customBossBgmUris", JSONArray(s.customBossBgmUris))
+            put("customBossBgmNames", JSONArray(s.customBossBgmNames))
             put("controlScale", s.controlScale.toDouble())
             put("leftHandedMode", s.leftHandedMode)
             put("moveStickOffsetX", s.moveStickOffsetX.toDouble())
@@ -193,6 +223,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("aimStickOffsetY", s.aimStickOffsetY.toDouble())
             put("skillBtnOffsetX", s.skillBtnOffsetX.toDouble())
             put("skillBtnOffsetY", s.skillBtnOffsetY.toDouble())
+            put("skill2BtnOffsetX", s.skill2BtnOffsetX.toDouble())
+            put("skill2BtnOffsetY", s.skill2BtnOffsetY.toDouble())
             put("dashBtnOffsetX", s.dashBtnOffsetX.toDouble())
             put("dashBtnOffsetY", s.dashBtnOffsetY.toDouble())
             put("swapBtnOffsetX", s.swapBtnOffsetX.toDouble())
@@ -211,7 +243,11 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             PlayerControlSettings(
                 masterVolume = o.optDouble("masterVolume", 0.85).toFloat().coerceIn(0f, 1f),
                 sfxVolume = o.optDouble("sfxVolume", 0.85).toFloat().coerceIn(0f, 1f),
+                bgmVolume = o.optDouble("bgmVolume", 0.72).toFloat().coerceIn(0f, 1f),
                 hapticsEnabled = o.optBoolean("hapticsEnabled", true),
+                powerSaveMode = o.optBoolean("powerSaveMode", false),
+                customBossBgmUris = o.optJSONArray("customBossBgmUris").toStringList(),
+                customBossBgmNames = o.optJSONArray("customBossBgmNames").toStringList(),
                 controlScale = o.optDouble("controlScale", 1.0).toFloat().coerceIn(0.75f, 1.35f),
                 leftHandedMode = o.optBoolean("leftHandedMode", false),
                 moveStickOffsetX = o.optDouble("moveStickOffsetX", 0.0).toFloat(),
@@ -220,6 +256,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 aimStickOffsetY = o.optDouble("aimStickOffsetY", 0.0).toFloat(),
                 skillBtnOffsetX = o.optDouble("skillBtnOffsetX", 0.0).toFloat(),
                 skillBtnOffsetY = o.optDouble("skillBtnOffsetY", 0.0).toFloat(),
+                skill2BtnOffsetX = o.optDouble("skill2BtnOffsetX", 0.0).toFloat(),
+                skill2BtnOffsetY = o.optDouble("skill2BtnOffsetY", 0.0).toFloat(),
                 dashBtnOffsetX = o.optDouble("dashBtnOffsetX", 0.0).toFloat(),
                 dashBtnOffsetY = o.optDouble("dashBtnOffsetY", 0.0).toFloat(),
                 swapBtnOffsetX = o.optDouble("swapBtnOffsetX", 0.0).toFloat(),
@@ -273,6 +311,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("relicChoiceIds", JSONArray(r.relicChoiceIds))
             put("cursedEnemyEnrage", r.cursedEnemyEnrage)
             put("savedAtMillis", r.savedAtMillis)
+            put("equippedSkill1Id", r.equippedSkill1Id)
+            put("equippedSkill2Id", r.equippedSkill2Id)
         }
         prefs.edit().putString(saveKey, obj.toString()).apply()
     }
@@ -325,7 +365,9 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 ownedRelicIds = o.optJSONArray("ownedRelicIds").toStringList(),
                 relicChoiceIds = o.optJSONArray("relicChoiceIds").toStringList(),
                 cursedEnemyEnrage = o.optBoolean("cursedEnemyEnrage", false),
-                savedAtMillis = o.optLong("savedAtMillis", System.currentTimeMillis())
+                savedAtMillis = o.optLong("savedAtMillis", System.currentTimeMillis()),
+                equippedSkill1Id = o.optString("equippedSkill1Id", ""),
+                equippedSkill2Id = o.optString("equippedSkill2Id", "")
             )
         }.getOrNull()
     }

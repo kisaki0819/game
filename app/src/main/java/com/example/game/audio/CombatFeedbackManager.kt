@@ -19,6 +19,7 @@ interface CombatFeedbackListener {
     fun onHit(isCrit: Boolean)
     fun onKill(isBoss: Boolean)
     fun onPlayerHurt(tookHpDamage: Boolean, shieldBroken: Boolean)
+    fun onSkillCast(isUltimate: Boolean = false) {}
     fun onStopAttacking() {}
     fun onUpgradeSuccess() {}
     fun onForgeSuccess(isMythic: Boolean = false) {}
@@ -51,6 +52,7 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     )
 
     private val voices = ArrayList<ActiveVoice>(MAX_MIX_VOICES)
+    private val needsTrackRevalidate = AtomicBoolean(false)
     private var mixerThread: Thread? = null
 
     @Volatile var sfxEnabled: Boolean = true
@@ -83,6 +85,8 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     private val bossKillClip: ShortArray by lazy { synthKill(isBoss = true) }
     private val hurtClip: ShortArray by lazy { synthHurt(shieldBreak = false) }
     private val shieldBreakClip: ShortArray by lazy { synthHurt(shieldBreak = true) }
+    private val skillClip: ShortArray by lazy { synthSkillBurst(isUltimate = false) }
+    private val ultimateClip: ShortArray by lazy { synthSkillBurst(isUltimate = true) }
 
     // Dazzling UI & Forge harmonic PCM clips
     private val upgradeClip: ShortArray by lazy { synthUpgradeChime() }
@@ -133,6 +137,12 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
         vibrate(if (tookHpDamage) 58L else 28L, if (tookHpDamage) 200 else 120)
     }
 
+    override fun onSkillCast(isUltimate: Boolean) {
+        val vol = effectiveVolume(if (isUltimate) 0.88f else 0.74f)
+        if (vol > 0.005f) enqueueVoice(if (isUltimate) ultimateClip else skillClip, vol, isAttackVoice = false)
+        vibrate(if (isUltimate) 48L else 24L, if (isUltimate) 195 else 130)
+    }
+
     override fun onUpgradeSuccess() {
         val vol = effectiveVolume(0.76f)
         if (vol > 0.005f) enqueueVoice(upgradeClip, vol, isAttackVoice = false)
@@ -175,6 +185,18 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
         }
     }
 
+    /**
+     * Called when returning to gameplay after backgrounding/pausing so any AudioTrack
+     * reclaimed by Android AudioFlinger is seamlessly validated and recreated.
+     */
+    fun resumeAudio() {
+        if (released.get()) return
+        needsTrackRevalidate.set(true)
+        synchronized(mixerLock) {
+            (mixerLock as Object).notifyAll()
+        }
+    }
+
     private fun enqueueVoice(pcm: ShortArray, volume: Float, isAttackVoice: Boolean) {
         if (released.get()) return
         synchronized(mixerLock) {
@@ -200,11 +222,52 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
         thread.start()
     }
 
+    private fun createAudioTrack(bufferBytes: Int): AudioTrack? {
+        return runCatching {
+            val built = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_GAME)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(bufferBytes)
+                .build()
+            if (built.state == AudioTrack.STATE_INITIALIZED) {
+                built
+            } else {
+                runCatching { built.release() }
+                null
+            }
+        }.getOrNull()
+    }
+
+    private fun safeReleaseTrack(t: AudioTrack?) {
+        if (t == null) return
+        runCatching {
+            if (t.playState == AudioTrack.PLAYSTATE_PLAYING) {
+                t.pause()
+                t.flush()
+                t.stop()
+            }
+        }
+        runCatching { t.release() }
+    }
+
     private fun runMixerLoop() {
         var track: AudioTrack? = null
         val chunkSamples = 512
         val mixBuffer = ShortArray(chunkSamples)
         var idleChunks = 0
+        var consecutiveZeroWrites = 0
 
         try {
             val minBuf = runCatching {
@@ -216,48 +279,19 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
             }.getOrDefault(-1)
             if (minBuf <= 0) return
 
-            val bufferBytes = maxOf(minBuf, chunkSamples * 4)
-            track = runCatching {
-                AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .setBufferSizeInBytes(bufferBytes)
-                    .build()
-            }.getOrNull() ?: return
-
-            if (track.state != AudioTrack.STATE_INITIALIZED) return
-
+            // Generous buffer prevents underruns & AudioFlinger stalls under heavy frame spikes
+            val bufferBytes = maxOf(minBuf * 2, chunkSamples * 8)
             var playing = false
+
             while (!released.get()) {
                 var hasAudio = false
+                var shouldPauseAndWait = false
+
                 synchronized(mixerLock) {
                     if (voices.isEmpty()) {
                         idleChunks++
-                        if (idleChunks > 18) {
-                            if (playing) {
-                                runCatching {
-                                    track.pause()
-                                    track.flush()
-                                }
-                                playing = false
-                            }
-                            while (voices.isEmpty() && !released.get()) {
-                                runCatching { (mixerLock as Object).wait(500L) }
-                            }
-                            idleChunks = 0
-                            if (released.get()) return@synchronized
+                        if (idleChunks > IDLE_CHUNKS_BEFORE_PAUSE) {
+                            shouldPauseAndWait = true
                         }
                     } else {
                         idleChunks = 0
@@ -286,26 +320,113 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
                 }
 
                 if (released.get()) break
+
+                // Pause/sleep OUTSIDE mixerLock so game thread never stalls on AudioFlinger IPC!
+                if (shouldPauseAndWait) {
+                    if (playing && track != null) {
+                        val pauseOk = runCatching {
+                            track!!.pause()
+                            track!!.flush()
+                        }.isSuccess
+                        playing = false
+                        if (!pauseOk) {
+                            safeReleaseTrack(track)
+                            track = null
+                        }
+                    }
+                    synchronized(mixerLock) {
+                        while (voices.isEmpty() && !released.get() && !needsTrackRevalidate.get()) {
+                            runCatching { (mixerLock as Object).wait(500L) }
+                        }
+                        idleChunks = 0
+                    }
+                    if (released.get()) break
+                    if (needsTrackRevalidate.compareAndSet(true, false)) {
+                        // Force clean AudioTrack recreation on resume if system reclaimed audio session
+                        val unhealthy = track == null ||
+                            runCatching { track!!.state != AudioTrack.STATE_INITIALIZED }.getOrDefault(true)
+                        if (unhealthy) {
+                            safeReleaseTrack(track)
+                            track = null
+                            playing = false
+                        }
+                    }
+                    continue
+                }
+
+                if (needsTrackRevalidate.compareAndSet(true, false)) {
+                    val unhealthy = track == null ||
+                        runCatching { track!!.state != AudioTrack.STATE_INITIALIZED }.getOrDefault(true)
+                    if (unhealthy) {
+                        safeReleaseTrack(track)
+                        track = null
+                        playing = false
+                    }
+                }
+
                 if (hasAudio || playing) {
-                    if (!playing) {
-                        runCatching { track.play() }
+                    // Ensure we always have a live, initialized AudioTrack (auto-recreate if dead!)
+                    if (track == null || runCatching { track!!.state != AudioTrack.STATE_INITIALIZED }.getOrDefault(true)) {
+                        safeReleaseTrack(track)
+                        track = createAudioTrack(bufferBytes)
+                        playing = false
+                        consecutiveZeroWrites = 0
+                        if (track == null) {
+                            runCatching { Thread.sleep(120L) }
+                            continue
+                        }
+                    }
+
+                    val activeTrack = track!!
+                    val isCurrentlyPlaying = runCatching {
+                        activeTrack.playState == AudioTrack.PLAYSTATE_PLAYING
+                    }.getOrDefault(false)
+
+                    if (!playing || !isCurrentlyPlaying) {
+                        val started = runCatching {
+                            activeTrack.play()
+                            activeTrack.playState == AudioTrack.PLAYSTATE_PLAYING
+                        }.getOrDefault(false)
+                        if (!started) {
+                            // AudioTrack died or failed to enter PLAYSTATE_PLAYING — recreate immediately!
+                            safeReleaseTrack(activeTrack)
+                            track = null
+                            playing = false
+                            runCatching { Thread.sleep(80L) }
+                            continue
+                        }
                         playing = true
                     }
-                    val written = runCatching { track.write(mixBuffer, 0, chunkSamples) }.getOrDefault(-1)
+
+                    val written = runCatching {
+                        activeTrack.write(mixBuffer, 0, chunkSamples)
+                    }.getOrDefault(AudioTrack.ERROR_DEAD_OBJECT)
+
                     if (written < 0) {
-                        Thread.sleep(16L)
+                        // Dead object / route change / AudioFlinger reclaim -> discard & recreate automatically!
+                        safeReleaseTrack(activeTrack)
+                        track = null
+                        playing = false
+                        consecutiveZeroWrites = 0
+                        runCatching { Thread.sleep(40L) }
+                    } else if (written == 0) {
+                        consecutiveZeroWrites++
+                        if (consecutiveZeroWrites >= 8) {
+                            safeReleaseTrack(activeTrack)
+                            track = null
+                            playing = false
+                            consecutiveZeroWrites = 0
+                        }
+                        runCatching { Thread.sleep(16L) }
+                    } else {
+                        consecutiveZeroWrites = 0
                     }
                 }
             }
         } catch (_: Throwable) {
             // Gracefully handle headless/Robolectric or device audio interruptions without crashing
         } finally {
-            runCatching {
-                if (track != null) {
-                    if (track.playState == AudioTrack.PLAYSTATE_PLAYING) track.stop()
-                    track.release()
-                }
-            }
+            safeReleaseTrack(track)
             synchronized(mixerLock) {
                 mixerThread = null
             }
@@ -510,7 +631,25 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
         }
     }
 
+    /** Energetic anime-action power surge for Skill 1 & Ultimate Skill 2 */
+    private fun synthSkillBurst(isUltimate: Boolean): ShortArray {
+        val dur = if (isUltimate) 0.42f else 0.24f
+        val len = (sampleRate * dur).toInt()
+        val rng = Random(if (isUltimate) 808 else 809)
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            val env = exp(-t * if (isUltimate) 7.5f else 13f)
+            val sweep = if (isUltimate) 320f + t * 1850f else 480f + t * 1400f
+            val subBass = sin(2.0 * PI * (120f * exp(-t * 6f) + 52f) * t).toFloat() * 0.55f
+            val lead = (sin(2.0 * PI * sweep * t) * 0.55 + sin(2.0 * PI * sweep * 1.5 * t) * 0.28).toFloat()
+            val whoosh = (rng.nextFloat() * 2f - 1f) * exp(-t * 18f) * 0.35f
+            ((subBass + lead + whoosh) * env * 22000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
     companion object {
         private const val MAX_MIX_VOICES = 8
+        /** Keep AudioTrack warm for ~8 seconds (345 * 512 / 22050s) to avoid frequent pause/flush AudioFlinger stalls */
+        private const val IDLE_CHUNKS_BEFORE_PAUSE = 345
     }
 }

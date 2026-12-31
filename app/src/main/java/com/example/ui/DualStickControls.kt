@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -291,6 +292,9 @@ fun BoxScope.CustomizableCombatControls(
     skillName: String,
     skillCooldownRemaining: Float,
     skillCooldownTotal: Float,
+    skill2Name: String,
+    skill2CooldownRemaining: Float,
+    skill2CooldownTotal: Float,
     dashCooldownRemaining: Float,
     weaponCount: Int,
     maxBagSlots: Int,
@@ -300,6 +304,7 @@ fun BoxScope.CustomizableCombatControls(
     onAutoAimTap: () -> Unit,
     onManualAimChanged: (nx: Float, ny: Float, mag: Float, active: Boolean, inCancelZone: Boolean) -> Unit,
     onSkillClick: () -> Unit,
+    onSkill2Click: () -> Unit,
     onDashClick: () -> Unit,
     onSwapWeaponClick: () -> Unit,
     onInteractClick: () -> Unit,
@@ -367,9 +372,13 @@ fun BoxScope.CustomizableCombatControls(
             .offset { dpOffset(settings.aimStickOffsetX, settings.aimStickOffsetY) }
     )
 
-    // Active Hero Skill Ring Button
+    // Active Hero Skill 1 Ring Button
     SkillRingButton(
         skillName = skillName,
+        shortLabel = "技能一",
+        accent = CyberCyan,
+        icon = Icons.Default.AutoAwesome,
+        tag = "skill_button",
         cooldownRemaining = skillCooldownRemaining,
         cooldownTotal = skillCooldownTotal,
         size = skillSize,
@@ -380,6 +389,27 @@ fun BoxScope.CustomizableCombatControls(
                 dpOffset(
                     sideSign * (146f * scale) + settings.skillBtnOffsetX,
                     -4f + settings.skillBtnOffsetY
+                )
+            }
+    )
+
+    // Active Hero Skill 2 (Ultimate) Ring Button positioned ergonomically above Aim Stick
+    SkillRingButton(
+        skillName = skill2Name,
+        shortLabel = "奥义",
+        accent = AmberGold,
+        icon = Icons.Default.Whatshot,
+        tag = "skill2_button",
+        cooldownRemaining = skill2CooldownRemaining,
+        cooldownTotal = skill2CooldownTotal,
+        size = skillSize,
+        onClick = onSkill2Click,
+        modifier = Modifier
+            .align(combatAnchor)
+            .offset {
+                dpOffset(
+                    sideSign * (76f * scale) + settings.skill2BtnOffsetX,
+                    -(142f * scale) + settings.skill2BtnOffsetY
                 )
             }
     )
@@ -479,6 +509,10 @@ private fun ActionRoundButton(
 @Composable
 private fun SkillRingButton(
     skillName: String,
+    shortLabel: String,
+    accent: Color,
+    icon: ImageVector,
+    tag: String,
     cooldownRemaining: Float,
     cooldownTotal: Float,
     size: Dp,
@@ -490,16 +524,16 @@ private fun SkillRingButton(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = if (ready) CyberCyan.copy(alpha = 0.24f) else SpireSurface.copy(alpha = 0.82f),
-        border = BorderStroke(2.dp, if (ready) CyberCyan else ArcaneViolet.copy(alpha = 0.5f)),
+        color = if (ready) accent.copy(alpha = 0.24f) else SpireSurface.copy(alpha = 0.82f),
+        border = BorderStroke(2.dp, if (ready) accent else ArcaneViolet.copy(alpha = 0.5f)),
         modifier = modifier
             .size(size)
-            .testTag("skill_button")
+            .testTag(tag)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.size(size)) {
                 drawArc(
-                    color = CyberCyan,
+                    color = accent,
                     startAngle = -90f,
                     sweepAngle = 360f * progress,
                     useCenter = false,
@@ -508,8 +542,8 @@ private fun SkillRingButton(
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (ready) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = skillName, tint = CyberCyan, modifier = Modifier.size(22.dp))
-                    Text("技能", style = MaterialTheme.typography.labelSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
+                    Icon(icon, contentDescription = skillName, tint = accent, modifier = Modifier.size(22.dp))
+                    Text(shortLabel, style = MaterialTheme.typography.labelSmall, color = TextPrimary, fontWeight = FontWeight.Bold)
                 } else {
                     Text(
                         text = String.format("%.1f", cooldownRemaining),

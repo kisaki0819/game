@@ -595,7 +595,7 @@ private fun BlackMarketShopPane(
                         fontWeight = FontWeight.Black
                     )
                     Text(
-                        "随机开出 1 件精良～神话品质装备并附带随机词条。\n\n概率公示：\n• 精良 54% · 史诗 33%\n• 传说 10.5% · 神话 2.5%",
+                        "随机开出 1 件精良～神话品质装备并附带随机词条。\n\n极稀概率公示：\n• 精良 83.34% · 史诗 16.0%\n• 传说 0.60% · 神话 0.06% (万分之六)",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -627,7 +627,7 @@ private fun BlackMarketShopPane(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "黑市直购 · 每日轮换高阶装备",
+                    "黑市直购 · 神话0.08%(36万◆) · 传说0.8%(8.8万◆)",
                     style = MaterialTheme.typography.titleSmall,
                     color = CyberCyan,
                     fontWeight = FontWeight.Bold
@@ -693,7 +693,11 @@ private fun BlackMarketShopPane(
                                 modifier = Modifier.height(48.dp).testTag("buy_shop_offer_${offer.offerId}")
                             ) {
                                 Text(
-                                    text = if (offer.sold) "已售罄" else "${offer.priceShards}◆",
+                                    text = if (offer.sold) "已售罄" else if (offer.priceShards >= 10_000L) {
+                                        "${String.format("%.1f", offer.priceShards / 10_000f)}万◆"
+                                    } else {
+                                        "${offer.priceShards}◆"
+                                    },
                                     fontWeight = FontWeight.Bold
                                 )
                             }

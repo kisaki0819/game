@@ -117,6 +117,7 @@ fun LobbyScreen(
     val savedRun by viewModel.savedRun.collectAsStateWithLifecycle()
     val equipmentState by viewModel.equipmentState.collectAsStateWithLifecycle()
     val celebrationEvent by viewModel.celebrationEvent.collectAsStateWithLifecycle()
+    val claimedAchievementIds by viewModel.claimedAchievementIds.collectAsStateWithLifecycle()
 
     val lobbyContext = LocalContext.current
     val lobbyAudio = remember(lobbyContext) { CombatFeedbackManager(lobbyContext) }
@@ -297,7 +298,11 @@ fun LobbyScreen(
                                     )
                                     LobbyTab.RANKING -> AchievementAndLeaderboardPanel(
                                         profile = profile,
-                                        leaderboardState = leaderboardState
+                                        leaderboardState = leaderboardState,
+                                        claimedAchievementIds = claimedAchievementIds,
+                                        isConditionMet = { ach -> viewModel.isAchievementConditionMet(profile, ach) },
+                                        onClaimAchievement = { viewModel.claimAchievementReward(it) },
+                                        onClaimAllAchievements = { viewModel.claimAllAchievementRewards() }
                                     )
                                     LobbyTab.SETTINGS -> SettingsPanel(
                                         profile = profile,
@@ -309,6 +314,8 @@ fun LobbyScreen(
                                         },
                                         onUpdateControlSettings = { viewModel.updateControlSettings(it) },
                                         onOpenKeybindEditor = { showKeybindEditor = true },
+                                        onImportCustomBossBgm = { viewModel.addCustomBossBgmTracks(it) },
+                                        onRemoveCustomBossBgm = { viewModel.removeCustomBossBgmTrack(it) },
                                         onUpdateDisplayName = { viewModel.updateDisplayName(it) },
                                         onSignOut = onSignOut
                                     )

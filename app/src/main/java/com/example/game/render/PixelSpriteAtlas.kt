@@ -137,6 +137,18 @@ object PixelSpriteAtlas {
 
     fun weaponSprite(template: WeaponTemplate): ImageBitmap = loadDrawable(template.spriteRes)
 
+    fun dropSprite(kind: com.example.game.engine.PickupKind): ImageBitmap {
+        val resId = when (kind) {
+            com.example.game.engine.PickupKind.GOLD -> R.drawable.sprite_drop_gold
+            com.example.game.engine.PickupKind.ENERGY -> R.drawable.sprite_drop_energy
+            com.example.game.engine.PickupKind.HEAL -> R.drawable.sprite_drop_heal
+            com.example.game.engine.PickupKind.SHARD -> R.drawable.sprite_drop_shard
+        }
+        return loadDrawable(resId)
+    }
+
+    fun skillBookDropSprite(): ImageBitmap = loadDrawable(R.drawable.sprite_drop_skillbook)
+
     fun enemySprite(kind: EnemyKind): ImageBitmap {
         val resId = when (kind) {
             EnemyKind.SPIRE_CULTIST -> R.drawable.sprite_enemy_cultist
