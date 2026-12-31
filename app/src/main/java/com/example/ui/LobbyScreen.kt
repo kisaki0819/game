@@ -688,7 +688,7 @@ private fun CampHomeScene(
                     bitmap = heroBitmap,
                     contentDescription = hero.name,
                     contentScale = ContentScale.Fit,
-                    filterQuality = FilterQuality.Medium,
+                    filterQuality = FilterQuality.None,
                     modifier = Modifier
                         .size(232.dp)
                         .offset(x = (-12).dp, y = heroBob.dp)
@@ -699,7 +699,7 @@ private fun CampHomeScene(
                     bitmap = petBitmap,
                     contentDescription = pet.name,
                     contentScale = ContentScale.Fit,
-                    filterQuality = FilterQuality.Medium,
+                    filterQuality = FilterQuality.None,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 20.dp, end = 4.dp)

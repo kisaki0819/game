@@ -968,7 +968,7 @@ private fun DrawScope.drawRemoteTeammates(engine: RoguelikeEngine) {
                 dstOffset = IntOffset((mate.x - 56f).toInt(), (mate.y - 68f + bob).toInt()),
                 dstSize = IntSize(112, 112),
                 alpha = if (mate.alive) 0.94f else 0.35f,
-                filterQuality = FilterQuality.Medium
+                filterQuality = FilterQuality.None
             )
         }
         val ratio = (mate.hp.toFloat() / mate.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -1044,7 +1044,7 @@ private fun DrawScope.drawPet(engine: RoguelikeEngine) {
             image = bmp,
             dstOffset = IntOffset((pet.x - 40f).toInt(), (pet.y - 44f + bob).toInt()),
             dstSize = IntSize(80, 80),
-            filterQuality = FilterQuality.Medium
+            filterQuality = FilterQuality.None
         )
     }
 }
@@ -1160,7 +1160,7 @@ private fun DrawScope.drawAfterimages(engine: RoguelikeEngine) {
                 dstSize = IntSize(drawSize, drawSize),
                 alpha = ratio * 0.36f,
                 colorFilter = ColorFilter.tint(Color(ghost.colorHex), BlendMode.SrcAtop),
-                filterQuality = FilterQuality.Medium
+                filterQuality = FilterQuality.None
             )
         }
     }
@@ -1270,7 +1270,7 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
             dstSize = IntSize(drawSize, drawSize),
             alpha = blinkAlpha,
             colorFilter = hurtFilter,
-            filterQuality = FilterQuality.Medium
+            filterQuality = FilterQuality.None
         )
     }
 
