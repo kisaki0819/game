@@ -1134,8 +1134,88 @@ class GameEngineUnitTest {
         assertTrue("Equipment +9 enhance cost (${rarePlus9.enhanceCost()}) must be >= 10000", rarePlus9.enhanceCost() >= 10_000L)
 
         val paidSkins = HeroCatalog.skins.filter { !it.isDefault }
-        assertTrue("All paid skins must be priced >= 2000", paidSkins.all { it.costShards >= 2_000L })
-        assertTrue("All skins must include quality prefix in displayName", HeroCatalog.skins.all { it.displayName.startsWith("[") && it.displayName.contains("]") })
+        val legacyPaid = paidSkins.filter { it.fxStyle == com.example.game.catalog.SkinFxStyle.NONE }
+        val ornatePaid = paidSkins.filter { it.fxStyle != com.example.game.catalog.SkinFxStyle.NONE }
+        assertEquals("Total hero skins should be 20 (<= 30 Firestore limit)", 20, HeroCatalog.skins.size)
+        assertTrue("Expected 8 demoted legacy basic skins", legacyPaid.size == 8)
+        assertTrue("Expected 8 high-tier ornate FX skins", ornatePaid.size == 8)
+        assertTrue("Legacy no-FX skins should be affordable (1000..2500)", legacyPaid.all { it.costShards in 1_000L..2_500L })
+        assertTrue("Ornate FX skins should be premium buyouts (>= 10000)", ornatePaid.all { it.costShards >= 10_000L })
+        assertTrue("All hero skins must include quality prefix in displayName", HeroCatalog.skins.all { it.displayName.startsWith("[") && it.displayName.contains("]") })
+    }
+
+    @Test
+    fun `pet skins and growth system scale combat power and persist across mid run save`() {
+        assertEquals("Expected 12 pet skins (3 per pet)", 12, HeroCatalog.petSkins.size)
+        assertEquals("All pet skins must have unique sprite drawables", 12, HeroCatalog.petSkins.map { it.spriteRes }.distinct().size)
+        assertTrue("All pet skins must include quality prefix", HeroCatalog.petSkins.all { it.displayName.startsWith("[") && it.displayName.contains("]") })
+
+        val c1 = HeroCatalog.petUpgradeCost(1)
+        val c8 = HeroCatalog.petUpgradeCost(8)
+        val c14 = HeroCatalog.petUpgradeCost(14)
+        assertTrue("Early pet upgrade ($c1) should be <= 100", c1 <= 100L)
+        assertTrue("Late pet upgrade ($c14) should be >= 15000", c14 >= 15_000L)
+        assertTrue("Pet upgrade marginal delta must accelerate", (c14 - c8) > (c8 - c1) * 3L)
+
+        // Compare Lv.1 vs Lv.15 dragon stats & hero ATK bonus
+        val dragon = HeroCatalog.petById("pet_dragon")
+        val engLv1 = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_celestial_sakura",
+            petSpec = dragon,
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 4001L,
+            petLevel = 1,
+            petSkinId = "pet_dragon_default"
+        )
+        val engLv15 = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_celestial_sakura",
+            petSpec = dragon,
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 4001L,
+            petLevel = 15,
+            petSkinId = "pet_dragon_imperial"
+        )
+        assertTrue("Lv.15 dragon must grant higher ATK bonus than Lv.1", engLv15.relicAtkBonus > engLv1.relicAtkBonus)
+        assertTrue("Lv.15 pet damage must exceed Lv.1", HeroCatalog.petScaledDamage(dragon, 15) > HeroCatalog.petScaledDamage(dragon, 1))
+        assertTrue("Lv.15 pet fire interval must be faster than Lv.1", HeroCatalog.petScaledFireInterval(dragon, 15) < HeroCatalog.petScaledFireInterval(dragon, 1))
+
+        // Save/restore must preserve petLevel & petSkinId
+        val saved = engLv15.exportSaveState()
+        assertEquals(15, saved.petLevel)
+        assertEquals("pet_dragon_imperial", saved.petSkinId)
+        val restored = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_celestial_sakura",
+            petSpec = dragon,
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = saved.seed,
+            savedState = saved
+        )
+        assertEquals(15, restored.pet.level)
+        assertEquals("pet_dragon_imperial", restored.pet.skinId)
+
+        // Check drone bonus shield & faster intercept cooldown at Lv.15
+        val drone = HeroCatalog.petById("pet_drone")
+        val droneLv15 = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = drone,
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 4002L,
+            petLevel = 15
+        )
+        assertTrue("Lv.15 drone must grant extra maxShield", droneLv15.maxShield > HeroCatalog.heroById("iceya").baseShield)
+        assertTrue("Lv.15 drone intercept cooldown must be faster than 6.0s", HeroCatalog.petInterceptCooldown(15) < 6.0f)
+
+        // High-tier skin particle flourish runs cleanly without crashing
+        repeat(40) { engLv15.step(0.016f) }
+        assertTrue("Skin idle flourish timer should advance", engLv15.skinIdleFlourishTimer > 0f)
     }
 }
 

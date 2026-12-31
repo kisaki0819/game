@@ -75,12 +75,14 @@ import com.example.BuildConfig
 import com.example.data.CoopRoom
 import com.example.data.LanRoomBeacon
 import com.example.data.LeaderboardEntry
+import com.example.data.PetProgressState
 import com.example.data.PlayerControlSettings
 import com.example.data.UserProfile
 import com.example.game.catalog.AchievementSpec
 import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.HeroSpec
+import com.example.game.catalog.SkinFxStyle
 import com.example.game.catalog.WeaponCatalog
 import com.example.game.engine.GameMode
 import com.example.game.render.DisplayRefreshInfo
@@ -292,21 +294,27 @@ fun HeroAndSkinPanel(
                 )
             }
             Spacer(Modifier.height(6.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                skins.forEach { skin ->
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(skins, key = { it.id }) { skin ->
                     val owned = skin.id in profile.unlockedSkinIds
                     val equipped = skin.id == profile.selectedSkinId
-                    // Load each skin's bespoke custom-outfit PNG directly
+                    val hasFx = skin.fxStyle != SkinFxStyle.NONE
                     val sprite = remember(skin.id) { PixelSpriteAtlas.skinSprite(skin.id) }
                     Surface(
                         onClick = { onSelectSkin(skin.id) },
                         color = if (equipped) skin.accentColor.copy(alpha = 0.20f) else SpireSurfaceElevated,
-                        border = BorderStroke(1.5.dp, if (equipped) skin.accentColor else SpireBorder),
+                        border = BorderStroke(
+                            if (hasFx) 2.dp else 1.5.dp,
+                            if (equipped) skin.accentColor else if (hasFx) skin.quality.color.copy(alpha = 0.8f) else SpireBorder
+                        ),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).testTag("skin_card_${skin.id}")
+                        modifier = Modifier.width(160.dp).testTag("skin_card_${skin.id}")
                     ) {
                         Column(
-                            modifier = Modifier.padding(10.dp),
+                            modifier = Modifier.padding(9.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -332,10 +340,24 @@ fun HeroAndSkinPanel(
                             Text(
                                 text = skin.displayName,
                                 style = MaterialTheme.typography.titleSmall,
-                                color = skin.accentColor,
+                                color = skin.quality.color,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
+                            Surface(
+                                color = if (hasFx) skin.quality.color.copy(alpha = 0.16f) else SpireVoid.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(5.dp)
+                            ) {
+                                Text(
+                                    text = if (hasFx) "✦ ${skin.fxStyle.label}" else skin.fxStyle.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (hasFx) skin.quality.color else TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
                             Text(
                                 text = skin.subtitle,
                                 style = MaterialTheme.typography.labelSmall,
@@ -494,14 +516,24 @@ fun MetaTalentPanel(
 @Composable
 fun PetSanctuaryPanel(
     profile: UserProfile,
-    onSelectPet: (String) -> Unit
+    petProgress: PetProgressState,
+    onSelectPet: (String) -> Unit,
+    onUpgradePet: (String) -> Unit,
+    onSelectPetSkin: (String) -> Unit
 ) {
     val context = LocalContext.current
     remember(context) { PixelSpriteAtlas.init(context) }
+    val selectedPet = HeroCatalog.petById(profile.selectedPetId)
+    val selectedPetUnlocked = selectedPet.id in profile.unlockedPetIds
+    val selectedPetLv = petProgress.levelOf(selectedPet.id)
+    val selectedPetMax = PetProgressState.MAX_PET_LEVEL
+    val upgradeCost = HeroCatalog.petUpgradeCost(selectedPetLv)
+    val petSkins = HeroCatalog.petSkinsForPet(selectedPet.id)
+    val equippedPetSkinId = petProgress.equippedSkinIdFor(selectedPet.id)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
             Row(
@@ -510,73 +542,202 @@ fun PetSanctuaryPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("契约伙伴", style = MaterialTheme.typography.titleMedium, color = EmeraldVital, fontWeight = FontWeight.Bold)
-                Text("战斗自动索敌并提供常驻光环", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                Text("可培养升级至 Lv.$selectedPetMax · 专属皮肤含动态光环", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
             }
-        }
-        items(HeroCatalog.pets, key = { it.id }) { pet ->
-            val owned = pet.id in profile.unlockedPetIds
-            val active = pet.id == profile.selectedPetId
-            val sprite = remember(pet.id) { PixelSpriteAtlas.petSprite(pet) }
-            Surface(
-                onClick = { onSelectPet(pet.id) },
-                color = if (active) pet.accentColor.copy(alpha = 0.18f) else SpireSurfaceElevated,
-                border = BorderStroke(1.5.dp, if (active) pet.accentColor else SpireBorder),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().testTag("pet_card_${pet.id}")
-            ) {
-                Row(
-                    modifier = Modifier.padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(76.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(
-                                Brush.radialGradient(
-                                    listOf(pet.accentColor.copy(alpha = 0.30f), SpireVoid)
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
+            Spacer(Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                items(HeroCatalog.pets, key = { it.id }) { pet ->
+                    val owned = pet.id in profile.unlockedPetIds
+                    val active = pet.id == profile.selectedPetId
+                    val lv = petProgress.levelOf(pet.id)
+                    val curSkinId = petProgress.equippedSkinIdFor(pet.id)
+                    val sprite = remember(pet.id, curSkinId) { PixelSpriteAtlas.petSprite(pet, curSkinId) }
+                    Surface(
+                        onClick = { onSelectPet(pet.id) },
+                        color = if (active) pet.accentColor.copy(alpha = 0.20f) else SpireSurfaceElevated,
+                        border = BorderStroke(1.5.dp, if (active) pet.accentColor else SpireBorder),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.width(196.dp).testTag("pet_card_${pet.id}")
                     ) {
-                        Image(
-                            bitmap = sprite,
-                            contentDescription = pet.name,
-                            contentScale = ContentScale.Fit,
-                            filterQuality = FilterQuality.None,
-                            modifier = Modifier.fillMaxSize().padding(4.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(pet.name, style = MaterialTheme.typography.titleMedium, color = pet.accentColor, fontWeight = FontWeight.Bold)
-                            Text(pet.title, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                            Surface(
-                                color = AmberGold.copy(alpha = 0.16f),
-                                shape = RoundedCornerShape(5.dp)
+                        Row(
+                            modifier = Modifier.padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Brush.radialGradient(listOf(pet.accentColor.copy(alpha = 0.30f), SpireVoid))),
+                                contentAlignment = Alignment.Center
                             ) {
+                                Image(
+                                    bitmap = sprite,
+                                    contentDescription = pet.name,
+                                    contentScale = ContentScale.Fit,
+                                    filterQuality = FilterQuality.Medium,
+                                    modifier = Modifier.fillMaxSize().padding(2.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(pet.name, style = MaterialTheme.typography.titleSmall, color = pet.accentColor, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    Text("Lv.$lv", style = MaterialTheme.typography.labelSmall, color = AmberGold, fontWeight = FontWeight.Bold)
+                                }
+                                Text(HeroCatalog.petPassiveSummary(pet, lv), style = MaterialTheme.typography.labelSmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    text = pet.passiveBonus,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AmberGold,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    text = when {
+                                        active -> "★ 出战中"
+                                        owned -> "切换携带"
+                                        else -> "${pet.unlockCostShards} 魂晶"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (owned) EmeraldVital else AmberGold,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
-                        Text(pet.desc, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
                     }
-                    Text(
-                        text = when {
-                            active -> "★ 出战中"
-                            owned -> "携带"
-                            else -> "${pet.unlockCostShards} 魂晶"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (owned) EmeraldVital else AmberGold,
-                        fontWeight = FontWeight.Bold
-                    )
+                }
+            }
+        }
+
+        // Pet Growth / Leveling Panel
+        item {
+            val curDmg = HeroCatalog.petScaledDamage(selectedPet, selectedPetLv)
+            val nextDmg = HeroCatalog.petScaledDamage(selectedPet, (selectedPetLv + 1).coerceAtMost(selectedPetMax))
+            val curCd = String.format(java.util.Locale.US, "%.2f", HeroCatalog.petScaledFireInterval(selectedPet, selectedPetLv))
+            val nextCd = String.format(java.util.Locale.US, "%.2f", HeroCatalog.petScaledFireInterval(selectedPet, (selectedPetLv + 1).coerceAtMost(selectedPetMax)))
+            Surface(
+                color = selectedPet.accentColor.copy(alpha = 0.12f),
+                border = BorderStroke(1.5.dp, selectedPet.accentColor.copy(alpha = 0.72f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("伙伴养成 · ${selectedPet.name}", style = MaterialTheme.typography.titleMedium, color = selectedPet.accentColor, fontWeight = FontWeight.Bold)
+                            Text("Lv.$selectedPetLv / $selectedPetMax", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                        }
+                        Text(
+                            text = if (selectedPetLv < selectedPetMax) {
+                                "攻击 $curDmg → $nextDmg  ·  间隔 ${curCd}s → ${nextCd}s  ·  ${HeroCatalog.petPassiveSummary(selectedPet, selectedPetLv + 1)}"
+                            } else {
+                                "已满级 · 攻击 $curDmg  ·  间隔 ${curCd}s  ·  ${HeroCatalog.petPassiveSummary(selectedPet, selectedPetLv)}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        LinearProgressIndicator(
+                            progress = { ((selectedPetLv - 1).toFloat() / (selectedPetMax - 1).toFloat()).coerceIn(0f, 1f) },
+                            color = selectedPet.accentColor,
+                            trackColor = SpireVoid,
+                            modifier = Modifier.fillMaxWidth(0.78f).height(5.dp).clip(RoundedCornerShape(3.dp))
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Button(
+                        onClick = { onUpgradePet(selectedPet.id) },
+                        enabled = selectedPetUnlocked && selectedPetLv < selectedPetMax && profile.soulShards >= upgradeCost,
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldVital, contentColor = SpireVoid),
+                        shape = RoundedCornerShape(9.dp),
+                        modifier = Modifier.height(48.dp).testTag("upgrade_pet_button")
+                    ) {
+                        Icon(Icons.Default.Upgrade, contentDescription = "进阶培养", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = when {
+                                !selectedPetUnlocked -> "未契约"
+                                selectedPetLv >= selectedPetMax -> "已满级"
+                                else -> "培养 $upgradeCost"
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // Exclusive Pet Wardrobe
+        item {
+            Text("${selectedPet.name}的专属皮肤", style = MaterialTheme.typography.titleMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(petSkins, key = { it.id }) { pSkin ->
+                    val unlocked = petProgress.isSkinUnlocked(pSkin)
+                    val equipped = pSkin.id == equippedPetSkinId
+                    val hasFx = pSkin.fxStyle != SkinFxStyle.NONE
+                    val sprite = remember(pSkin.id) { PixelSpriteAtlas.petSkinSprite(pSkin.id) }
+                    Surface(
+                        onClick = { onSelectPetSkin(pSkin.id) },
+                        color = if (equipped) pSkin.accentColor.copy(alpha = 0.20f) else SpireSurfaceElevated,
+                        border = BorderStroke(if (hasFx) 2.dp else 1.5.dp, if (equipped) pSkin.accentColor else if (hasFx) pSkin.quality.color.copy(alpha = 0.78f) else SpireBorder),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.width(168.dp).testTag("pet_skin_card_${pSkin.id}")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(9.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(96.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Brush.radialGradient(listOf(pSkin.accentColor.copy(alpha = 0.30f), SpireVoid))),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Image(
+                                    bitmap = sprite,
+                                    contentDescription = pSkin.name,
+                                    contentScale = ContentScale.Fit,
+                                    filterQuality = FilterQuality.Medium,
+                                    modifier = Modifier.fillMaxSize().padding(2.dp)
+                                )
+                            }
+                            Text(
+                                text = pSkin.displayName,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = pSkin.quality.color,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Surface(
+                                color = if (hasFx) pSkin.quality.color.copy(alpha = 0.16f) else SpireVoid.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(5.dp)
+                            ) {
+                                Text(
+                                    text = if (hasFx) "✦ ${pSkin.fxStyle.label}" else pSkin.fxStyle.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (hasFx) pSkin.quality.color else TextSecondary,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                            Surface(
+                                color = if (equipped) EmeraldVital.copy(alpha = 0.2f) else SpireVoid,
+                                border = BorderStroke(1.dp, if (unlocked) EmeraldVital.copy(alpha = 0.7f) else AmberGold.copy(alpha = 0.7f)),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = when {
+                                        equipped -> "穿戴中"
+                                        unlocked -> "换上"
+                                        else -> "${pSkin.costShards} 魂晶"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (unlocked) EmeraldVital else AmberGold,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

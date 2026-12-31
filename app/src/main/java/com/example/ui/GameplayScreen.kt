@@ -156,13 +156,16 @@ fun GameplayScreen(
     }
 
     val teammates by viewModel.mergedTeammates.collectAsStateWithLifecycle()
+    val petProgress by viewModel.petProgressState.collectAsStateWithLifecycle()
     val effectiveHeroId = savedRun?.heroId ?: profile.selectedHeroId
     val effectiveSkinId = savedRun?.skinId ?: profile.selectedSkinId
     val effectivePetId = savedRun?.petId ?: profile.selectedPetId
+    val effectivePetLevel = savedRun?.petLevel ?: petProgress.levelOf(effectivePetId)
+    val effectivePetSkinId = savedRun?.petSkinId?.takeIf { it.isNotBlank() } ?: petProgress.equippedSkinIdFor(effectivePetId)
     val hero = remember(effectiveHeroId) { HeroCatalog.heroById(effectiveHeroId) }
     val pet = remember(effectivePetId) { HeroCatalog.petById(effectivePetId) }
 
-    val engine = remember(seed, hero.id, effectiveSkinId, pet.id, mode, savedRun?.savedAtMillis) {
+    val engine = remember(seed, hero.id, effectiveSkinId, pet.id, effectivePetLevel, effectivePetSkinId, mode, savedRun?.savedAtMillis) {
         RoguelikeEngine(
             hero = hero,
             skinId = effectiveSkinId,
@@ -173,7 +176,9 @@ fun GameplayScreen(
             feedback = feedbackManager,
             savedState = savedRun,
             onAutoSave = { state -> viewModel.saveMidRun(state) },
-            onEquipmentDropped = { item -> viewModel.recordDroppedEquipment(item) }
+            onEquipmentDropped = { item -> viewModel.recordDroppedEquipment(item) },
+            petLevel = effectivePetLevel,
+            petSkinId = effectivePetSkinId
         )
     }
 

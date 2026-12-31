@@ -11,6 +11,7 @@ import com.example.data.LanCoopManager
 import com.example.data.LanRoomBeacon
 import com.example.data.LeaderboardEntry
 import com.example.data.LocalSettingsAndSaveStore
+import com.example.data.PetProgressState
 import com.example.data.PlayerControlSettings
 import com.example.data.RemotePeerPacket
 import com.example.data.SavedRunState
@@ -84,6 +85,18 @@ class MainViewModel(
     private val _fallbackClaimedAch = MutableStateFlow<Set<String>>(emptySet())
     val claimedAchievementIds: StateFlow<Set<String>> =
         settingsStore?.claimedAchievementIds ?: _fallbackClaimedAch.asStateFlow()
+
+    private val _fallbackPetProgress = MutableStateFlow(PetProgressState())
+    val petProgressState: StateFlow<PetProgressState> =
+        settingsStore?.petProgressState ?: _fallbackPetProgress.asStateFlow()
+
+    private fun updatePetProgress(transform: (PetProgressState) -> PetProgressState) {
+        if (settingsStore != null) {
+            settingsStore.updatePetProgress(transform)
+        } else {
+            _fallbackPetProgress.value = transform(_fallbackPetProgress.value)
+        }
+    }
 
     private val _statusToast = MutableStateFlow<String?>(null)
     val statusToast: StateFlow<String?> = _statusToast.asStateFlow()
@@ -770,6 +783,89 @@ class MainViewModel(
                     accentColor = pet.accentColor
                 )
                 _statusToast.value = "已契约伙伴：${pet.name}！"
+            }
+        }
+    }
+
+    fun upgradePet(petId: String) {
+        val profile = currentProfileOrDefault()
+        val pet = HeroCatalog.petById(petId)
+        if (petId !in profile.unlockedPetIds) {
+            _statusToast.value = "请先契约解锁 ${pet.name}"
+            return
+        }
+        val curLv = petProgressState.value.levelOf(petId)
+        if (curLv >= PetProgressState.MAX_PET_LEVEL) {
+            _statusToast.value = "${pet.name} 已培养至满级 Lv.${PetProgressState.MAX_PET_LEVEL}"
+            return
+        }
+        val cost = HeroCatalog.petUpgradeCost(curLv)
+        if (profile.soulShards < cost) {
+            _statusToast.value = "魂晶不足（培养 ${pet.name} 至 Lv.${curLv + 1} 需要 $cost 魂晶）"
+            return
+        }
+        val nextLv = curLv + 1
+        launchEconomyOp {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("soulShards" to (profile.soulShards - cost))
+            ).onSuccess {
+                updatePetProgress { st ->
+                    st.copy(petLevels = st.petLevels + (petId to nextLv))
+                }
+                emitCelebration(
+                    kind = CelebrationKind.UPGRADE,
+                    title = "✦ ${pet.name} 进阶 Lv.$nextLv！",
+                    subtitle = "${HeroCatalog.petPassiveSummary(pet, nextLv)}  伤害 ${HeroCatalog.petScaledDamage(pet, nextLv)}",
+                    accentColor = pet.accentColor
+                )
+                _statusToast.value = "${pet.name} 培养至 Lv.$nextLv！"
+            }.onFailure {
+                _statusToast.value = "培养失败：${it.localizedMessage}"
+            }
+        }
+    }
+
+    fun selectOrUnlockPetSkin(petSkinId: String) {
+        val profile = currentProfileOrDefault()
+        val skin = HeroCatalog.petSkinById(petSkinId)
+        val pet = HeroCatalog.petById(skin.petId)
+        if (skin.petId !in profile.unlockedPetIds) {
+            _statusToast.value = "请先契约解锁伙伴 ${pet.name}"
+            return
+        }
+        val progress = petProgressState.value
+        if (progress.isSkinUnlocked(skin)) {
+            updatePetProgress { st ->
+                st.copy(equippedPetSkinByPet = st.equippedPetSkinByPet + (skin.petId to skin.id))
+            }
+            _statusToast.value = "${pet.name} 已换上「${skin.displayName}」"
+            return
+        }
+        if (profile.soulShards < skin.costShards) {
+            _statusToast.value = "魂晶不足（解锁「${skin.displayName}」需要 ${skin.costShards} 魂晶）"
+            return
+        }
+        launchEconomyOp {
+            repository.updateProfileFields(
+                currentUserId,
+                mapOf("soulShards" to (profile.soulShards - skin.costShards))
+            ).onSuccess {
+                updatePetProgress { st ->
+                    st.copy(
+                        unlockedPetSkinIds = st.unlockedPetSkinIds + skin.id,
+                        equippedPetSkinByPet = st.equippedPetSkinByPet + (skin.petId to skin.id)
+                    )
+                }
+                emitCelebration(
+                    kind = CelebrationKind.UNLOCK_OR_BUY,
+                    title = "★ 伙伴新皮肤解锁！",
+                    subtitle = "${skin.displayName}  ${skin.subtitle}",
+                    accentColor = skin.accentColor
+                )
+                _statusToast.value = "${pet.name} 已换上「${skin.displayName}」！"
+            }.onFailure {
+                _statusToast.value = "解锁失败：${it.localizedMessage}"
             }
         }
     }

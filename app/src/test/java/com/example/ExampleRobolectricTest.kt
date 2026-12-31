@@ -77,7 +77,7 @@ class ExampleRobolectricTest {
             assertTrue("Hero ${hero.id} should be high-res (>=64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
         }
         val skinResIds = com.example.game.catalog.HeroCatalog.skins.map { it.spriteRes }.distinct()
-        assertEquals("All 12 skins should have unique bespoke outfit drawables", 12, skinResIds.size)
+        assertEquals("All 20 skins should have unique bespoke outfit drawables", 20, skinResIds.size)
         for (skin in com.example.game.catalog.HeroCatalog.skins) {
             val bmp = com.example.game.render.PixelSpriteAtlas.skinSprite(skin.id)
             assertTrue("Skin ${skin.id} should be high-res (>=64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
@@ -94,6 +94,12 @@ class ExampleRobolectricTest {
         for (pet in com.example.game.catalog.HeroCatalog.pets) {
             val bmp = com.example.game.render.PixelSpriteAtlas.petSprite(pet)
             assertTrue("Pet ${pet.id} should be high-res (>=64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
+        }
+        val petSkinResIds = com.example.game.catalog.HeroCatalog.petSkins.map { it.spriteRes }.distinct()
+        assertEquals("All 12 pet skins should have unique drawables", 12, petSkinResIds.size)
+        for (ps in com.example.game.catalog.HeroCatalog.petSkins) {
+            val bmp = com.example.game.render.PixelSpriteAtlas.petSkinSprite(ps.id)
+            assertTrue("PetSkin ${ps.id} should be high-res (>=64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
         }
         for (wpn in com.example.game.catalog.WeaponCatalog.templates) {
             val bmp = com.example.game.render.PixelSpriteAtlas.weaponSprite(wpn)
@@ -310,6 +316,27 @@ class ExampleRobolectricTest {
         }
         val merchant = com.example.game.render.PixelSpriteAtlas.propSprite("merchant")
         assertTrue("Merchant prop should be >=16x12", merchant.width >= 16 && merchant.height >= 12)
+    }
+
+    @Test
+    fun `pet progress state persists levels unlocked skins and equipped skins across restarts`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = com.example.data.LocalSettingsAndSaveStore(context, "pet_commander")
+        store.updatePetProgress { cur ->
+            cur.copy(
+                petLevels = mapOf("pet_dragon" to 9, "pet_wisp" to 4),
+                unlockedPetSkinIds = setOf("pet_dragon_imperial", "pet_wisp_sakura"),
+                equippedPetSkinByPet = mapOf("pet_dragon" to "pet_dragon_imperial")
+            )
+        }
+        val reloaded = com.example.data.LocalSettingsAndSaveStore(context, "pet_commander")
+        val p = reloaded.petProgressState.value
+        assertEquals(9, p.levelOf("pet_dragon"))
+        assertEquals(4, p.levelOf("pet_wisp"))
+        assertEquals(1, p.levelOf("pet_cat"))
+        assertTrue(p.isSkinUnlocked(com.example.game.catalog.HeroCatalog.petSkinById("pet_dragon_imperial")))
+        assertEquals("pet_dragon_imperial", p.equippedSkinIdFor("pet_dragon"))
+        assertEquals("pet_cat_default", p.equippedSkinIdFor("pet_cat"))
     }
 }
 

@@ -20,6 +20,7 @@ import com.example.game.catalog.RelicEffectType
 import com.example.game.catalog.RoguelikeRelic
 import com.example.game.catalog.SkillCatalog
 import com.example.game.catalog.SkillSpec
+import com.example.game.catalog.SkinFxStyle
 import com.example.game.catalog.SpireRandomEvent
 import com.example.game.catalog.WeaponAffix
 import com.example.game.catalog.WeaponCatalog
@@ -53,9 +54,11 @@ class RoguelikeEngine(
     val meta: MetaBonuses,
     val seed: Long = System.currentTimeMillis(),
     private val feedback: CombatFeedbackListener? = null,
-    savedState: SavedRunState? = null,
+    val savedState: SavedRunState? = null,
     private val onAutoSave: ((SavedRunState) -> Unit)? = null,
-    private val onEquipmentDropped: ((EquipmentItem) -> Unit)? = null
+    private val onEquipmentDropped: ((EquipmentItem) -> Unit)? = null,
+    val petLevel: Int = 1,
+    val petSkinId: String = ""
 ) {
     var worldWidth = 1520f
     var worldHeight = 960f
@@ -200,7 +203,20 @@ class RoguelikeEngine(
     val merchantRefreshCost: Int
         get() = 35 + merchantRefreshCount * 20
 
-    val pet = PetRuntime(petSpec, playerX - 42f, playerY + 28f)
+    val skinSpec = HeroCatalog.skinById(skinId)
+    val resolvedPetLevel: Int = (savedState?.petLevel ?: petLevel).coerceIn(1, 15)
+    val resolvedPetSkinId: String = (savedState?.petSkinId?.takeIf { it.isNotBlank() } ?: petSkinId)
+        .ifBlank { HeroCatalog.defaultPetSkinFor(petSpec.id).id }
+    val petSkinSpec = HeroCatalog.petSkinById(resolvedPetSkinId)
+    val pet = PetRuntime(
+        spec = petSpec,
+        x = playerX - 42f,
+        y = playerY + 28f,
+        level = resolvedPetLevel,
+        skinId = resolvedPetSkinId
+    )
+    var skinIdleFlourishTimer = 0f
+    private var skinTrailTimer = 0f
 
     // Camera, hit-stop & visceral screen FX
     var cameraX = playerX
@@ -226,8 +242,17 @@ class RoguelikeEngine(
     private var floorCleared = false
 
     init {
-        if (petSpec.abilityType == PetAbilityType.SHADOW_CLAW) relicCritBonus += 0.06f
-        if (petSpec.abilityType == PetAbilityType.CRIMSON_BREATH) relicAtkBonus += 0.09f
+        if (petSpec.abilityType == PetAbilityType.SHADOW_CLAW) {
+            relicCritBonus += 0.08f + (resolvedPetLevel - 1) * 0.007f
+        }
+        if (petSpec.abilityType == PetAbilityType.CRIMSON_BREATH) {
+            relicAtkBonus += 0.12f + (resolvedPetLevel - 1) * 0.011f
+        }
+        if (petSpec.abilityType == PetAbilityType.INTERCEPT_LASER && resolvedPetLevel > 1) {
+            val bonusShield = (resolvedPetLevel - 1) * 3
+            maxShield += bonusShield
+            shield += bonusShield
+        }
         if (savedState != null) {
             restoreFromSave(savedState)
         } else {
@@ -312,7 +337,9 @@ class RoguelikeEngine(
         cursedEnemyEnrage = cursedEnemyEnrage,
         savedAtMillis = System.currentTimeMillis(),
         equippedSkill1Id = equippedSkill1.id,
-        equippedSkill2Id = equippedSkill2.id
+        equippedSkill2Id = equippedSkill2.id,
+        petLevel = pet.level,
+        petSkinId = pet.skinId
     )
 
     fun triggerAutoSave() {
@@ -1328,6 +1355,7 @@ class RoguelikeEngine(
         updateTemporaryObstacles(dt)
         updateTemporaryHazardZones(dt)
         updatePlayerMovement(dt)
+        updateSkinFxParticles(dt)
         updateAimAndFire(dt)
         updatePet(dt)
         updateTeammateAssistFire(dt)
@@ -1914,6 +1942,46 @@ class RoguelikeEngine(
         )
     }
 
+    private fun updateSkinFxParticles(dt: Float) {
+        val style = skinSpec.fxStyle
+        if (style == SkinFxStyle.NONE) return
+        skinIdleFlourishTimer = (skinIdleFlourishTimer + dt) % 3.2f
+        if (particles.size >= 115) return
+        skinTrailTimer -= dt
+        val isMoving = playerSpeedRatio > 0.25f || dashActiveTimer > 0f
+        if (skinTrailTimer <= 0f) {
+            skinTrailTimer = if (isMoving) 0.14f else 0.34f
+            val col = when (style) {
+                SkinFxStyle.SAKURA_BLOSSOM -> 0xFFFFB7D5.toInt()
+                SkinFxStyle.GLACIAL_CROWN -> 0xFFBAE6FD.toInt()
+                SkinFxStyle.CYBER_STARLIGHT -> if (rng.nextBoolean()) 0xFF67E8F9.toInt() else 0xFFFF9BB3.toInt()
+                SkinFxStyle.SOLAR_SERAPH -> 0xFFFFD166.toInt()
+                SkinFxStyle.AURORA_CRYSTAL -> if (rng.nextBoolean()) 0xFF7DD3FC.toInt() else 0xFFE9D5FF.toInt()
+                SkinFxStyle.CELESTIAL_GALAXY -> if (rng.nextBoolean()) 0xFFC084FC.toInt() else 0xFFFFE58F.toInt()
+                SkinFxStyle.SACRED_ROSE -> if (rng.nextBoolean()) 0xFFFFD6E0.toInt() else 0xFFFFE599.toInt()
+                SkinFxStyle.BLOOD_MOON_ECLIPSE -> if (rng.nextBoolean()) 0xFFFF2E63.toInt() else 0xFFFFD166.toInt()
+                else -> skinSpec.palette.glow
+            }
+            val spreadX = (rng.nextFloat() - 0.5f) * (if (isMoving) 38f else 52f)
+            val spreadY = (rng.nextFloat() - 0.5f) * 28f - 10f
+            val driftY = if (style == SkinFxStyle.SAKURA_BLOSSOM || style == SkinFxStyle.SACRED_ROSE || style == SkinFxStyle.SOLAR_SERAPH) 22f else -24f
+            particles.add(
+                ParticleFx(
+                    x = playerX + spreadX,
+                    y = playerY + spreadY,
+                    vx = (rng.nextFloat() - 0.5f) * 26f - playerVelX * 0.08f,
+                    vy = driftY + (rng.nextFloat() - 0.5f) * 14f,
+                    size = if (isMoving) 5.5f else 4.5f,
+                    colorHex = col,
+                    life = 0.65f,
+                    maxLife = 0.65f,
+                    isStreak = false,
+                    drag = 1.6f
+                )
+            )
+        }
+    }
+
     private fun updatePet(dt: Float) {
         val targetX = playerX - cos(playerAimAngle) * 44f + sin(elapsedTime * 2.5f) * 14f
         val targetY = playerY - sin(playerAimAngle) * 44f + cos(elapsedTime * 2.5f) * 14f
@@ -1921,15 +1989,17 @@ class RoguelikeEngine(
         pet.x += (targetX - pet.x) * lerp
         pet.y += (targetY - pet.y) * lerp
 
+        val boltColor = if (petSkinSpec.petId == pet.spec.id) petSkinSpec.primaryColorHex else pet.spec.primaryColor
+
         if (pet.spec.abilityType == PetAbilityType.INTERCEPT_LASER) {
             pet.interceptShieldTimer = max(0f, pet.interceptShieldTimer - dt)
             if (pet.interceptShieldTimer <= 0f) {
                 val threat = projectiles.firstOrNull { !it.fromPlayer && hypot(it.x - playerX, it.y - playerY) < 95f }
                 if (threat != null) {
                     projectiles.remove(threat)
-                    pet.interceptShieldTimer = 6.0f
-                    lightningBolts.add(LightningBoltFx(pet.x, pet.y, threat.x, threat.y, 0xFF38BDF8.toInt(), 0.2f))
-                    spawnBurst(threat.x, threat.y, 0xFF38BDF8.toInt(), 8)
+                    pet.interceptShieldTimer = HeroCatalog.petInterceptCooldown(pet.level)
+                    lightningBolts.add(LightningBoltFx(pet.x, pet.y, threat.x, threat.y, boltColor, 0.2f))
+                    spawnBurst(threat.x, threat.y, boltColor, 8)
                 }
             }
         }
@@ -1938,15 +2008,15 @@ class RoguelikeEngine(
         if (pet.attackTimer <= 0f) {
             val target = findNearestEnemy(pet.x, pet.y, 560f)
             if (target != null) {
-                pet.attackTimer = pet.spec.fireInterval
+                pet.attackTimer = HeroCatalog.petScaledFireInterval(pet.spec, pet.level)
                 val a = atan2(target.y - pet.y, target.x - pet.x)
-                val dmg = (pet.spec.baseDamage * totalAtkMultiplier()).toInt()
+                val dmg = (HeroCatalog.petScaledDamage(pet.spec, pet.level) * totalAtkMultiplier()).toInt()
                 projectiles.add(
                     Projectile(
                         x = pet.x, y = pet.y,
                         vx = cos(a) * 640f, vy = sin(a) * 640f,
-                        radius = 6f, damage = dmg, fromPlayer = true,
-                        colorHex = pet.spec.primaryColor,
+                        radius = 6f + (pet.level - 1) * 0.14f, damage = dmg, fromPlayer = true,
+                        colorHex = boltColor,
                         life = 0.95f,
                         piercing = pet.spec.abilityType == PetAbilityType.CRIMSON_BREATH,
                         homing = pet.spec.abilityType == PetAbilityType.ARCANE_BOLT,
@@ -3216,7 +3286,7 @@ class RoguelikeEngine(
     }
 
     private fun updatePickups(dt: Float) {
-        val magnetRadius = (if (petSpec.abilityType == PetAbilityType.ARCANE_BOLT) 230f else 155f) + relicGoldBonus * 160f
+        val magnetRadius = (if (petSpec.abilityType == PetAbilityType.ARCANE_BOLT) 230f + (pet.level - 1) * 10f else 155f) + relicGoldBonus * 160f
         val iter = pickups.iterator()
         while (iter.hasNext()) {
             val item = iter.next()

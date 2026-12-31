@@ -289,7 +289,9 @@ data class PetRuntime(
     var x: Float,
     var y: Float,
     var attackTimer: Float = 0.5f,
-    var interceptShieldTimer: Float = 0f
+    var interceptShieldTimer: Float = 0f,
+    val level: Int = 1,
+    val skinId: String = ""
 )
 
 data class RemoteTeammateRender(

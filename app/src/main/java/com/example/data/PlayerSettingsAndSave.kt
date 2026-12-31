@@ -121,7 +121,9 @@ data class SavedRunState(
     val cursedEnemyEnrage: Boolean,
     val savedAtMillis: Long,
     val equippedSkill1Id: String = "",
-    val equippedSkill2Id: String = ""
+    val equippedSkill2Id: String = "",
+    val petLevel: Int = 1,
+    val petSkinId: String = ""
 ) {
     val gameMode: GameMode
         get() = GameMode.entries.firstOrNull { it.name == modeName } ?: GameMode.ENDLESS
@@ -133,6 +135,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     private val saveKey = "run_save_$userId"
     private val equipKey = "equipment_state_$userId"
     private val claimedAchKey = "claimed_ach_$userId"
+    private val petProgressKey = "pet_progress_$userId"
 
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<PlayerControlSettings> = _settings.asStateFlow()
@@ -145,6 +148,60 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
 
     private val _claimedAchievementIds = MutableStateFlow(loadClaimedAchievements())
     val claimedAchievementIds: StateFlow<Set<String>> = _claimedAchievementIds.asStateFlow()
+
+    private val _petProgressState = MutableStateFlow(loadPetProgress())
+    val petProgressState: StateFlow<PetProgressState> = _petProgressState.asStateFlow()
+
+    fun updatePetProgress(transform: (PetProgressState) -> PetProgressState) {
+        val next = transform(_petProgressState.value)
+        _petProgressState.value = next
+        persistPetProgress(next)
+    }
+
+    private fun persistPetProgress(p: PetProgressState) {
+        val obj = JSONObject().apply {
+            val lvObj = JSONObject()
+            for ((k, v) in p.petLevels) lvObj.put(k, v.coerceIn(1, PetProgressState.MAX_PET_LEVEL))
+            put("petLevels", lvObj)
+            put("unlockedPetSkinIds", JSONArray(p.unlockedPetSkinIds.toList()))
+            val eqObj = JSONObject()
+            for ((k, v) in p.equippedPetSkinByPet) eqObj.put(k, v)
+            put("equippedPetSkinByPet", eqObj)
+        }
+        prefs.edit().putString(petProgressKey, obj.toString()).apply()
+    }
+
+    private fun loadPetProgress(): PetProgressState {
+        val raw = prefs.getString(petProgressKey, null) ?: return PetProgressState()
+        return runCatching {
+            val o = JSONObject(raw)
+            val levels = mutableMapOf<String, Int>()
+            val lvObj = o.optJSONObject("petLevels")
+            if (lvObj != null) {
+                val keys = lvObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    levels[k] = lvObj.optInt(k, 1).coerceIn(1, PetProgressState.MAX_PET_LEVEL)
+                }
+            }
+            val unlocked = o.optJSONArray("unlockedPetSkinIds").toStringList().toSet()
+            val equipped = mutableMapOf<String, String>()
+            val eqObj = o.optJSONObject("equippedPetSkinByPet")
+            if (eqObj != null) {
+                val keys = eqObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = eqObj.optString(k, "")
+                    if (v.isNotEmpty()) equipped[k] = v
+                }
+            }
+            PetProgressState(
+                petLevels = levels,
+                unlockedPetSkinIds = unlocked,
+                equippedPetSkinByPet = equipped
+            )
+        }.getOrDefault(PetProgressState())
+    }
 
     fun markAchievementsClaimed(ids: Collection<String>) {
         if (ids.isEmpty()) return
@@ -320,6 +377,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("savedAtMillis", r.savedAtMillis)
             put("equippedSkill1Id", r.equippedSkill1Id)
             put("equippedSkill2Id", r.equippedSkill2Id)
+            put("petLevel", r.petLevel.coerceIn(1, PetProgressState.MAX_PET_LEVEL))
+            put("petSkinId", r.petSkinId)
         }
         prefs.edit().putString(saveKey, obj.toString()).apply()
     }
@@ -375,7 +434,9 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 cursedEnemyEnrage = o.optBoolean("cursedEnemyEnrage", false),
                 savedAtMillis = o.optLong("savedAtMillis", System.currentTimeMillis()),
                 equippedSkill1Id = o.optString("equippedSkill1Id", ""),
-                equippedSkill2Id = o.optString("equippedSkill2Id", "")
+                equippedSkill2Id = o.optString("equippedSkill2Id", ""),
+                petLevel = o.optInt("petLevel", 1).coerceIn(1, PetProgressState.MAX_PET_LEVEL),
+                petSkinId = o.optString("petSkinId", "")
             )
         }.getOrNull()
     }
@@ -521,6 +582,25 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
 
     companion object {
         private const val PREFS_NAME = "spireblade_settings_and_runs"
+    }
+}
+
+data class PetProgressState(
+    val petLevels: Map<String, Int> = emptyMap(),
+    val unlockedPetSkinIds: Set<String> = emptySet(),
+    val equippedPetSkinByPet: Map<String, String> = emptyMap()
+) {
+    fun levelOf(petId: String): Int = (petLevels[petId] ?: 1).coerceIn(1, MAX_PET_LEVEL)
+
+    fun isSkinUnlocked(skin: com.example.game.catalog.PetSkin): Boolean =
+        skin.isDefault || skin.id in unlockedPetSkinIds
+
+    fun equippedSkinIdFor(petId: String): String =
+        equippedPetSkinByPet[petId]
+            ?: com.example.game.catalog.HeroCatalog.defaultPetSkinFor(petId).id
+
+    companion object {
+        const val MAX_PET_LEVEL = 15
     }
 }
 

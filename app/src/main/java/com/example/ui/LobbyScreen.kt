@@ -8,6 +8,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -65,7 +66,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -79,12 +84,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.EquipmentStorageState
+import com.example.data.PetProgressState
 import com.example.data.SavedRunState
 import com.example.data.UserProfile
 import com.example.game.audio.CombatFeedbackManager
 import com.example.game.catalog.EquipmentCatalog
 import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
+import com.example.game.catalog.SkinFxStyle
 import com.example.game.catalog.WeaponCatalog
 import com.example.game.engine.GameMode
 import com.example.game.render.DisplayRefreshInfo
@@ -142,6 +149,7 @@ fun LobbyScreen(
     val controlSettings by viewModel.controlSettings.collectAsStateWithLifecycle()
     val savedRun by viewModel.savedRun.collectAsStateWithLifecycle()
     val equipmentState by viewModel.equipmentState.collectAsStateWithLifecycle()
+    val petProgressState by viewModel.petProgressState.collectAsStateWithLifecycle()
     val celebrationEvent by viewModel.celebrationEvent.collectAsStateWithLifecycle()
     val claimedAchievementIds by viewModel.claimedAchievementIds.collectAsStateWithLifecycle()
 
@@ -250,6 +258,7 @@ fun LobbyScreen(
                 CampHomeScene(
                     profile = profile,
                     equipmentState = equipmentState,
+                    petProgressState = petProgressState,
                     selectedMode = selectedMode,
                     savedRun = savedRun,
                     claimableAchCount = claimableAchCount,
@@ -296,7 +305,10 @@ fun LobbyScreen(
                             )
                             LobbyTab.PETS -> PetSanctuaryPanel(
                                 profile = profile,
-                                onSelectPet = { viewModel.selectOrUnlockPet(it) }
+                                petProgress = petProgressState,
+                                onSelectPet = { viewModel.selectOrUnlockPet(it) },
+                                onUpgradePet = { viewModel.upgradePet(it) },
+                                onSelectPetSkin = { viewModel.selectOrUnlockPetSkin(it) }
                             )
                             LobbyTab.COOP -> CoopHubPanel(
                                 currentUid = viewModel.currentUserId,
@@ -394,6 +406,7 @@ fun LobbyScreen(
 private fun CampHomeScene(
     profile: UserProfile,
     equipmentState: EquipmentStorageState,
+    petProgressState: PetProgressState,
     selectedMode: GameMode,
     savedRun: SavedRunState?,
     claimableAchCount: Int,
@@ -407,10 +420,13 @@ private fun CampHomeScene(
     val hero = HeroCatalog.heroById(profile.selectedHeroId)
     val skin = HeroCatalog.skinById(profile.selectedSkinId)
     val pet = HeroCatalog.petById(profile.selectedPetId)
+    val petLevel = petProgressState.levelOf(pet.id)
+    val petSkinId = petProgressState.equippedSkinIdFor(pet.id)
+    val petSkin = HeroCatalog.petSkinById(petSkinId)
     val signatureWeapon = remember(hero.startingWeaponId) { WeaponCatalog.templateById(hero.startingWeaponId) }
 
     val heroBitmap = remember(hero.id, skin.id) { PixelSpriteAtlas.heroineSprite(hero.id, skin.id) }
-    val petBitmap = remember(pet.id) { PixelSpriteAtlas.petSprite(pet) }
+    val petBitmap = remember(pet.id, petSkinId) { PixelSpriteAtlas.petSprite(pet, petSkinId) }
     val sigWeaponBitmap = remember(signatureWeapon.id) { PixelSpriteAtlas.weaponSprite(signatureWeapon) }
     val shardIcon = remember { PixelSpriteAtlas.hudIcon("shard") }
     val heartIcon = remember { PixelSpriteAtlas.hudIcon("heart") }
@@ -445,6 +461,15 @@ private fun CampHomeScene(
             repeatMode = RepeatMode.Reverse
         ),
         label = "pet_bob"
+    )
+    val fxOrbit by idleTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 6000, easing = androidx.compose.animation.core.LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "fx_orbit"
     )
 
     Box(
@@ -628,6 +653,43 @@ private fun CampHomeScene(
                         )
                 )
 
+                // Live ambient FX ring/particles for [传说]/[神话] hero skins & evolved pets on Camp Showcase
+                if (skin.fxStyle != SkinFxStyle.NONE || petSkin.fxStyle != SkinFxStyle.NONE || petLevel >= 5) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val hcx = size.width * 0.44f
+                        val hcy = size.height * 0.48f + heroBob
+                        if (skin.fxStyle != SkinFxStyle.NONE) {
+                            drawCircle(
+                                color = skin.accentColor.copy(alpha = 0.36f),
+                                radius = size.minDimension * 0.36f,
+                                center = Offset(hcx, hcy - 10f),
+                                style = Stroke(width = 2.5f)
+                            )
+                            for (i in 0 until 6) {
+                                val ang = fxOrbit + i * (PI.toFloat() / 3f)
+                                val rx = cos(ang) * size.minDimension * 0.40f
+                                val ry = sin(ang) * size.minDimension * 0.24f
+                                drawCircle(
+                                    color = skin.accentColor.copy(alpha = 0.85f),
+                                    radius = if (i % 2 == 0) 4.2f else 2.8f,
+                                    center = Offset(hcx + rx, hcy + ry)
+                                )
+                            }
+                        }
+                        if (petSkin.fxStyle != SkinFxStyle.NONE || petLevel >= 5) {
+                            val pcx = size.width - 37.dp.toPx()
+                            val pcy = 53.dp.toPx() + petBob
+                            val pCol = if (petSkin.fxStyle != SkinFxStyle.NONE) petSkin.accentColor else pet.accentColor
+                            drawCircle(
+                                color = pCol.copy(alpha = 0.42f),
+                                radius = 34.dp.toPx(),
+                                center = Offset(pcx, pcy),
+                                style = Stroke(width = 2f)
+                            )
+                        }
+                    }
+                }
+
                 // Large unboxed Soul-Knight-grade high-res anime heroine showcase
                 Image(
                     bitmap = heroBitmap,
@@ -760,7 +822,7 @@ private fun CampHomeScene(
 
                 // Companion subtle caption
                 Text(
-                    text = "伙伴 ${pet.name}  ${pet.passiveBonus}",
+                    text = "伙伴 ${pet.name} Lv.$petLevel  ${HeroCatalog.petPassiveSummary(pet, petLevel)}",
                     style = MaterialTheme.typography.labelSmall.copy(
                         shadow = Shadow(color = Color.Black, offset = Offset(1f, 1f), blurRadius = 4f)
                     ),

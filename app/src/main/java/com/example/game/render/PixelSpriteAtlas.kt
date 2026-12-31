@@ -135,7 +135,15 @@ object PixelSpriteAtlas {
         return loadDrawable(skin.spriteRes)
     }
 
-    fun petSprite(pet: PetSpec): ImageBitmap = loadDrawable(pet.spriteRes)
+    fun petSprite(pet: PetSpec, petSkinId: String = ""): ImageBitmap {
+        val resId = if (petSkinId.isNotBlank()) {
+            HeroCatalog.petSkins.firstOrNull { it.id == petSkinId && it.petId == pet.id }?.spriteRes ?: pet.spriteRes
+        } else pet.spriteRes
+        return loadDrawable(resId)
+    }
+
+    fun petSkinSprite(petSkinId: String): ImageBitmap =
+        loadDrawable(HeroCatalog.petSkinById(petSkinId).spriteRes)
 
     fun weaponSprite(template: WeaponTemplate): ImageBitmap = loadDrawable(template.spriteRes)
 
