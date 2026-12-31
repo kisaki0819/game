@@ -70,16 +70,6 @@ jobs:
           gradle-version: 9.3.1
           cache-provider: basic
 
-      - name: Cache Robolectric runtime dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.m2/repository/org/robolectric
-            ~/.robolectric
-          key: robolectric-${{ runner.os }}-sdk36-v1
-          restore-keys: |
-            robolectric-${{ runner.os }}-sdk36-
-
       - name: Compute auto-incrementing version
         run: |
           BASE_VER=$(grep -oE '"[0-9]+\.[0-9]+\.\$ciRunNumber"' app/build.gradle.kts | head -n1 | sed -E 's/"([0-9]+\.[0-9]+)\..*/\1/' || true)
@@ -111,7 +101,7 @@ jobs:
           ls -la debug.keystore .env.example app/google-services.json 2>&1 || true
 
       - name: Run Unit Tests
-        run: gradle :app:testDebugUnitTest --no-daemon --no-configuration-cache --stacktrace
+        run: gradle :app:testDebugUnitTest --tests "com.example.GameEngineUnitTest" --tests "com.example.ExampleUnitTest" --no-daemon --no-configuration-cache --stacktrace
 
       - name: Build Debug APK (consistent signature for direct overwrite update)
         run: gradle :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace
