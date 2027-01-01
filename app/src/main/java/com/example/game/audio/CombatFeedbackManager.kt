@@ -26,6 +26,12 @@ interface CombatFeedbackListener {
     fun onForgeFail() {}
     fun onAffixReroll(hasGodRoll: Boolean = false) {}
     fun onUnlockOrPurchase(isHighRarity: Boolean = false) {}
+    fun onHeavyAttack(style: String) {}
+    fun onBulletParry() {}
+    fun onDash() {}
+    fun onChestOpen() {}
+    fun onPickup(isEnergy: Boolean = false) {}
+    fun onUiClick(kind: String = "tap") {}
 }
 
 /**
@@ -98,6 +104,21 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     private val godRollClip: ShortArray by lazy { synthRerollShimmer(godRoll = true) }
     private val purchaseClip: ShortArray by lazy { synthPurchaseBell(highRarity = false) }
     private val jackpotClip: ShortArray by lazy { synthPurchaseBell(highRarity = true) }
+
+    // Extra tactile combat & UI SFX clips
+    private val heavySlashClip: ShortArray by lazy { synthHeavySlash() }
+    private val laserShotClip: ShortArray by lazy { synthLaserShot() }
+    private val magicShotClip: ShortArray by lazy { synthMagicShot() }
+    private val parryClip: ShortArray by lazy { synthParryClang() }
+    private val dashClip: ShortArray by lazy { synthDashWhoosh() }
+    private val chestOpenClip: ShortArray by lazy { synthChestFanfare() }
+    private val coinPickupClip: ShortArray by lazy { synthPickupDing(isEnergy = false) }
+    private val energyPickupClip: ShortArray by lazy { synthPickupDing(isEnergy = true) }
+    private val uiTapClip: ShortArray by lazy { synthUiClick("tap") }
+    private val uiTabClip: ShortArray by lazy { synthUiClick("tab") }
+    private val uiEquipClip: ShortArray by lazy { synthUiClick("equip") }
+    private val uiErrorClip: ShortArray by lazy { synthUiClick("error") }
+    private val uiRefreshClip: ShortArray by lazy { synthUiClick("refresh") }
 
     private fun effectiveVolume(base: Float): Float {
         if (!sfxEnabled || released.get()) return 0f
@@ -172,6 +193,56 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
         val vol = effectiveVolume(if (isHighRarity) 0.85f else 0.72f)
         if (vol > 0.005f) enqueueVoice(if (isHighRarity) jackpotClip else purchaseClip, vol, isAttackVoice = false)
         vibrate(if (isHighRarity) 50L else 22L, if (isHighRarity) 190 else 115)
+    }
+
+    override fun onHeavyAttack(style: String) {
+        val now = System.nanoTime() / 1_000_000L
+        if (now - lastAttackMs < 95L) return
+        lastAttackMs = now
+        val clip = when (style) {
+            "heavy_melee" -> heavySlashClip
+            "laser" -> laserShotClip
+            else -> magicShotClip
+        }
+        val vol = effectiveVolume(if (style == "heavy_melee") 0.68f else 0.56f)
+        if (vol > 0.005f) enqueueVoice(clip, vol, isAttackVoice = true)
+        vibrate(if (style == "heavy_melee") 18L else 12L, if (style == "heavy_melee") 90 else 60)
+    }
+
+    override fun onBulletParry() {
+        val vol = effectiveVolume(0.68f)
+        if (vol > 0.005f) enqueueVoice(parryClip, vol, isAttackVoice = false)
+        vibrate(18L, 110)
+    }
+
+    override fun onDash() {
+        val vol = effectiveVolume(0.55f)
+        if (vol > 0.005f) enqueueVoice(dashClip, vol, isAttackVoice = false)
+        vibrate(14L, 70)
+    }
+
+    override fun onChestOpen() {
+        val vol = effectiveVolume(0.84f)
+        if (vol > 0.005f) enqueueVoice(chestOpenClip, vol, isAttackVoice = false)
+        vibrate(46L, 175)
+    }
+
+    override fun onPickup(isEnergy: Boolean) {
+        val vol = effectiveVolume(0.38f)
+        if (vol > 0.005f) enqueueVoice(if (isEnergy) energyPickupClip else coinPickupClip, vol, isAttackVoice = false)
+    }
+
+    override fun onUiClick(kind: String) {
+        val clip = when (kind) {
+            "tab" -> uiTabClip
+            "equip" -> uiEquipClip
+            "error" -> uiErrorClip
+            "refresh" -> uiRefreshClip
+            else -> uiTapClip
+        }
+        val vol = effectiveVolume(if (kind == "error") 0.60f else 0.45f)
+        if (vol > 0.005f) enqueueVoice(clip, vol, isAttackVoice = false)
+        if (kind == "error") vibrate(32L, 130) else if (kind == "equip" || kind == "refresh") vibrate(14L, 65)
     }
 
     fun stopAttackVoice() {
@@ -500,18 +571,21 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     }
 
     private fun synthHit(isCrit: Boolean): ShortArray {
-        val dur = if (isCrit) 0.11f else 0.065f
+        val dur = if (isCrit) 0.125f else 0.075f
         val len = (sampleRate * dur).toInt()
         val rng = Random(if (isCrit) 303 else 404)
         return ShortArray(len) { i ->
             val t = i.toFloat() / sampleRate
-            val env = exp(-t * if (isCrit) 24f else 42f)
-            val bass = sin(2.0 * PI * (185f * exp(-t * 16f) + 65f) * t).toFloat()
+            val env = exp(-t * if (isCrit) 21f else 36f)
+            val subPunch = sin(2.0 * PI * (120f * exp(-t * 22f) + 46f) * t).toFloat() * 0.55f
+            val bass = sin(2.0 * PI * (210f * exp(-t * 18f) + 72f) * t).toFloat()
             val metal = if (isCrit) {
-                (sin(2.0 * PI * 1480f * t) + 0.5 * sin(2.0 * PI * 2210f * t)).toFloat() * exp(-t * 18f) * 0.45f
-            } else 0f
-            val crunch = (rng.nextFloat() * 2f - 1f) * exp(-t * 60f) * 0.55f
-            ((bass * 0.7f + metal + crunch) * env * 25000f).toInt().coerceIn(-32767, 32767).toShort()
+                (sin(2.0 * PI * 1560f * t) + 0.55 * sin(2.0 * PI * 2340f * t)).toFloat() * exp(-t * 17f) * 0.52f
+            } else {
+                sin(2.0 * PI * 980f * t).toFloat() * exp(-t * 48f) * 0.22f
+            }
+            val crunch = (rng.nextFloat() * 2f - 1f) * exp(-t * 52f) * 0.65f
+            ((subPunch + bass * 0.75f + metal + crunch) * env * 23500f).toInt().coerceIn(-32767, 32767).toShort()
         }
     }
 
@@ -659,6 +733,142 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
             val lead = (sin(2.0 * PI * sweep * t) * 0.55 + sin(2.0 * PI * sweep * 1.5 * t) * 0.28).toFloat()
             val whoosh = (rng.nextFloat() * 2f - 1f) * exp(-t * 18f) * 0.35f
             ((subBass + lead + whoosh) * env * 22000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    private fun synthHeavySlash(): ShortArray {
+        val len = (sampleRate * 0.14f).toInt()
+        val rng = Random(901)
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            val env = exp(-t * 18f)
+            val lowBody = sin(2.0 * PI * (240f * exp(-t * 14f) + 62f) * t).toFloat() * 0.65f
+            val air = (rng.nextFloat() * 2f - 1f) * exp(-t * 24f) * 0.55f
+            val edge = sin(2.0 * PI * (1280f - t * 6500f).coerceAtLeast(240f) * t).toFloat() * 0.35f
+            ((lowBody + air + edge) * env * 24000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    private fun synthLaserShot(): ShortArray {
+        val len = (sampleRate * 0.12f).toInt()
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            val env = exp(-t * 22f)
+            val f = 1920f * exp(-t * 18f) + 190f
+            val beam = (sin(2.0 * PI * f * t) * 0.65 + sin(2.0 * PI * f * 1.5 * t) * 0.25).toFloat()
+            val kick = sin(2.0 * PI * 140f * exp(-t * 20f) * t).toFloat() * 0.4f
+            ((beam + kick) * env * 21000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    private fun synthMagicShot(): ShortArray {
+        val len = (sampleRate * 0.10f).toInt()
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            val env = exp(-t * 24f)
+            val f = 540f + sin(2.0 * PI * 28f * t).toFloat() * 110f + t * 1800f
+            val chime = (sin(2.0 * PI * f * t) * 0.6 + sin(2.0 * PI * f * 2.0 * t) * 0.28).toFloat()
+            (chime * env * 18000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    private fun synthParryClang(): ShortArray {
+        val len = (sampleRate * 0.14f).toInt()
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            val env = exp(-t * 20f)
+            val ring = (sin(2.0 * PI * 1760.0 * t) * 0.55 + sin(2.0 * PI * 2637.0 * t) * 0.35 + sin(2.0 * PI * 3520.0 * t) * 0.2).toFloat()
+            (ring * env * 21000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    private fun synthDashWhoosh(): ShortArray {
+        val len = (sampleRate * 0.13f).toInt()
+        val rng = Random(905)
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            val env = sin((t / 0.13f).coerceIn(0f, 1f) * PI).toFloat() * exp(-t * 9f)
+            val wind = (rng.nextFloat() * 2f - 1f) * 0.62f
+            val sweep = sin(2.0 * PI * (380f + t * 1400f) * t).toFloat() * 0.28f
+            ((wind + sweep) * env * 19000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    private fun synthChestFanfare(): ShortArray {
+        val dur = 0.56f
+        val len = (sampleRate * dur).toInt()
+        val notes = floatArrayOf(523.25f, 659.25f, 783.99f, 987.77f, 1318.5f)
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            var s = 0f
+            for (idx in notes.indices) {
+                val st = idx * 0.065f
+                if (t >= st) {
+                    val lt = t - st
+                    s += (sin(2.0 * PI * notes[idx] * lt) * 0.65 + sin(2.0 * PI * notes[idx] * 2.0 * lt) * 0.22).toFloat() * exp(-lt * 7.2f)
+                }
+            }
+            (s * 12000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    private fun synthPickupDing(isEnergy: Boolean): ShortArray {
+        val dur = if (isEnergy) 0.11f else 0.09f
+        val len = (sampleRate * dur).toInt()
+        val f1 = if (isEnergy) 880f else 1174.66f
+        val f2 = if (isEnergy) 1318.5f else 1567.98f
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            val f = if (t < dur * 0.45f) f1 else f2
+            val env = exp(-t * 24f)
+            (sin(2.0 * PI * f * t).toFloat() * env * 16000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    private fun synthUiClick(kind: String): ShortArray {
+        return when (kind) {
+            "tab" -> {
+                val len = (sampleRate * 0.055f).toInt()
+                ShortArray(len) { i ->
+                    val t = i.toFloat() / sampleRate
+                    (sin(2.0 * PI * (680f + t * 1800f) * t).toFloat() * exp(-t * 58f) * 14000f).toInt().coerceIn(-32767, 32767).toShort()
+                }
+            }
+            "equip" -> {
+                val len = (sampleRate * 0.12f).toInt()
+                ShortArray(len) { i ->
+                    val t = i.toFloat() / sampleRate
+                    val f = if (t < 0.05f) 587.33f else 880f
+                    ((sin(2.0 * PI * f * t) * 0.7 + sin(2.0 * PI * f * 2.0 * t) * 0.25).toFloat() * exp(-t * 26f) * 15000f).toInt().coerceIn(-32767, 32767).toShort()
+                }
+            }
+            "refresh" -> {
+                val len = (sampleRate * 0.18f).toInt()
+                ShortArray(len) { i ->
+                    val t = i.toFloat() / sampleRate
+                    val f = when {
+                        t < 0.055f -> 523.25f
+                        t < 0.11f -> 783.99f
+                        else -> 1046.5f
+                    }
+                    (sin(2.0 * PI * f * t).toFloat() * exp(-t * 16f) * 15000f).toInt().coerceIn(-32767, 32767).toShort()
+                }
+            }
+            "error" -> {
+                val len = (sampleRate * 0.14f).toInt()
+                ShortArray(len) { i ->
+                    val t = i.toFloat() / sampleRate
+                    val f = if (t < 0.07f) 240f else 185f
+                    (sin(2.0 * PI * f * t).toFloat() * exp(-t * 18f) * 17000f).toInt().coerceIn(-32767, 32767).toShort()
+                }
+            }
+            else -> {
+                val len = (sampleRate * 0.04f).toInt()
+                ShortArray(len) { i ->
+                    val t = i.toFloat() / sampleRate
+                    (sin(2.0 * PI * 920f * t).toFloat() * exp(-t * 82f) * 13000f).toInt().coerceIn(-32767, 32767).toShort()
+                }
+            }
         }
     }
 

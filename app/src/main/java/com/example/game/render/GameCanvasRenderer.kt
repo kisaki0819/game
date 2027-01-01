@@ -25,6 +25,7 @@ import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.SkinFxStyle
 import com.example.game.catalog.WeaponTrajectory
 import com.example.game.engine.BossTelegraphKind
+import com.example.game.engine.BulletVisualKind
 import com.example.game.engine.HazardTileKind
 import com.example.game.engine.HeroPoseMapper
 import com.example.game.engine.OffscreenWorldTarget
@@ -32,6 +33,7 @@ import com.example.game.engine.PickupKind
 import com.example.game.engine.PlayerActionState
 import com.example.game.engine.ProjectileMotionKind
 import com.example.game.engine.RoguelikeEngine
+import com.example.game.engine.SkillFxTheme
 import com.example.game.engine.computeOffscreenIndicators
 import kotlin.math.PI
 import kotlin.math.abs
@@ -116,6 +118,7 @@ fun GameCanvasRenderer(
             drawRemoteTeammates(engine)
             drawPet(engine)
             drawEnemies(engine)
+            drawSkillCastRings(engine)
             drawAfterimages(engine)
             drawPlayer(engine)
             drawMuzzleFlashes(engine)
@@ -763,127 +766,291 @@ private fun DrawScope.drawObstacles(
 }
 
 private fun DrawScope.drawInteractiveProps(engine: RoguelikeEngine) {
-    val pulse = 0.55f + 0.45f * sin(engine.elapsedTime * 5f)
+    val t = engine.elapsedTime
+    val pulse = 0.55f + 0.45f * sin(t * 5f)
     for (prop in engine.props) {
-        if (prop.used) continue
-        if (prop.kind == "portal") {
-            val portalFrame = ((engine.elapsedTime * 7f).toInt()) and 3
-            val portalBmp = PixelSpriteAtlas.portalSprite(portalFrame)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF00F0FF).copy(alpha = 0.34f * pulse), Color(0xFFB366FF).copy(alpha = 0.18f), Color.Transparent),
-                    center = Offset(prop.x, prop.y),
-                    radius = 92f
-                ),
-                radius = 92f,
-                center = Offset(prop.x, prop.y)
-            )
-            drawOval(
-                color = Color.Black.copy(alpha = 0.45f),
-                topLeft = Offset(prop.x - 48f, prop.y + 42f),
-                size = Size(96f, 20f)
-            )
-            drawImage(
-                image = portalBmp,
-                dstOffset = IntOffset((prop.x - 60f).toInt(), (prop.y - 60f).toInt()),
-                dstSize = IntSize(120, 120),
-                filterQuality = FilterQuality.None
-            )
-            // 10 crisp pixel vortex particles spiraling inward toward portal core
-            for (k in 0 until 10) {
-                val pCycle = ((engine.elapsedTime * 0.95f + k * 0.1f) % 1f)
-                val dist = (1f - pCycle) * 74f + 10f
-                val ang = k * (PI.toFloat() * 0.2f) + engine.elapsedTime * 2.6f + pCycle * 2.2f
-                val px = prop.x + cos(ang) * dist
-                val py = prop.y + sin(ang) * (dist * 0.85f)
-                val sz = if (k % 3 == 0) 6f else 4f
-                val col = when (k % 3) {
-                    0 -> Color(0xFF00F0FF)
-                    1 -> Color(0xFFC084FC)
-                    else -> Color(0xFFFFFFFF)
-                }.copy(alpha = sin(pCycle * PI.toFloat()).coerceIn(0.15f, 1f))
-                drawRect(
-                    color = col,
-                    topLeft = Offset(px - sz * 0.5f, py - sz * 0.5f),
-                    size = Size(sz, sz)
+        if (prop.used && prop.kind != "anvil" && prop.kind != "chest") continue
+        when (prop.kind) {
+            "portal" -> {
+                val portalFrame = ((t * 7f).toInt()) and 3
+                val portalBmp = PixelSpriteAtlas.portalSprite(portalFrame)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF00F0FF).copy(alpha = 0.34f * pulse), Color(0xFFB366FF).copy(alpha = 0.18f), Color.Transparent),
+                        center = Offset(prop.x, prop.y),
+                        radius = 92f
+                    ),
+                    radius = 92f,
+                    center = Offset(prop.x, prop.y)
+                )
+                drawOval(
+                    color = Color.Black.copy(alpha = 0.45f),
+                    topLeft = Offset(prop.x - 48f, prop.y + 42f),
+                    size = Size(96f, 20f)
+                )
+                drawImage(
+                    image = portalBmp,
+                    dstOffset = IntOffset((prop.x - 60f).toInt(), (prop.y - 60f).toInt()),
+                    dstSize = IntSize(120, 120),
+                    filterQuality = FilterQuality.None
+                )
+                for (k in 0 until 10) {
+                    val pCycle = ((t * 0.95f + k * 0.1f) % 1f)
+                    val dist = (1f - pCycle) * 74f + 10f
+                    val ang = k * (PI.toFloat() * 0.2f) + t * 2.6f + pCycle * 2.2f
+                    val px = prop.x + cos(ang) * dist
+                    val py = prop.y + sin(ang) * (dist * 0.85f)
+                    val sz = if (k % 3 == 0) 6f else 4f
+                    val col = when (k % 3) {
+                        0 -> Color(0xFF00F0FF)
+                        1 -> Color(0xFFC084FC)
+                        else -> Color(0xFFFFFFFF)
+                    }.copy(alpha = sin(pCycle * PI.toFloat()).coerceIn(0.15f, 1f))
+                    drawRect(
+                        color = col,
+                        topLeft = Offset(px - sz * 0.5f, py - sz * 0.5f),
+                        size = Size(sz, sz)
+                    )
+                }
+            }
+            "anvil" -> {
+                val lit = !prop.used && prop.remainingUses != 0
+                val furnaceBmp = PixelSpriteAtlas.furnaceSprite(lit)
+                drawOval(
+                    color = Color.Black.copy(alpha = 0.48f),
+                    topLeft = Offset(prop.x - 38f, prop.y + 26f),
+                    size = Size(76f, 18f)
+                )
+                if (lit) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFFF7A29).copy(alpha = 0.42f * pulse), Color(0xFF00F0FF).copy(alpha = 0.12f), Color.Transparent),
+                            center = Offset(prop.x, prop.y + 6f),
+                            radius = 66f
+                        ),
+                        radius = 66f,
+                        center = Offset(prop.x, prop.y + 6f)
+                    )
+                }
+                drawImage(
+                    image = furnaceBmp,
+                    dstOffset = IntOffset((prop.x - 44f).toInt(), (prop.y - 48f).toInt()),
+                    dstSize = IntSize(88, 88),
+                    filterQuality = FilterQuality.None
+                )
+                if (lit) {
+                    for (k in 0 until 7) {
+                        val life = ((t * (0.9f + (k % 3) * 0.25f) + k * 0.19f) % 1f)
+                        val ex = prop.x + sin(t * 5f + k * 1.4f) * 14f + ((k - 3) * 3f)
+                        val ey = prop.y + 8f - life * 58f
+                        val sz = (6f - life * 2.5f).coerceAtLeast(3f)
+                        val col = (if (k % 2 == 0) Color(0xFFFFD166) else Color(0xFFFF6B1A)).copy(alpha = (1f - life) * 0.92f)
+                        drawRect(col, Offset(ex - sz * 0.5f, ey - sz * 0.5f), Size(sz, sz))
+                    }
+                } else {
+                    for (k in 0 until 4) {
+                        val life = ((t * 0.45f + k * 0.25f) % 1f)
+                        val sx = prop.x + sin(t * 1.8f + k) * 9f
+                        val sy = prop.y - 34f - life * 34f
+                        val sz = 5f + life * 6f
+                        drawRect(Color(0xFF94A3B8).copy(alpha = (1f - life) * 0.42f), Offset(sx - sz * 0.5f, sy - sz * 0.5f), Size(sz, sz))
+                    }
+                }
+            }
+            "chest" -> {
+                val opened = prop.used
+                val chestBmp = PixelSpriteAtlas.chestSprite(opened)
+                drawOval(
+                    color = Color.Black.copy(alpha = 0.46f),
+                    topLeft = Offset(prop.x - 34f, prop.y + 20f),
+                    size = Size(68f, 16f)
+                )
+                if (!opened) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFFFD166).copy(alpha = 0.40f * pulse), Color.Transparent),
+                            center = Offset(prop.x, prop.y),
+                            radius = 58f
+                        ),
+                        radius = 58f,
+                        center = Offset(prop.x, prop.y)
+                    )
+                }
+                drawImage(
+                    image = chestBmp,
+                    dstOffset = IntOffset((prop.x - 38f).toInt(), (prop.y - 40f).toInt()),
+                    dstSize = IntSize(76, 76),
+                    filterQuality = FilterQuality.None
+                )
+                if (!opened) {
+                    for (k in 0 until 4) {
+                        val life = ((t * 0.85f + k * 0.25f) % 1f)
+                        val gx = prop.x + cos(k * 1.6f + t * 1.5f) * 24f
+                        val gy = prop.y + 4f - life * 36f
+                        val sz = if (k % 2 == 0) 5f else 4f
+                        drawRect(Color(0xFFFEF08A).copy(alpha = sin(life * PI.toFloat()).coerceIn(0f, 1f)), Offset(gx - sz * 0.5f, gy - sz * 0.5f), Size(sz, sz))
+                    }
+                }
+            }
+            "merchant" -> {
+                val merchBmp = PixelSpriteAtlas.merchantSprite(engine.merchantVariant)
+                val bob = sin(t * 3.8f) * 2.5f
+                drawOval(
+                    color = Color.Black.copy(alpha = 0.46f),
+                    topLeft = Offset(prop.x - 32f, prop.y + 34f),
+                    size = Size(64f, 16f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFFFB830).copy(alpha = 0.34f * pulse), Color(0xFF2EE59D).copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(prop.x, prop.y + 8f),
+                        radius = 70f
+                    ),
+                    radius = 70f,
+                    center = Offset(prop.x, prop.y + 8f)
+                )
+                drawImage(
+                    image = merchBmp,
+                    dstOffset = IntOffset((prop.x - 53f).toInt(), (prop.y - 60f + bob).toInt()),
+                    dstSize = IntSize(106, 106),
+                    filterQuality = FilterQuality.None
+                )
+                for (k in 0 until 5) {
+                    val ang = t * 1.9f + k * (2f * PI.toFloat() / 5f)
+                    val ox = cos(ang) * 44f
+                    val oy = sin(ang) * 18f + 16f
+                    val col = if (k % 2 == 0) Color(0xFFFFE066) else Color(0xFF6EE7B7)
+                    drawRect(col.copy(alpha = 0.88f), Offset(prop.x + ox - 3f, prop.y + oy - 3f), Size(6f, 6f))
+                }
+            }
+            else -> {
+                val bmp = PixelSpriteAtlas.propSprite(prop.kind)
+                val glowColor = Color(engine.biome.accentHex)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glowColor.copy(alpha = 0.36f * pulse), Color.Transparent),
+                        center = Offset(prop.x, prop.y),
+                        radius = 48f
+                    ),
+                    radius = 48f,
+                    center = Offset(prop.x, prop.y)
+                )
+                drawImage(
+                    image = bmp,
+                    dstOffset = IntOffset((prop.x - 30f).toInt(), (prop.y - 24f).toInt()),
+                    dstSize = IntSize(60, 48),
+                    filterQuality = FilterQuality.None
                 )
             }
-        } else {
-            val bmp = PixelSpriteAtlas.propSprite(prop.kind)
-            val isMerchant = prop.kind == "merchant"
-            val glowColor = if (isMerchant) Color(0xFFFFB830) else Color(engine.biome.accentHex)
-            val w = if (isMerchant) 64 else 60
-            val h = if (isMerchant) 54 else 48
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(glowColor.copy(alpha = 0.36f * pulse), Color.Transparent),
-                    center = Offset(prop.x, prop.y),
-                    radius = if (isMerchant) 56f else 48f
-                ),
-                radius = if (isMerchant) 56f else 48f,
-                center = Offset(prop.x, prop.y)
-            )
-            drawImage(
-                image = bmp,
-                dstOffset = IntOffset((prop.x - w / 2f).toInt(), (prop.y - h / 2f).toInt()),
-                dstSize = IntSize(w, h),
-                filterQuality = FilterQuality.None
-            )
         }
     }
 }
 
 private fun DrawScope.drawGroundDrops(engine: RoguelikeEngine) {
-    val bob = sin(engine.elapsedTime * 5.5f) * 5f
+    val t = engine.elapsedTime
+    val bob = sin(t * 5.5f) * 5f
     for (drop in engine.groundDrops) {
         val rarityColor = drop.weapon.rarity.color
         val wpnBmp = PixelSpriteAtlas.weaponSprite(drop.weapon.template)
+        val isPopping = drop.popTimer > 0f && drop.popDuration > 0f
+        val drawX: Float
+        val drawY: Float
+        val shadowX: Float
+        val shadowY: Float
+        val spinDeg: Float
+        if (isPopping) {
+            val p = (1f - drop.popTimer / drop.popDuration).coerceIn(0f, 1f)
+            shadowX = drop.spawnX + (drop.x - drop.spawnX) * p
+            shadowY = drop.spawnY + (drop.y - drop.spawnY) * p
+            val jumpH = if (p < 0.78f) {
+                sin((p / 0.78f) * PI.toFloat()) * 76f
+            } else {
+                sin(((p - 0.78f) / 0.22f) * PI.toFloat()) * 18f
+            }
+            drawX = shadowX
+            drawY = shadowY - jumpH
+            spinDeg = p * 360f
+        } else {
+            shadowX = drop.x
+            shadowY = drop.y
+            drawX = drop.x
+            drawY = drop.y + bob
+            spinDeg = 0f
+        }
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(rarityColor.copy(alpha = 0.45f), Color.Transparent),
-                center = Offset(drop.x, drop.y + 4f),
+                colors = listOf(rarityColor.copy(alpha = 0.48f), Color.Transparent),
+                center = Offset(shadowX, shadowY + 4f),
                 radius = 36f
             ),
             radius = 36f,
-            center = Offset(drop.x, drop.y + 4f)
+            center = Offset(shadowX, shadowY + 4f)
         )
         drawOval(
-            color = rarityColor.copy(alpha = 0.5f),
-            topLeft = Offset(drop.x - 20f, drop.y + 12f),
+            color = rarityColor.copy(alpha = 0.56f),
+            topLeft = Offset(shadowX - 20f, shadowY + 12f),
             size = Size(40f, 10f),
             style = Stroke(width = 2f)
         )
+        withTransform({
+            if (isPopping) rotate(degrees = spinDeg, pivot = Offset(drawX, drawY))
+        }) {
+            drawImage(
+                image = wpnBmp,
+                dstOffset = IntOffset((drawX - 24f).toInt(), (drawY - 24f).toInt()),
+                dstSize = IntSize(48, 48),
+                filterQuality = FilterQuality.None
+            )
+        }
+    }
+
+    // Ultra-rare persistent Equipment Drops: real pixel gear icon + vertical rarity pillar + sparkles!
+    for (eq in engine.groundEquipmentDrops) {
+        val rc = eq.equipment.rarity.color
+        val eqBmp = PixelSpriteAtlas.equipSlotIcon(eq.equipment.slot, eq.equipment.rarity)
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, rc.copy(alpha = 0.22f), rc.copy(alpha = 0.58f)),
+                startY = eq.y - 210f,
+                endY = eq.y + 12f
+            ),
+            topLeft = Offset(eq.x - 16f, eq.y - 210f),
+            size = Size(32f, 222f)
+        )
+        drawOval(
+            color = rc.copy(alpha = 0.72f),
+            topLeft = Offset(eq.x - 24f, eq.y + 12f),
+            size = Size(48f, 12f),
+            style = Stroke(width = 2.4f)
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(rc.copy(alpha = 0.45f), Color.Transparent),
+                center = Offset(eq.x, eq.y + bob),
+                radius = 36f
+            ),
+            radius = 36f,
+            center = Offset(eq.x, eq.y + bob)
+        )
         drawImage(
-            image = wpnBmp,
-            dstOffset = IntOffset((drop.x - 24f).toInt(), (drop.y - 24f + bob).toInt()),
+            image = eqBmp,
+            dstOffset = IntOffset((eq.x - 24f).toInt(), (eq.y - 26f + bob).toInt()),
             dstSize = IntSize(48, 48),
             filterQuality = FilterQuality.None
         )
+        for (k in 0 until 4) {
+            val sp = ((t * 1.1f + k * 0.25f) % 1f)
+            val gx = eq.x + sin(t * 4f + k * 1.9f) * 18f
+            val gy = eq.y + 6f - sp * 56f
+            drawRect(Color.White.copy(alpha = (1f - sp) * 0.85f), Offset(gx - 2f, gy - 2f), Size(4f, 4f))
+        }
     }
 
-    // Ultra-rare persistent Equipment Drops: dramatic vertical rarity light-beam pillar!
-    for (eq in engine.groundEquipmentDrops) {
-        val rc = eq.equipment.rarity.color
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.Transparent, rc.copy(alpha = 0.25f), rc.copy(alpha = 0.65f)),
-                startY = eq.y - 220f,
-                endY = eq.y + 12f
-            ),
-            topLeft = Offset(eq.x - 16f, eq.y - 220f),
-            size = Size(32f, 232f)
-        )
-        drawCircle(color = rc.copy(alpha = 0.45f), radius = 34f, center = Offset(eq.x, eq.y + bob))
-        drawCircle(color = Color.White, radius = 14f, center = Offset(eq.x, eq.y + bob))
-        drawCircle(color = rc, radius = 11f, center = Offset(eq.x, eq.y + bob))
-        drawCircle(color = rc.copy(alpha = 0.9f), radius = 24f, center = Offset(eq.x, eq.y + bob), style = Stroke(width = 3f))
-    }
-
-    // Ultra-rare Skill Book drops: gleaming pixel grimoire + arcane light pillar!
+    // Ultra-rare Skill Book drops: rarity-matched pixel grimoire + arcane light pillar!
     if (engine.groundSkillBooks.isNotEmpty()) {
-        val bookBmp = PixelSpriteAtlas.skillBookDropSprite()
         for (book in engine.groundSkillBooks) {
             val rc = book.skill.rarity.color
+            val bookBmp = PixelSpriteAtlas.skillBookSprite(book.skill.rarity)
             drawRect(
                 brush = Brush.verticalGradient(
                     colors = listOf(Color.Transparent, rc.copy(alpha = 0.28f), rc.copy(alpha = 0.72f)),
@@ -894,17 +1061,23 @@ private fun DrawScope.drawGroundDrops(engine: RoguelikeEngine) {
                 size = Size(28f, 212f)
             )
             drawOval(
-                color = rc.copy(alpha = 0.65f),
+                color = rc.copy(alpha = 0.68f),
                 topLeft = Offset(book.x - 22f, book.y + 12f),
                 size = Size(44f, 11f),
                 style = Stroke(width = 2.5f)
             )
             drawImage(
                 image = bookBmp,
-                dstOffset = IntOffset((book.x - 22f).toInt(), (book.y - 24f + bob).toInt()),
-                dstSize = IntSize(44, 44),
+                dstOffset = IntOffset((book.x - 24f).toInt(), (book.y - 26f + bob).toInt()),
+                dstSize = IntSize(48, 48),
                 filterQuality = FilterQuality.None
             )
+            for (k in 0 until 4) {
+                val ang = t * 2.4f + k * (PI.toFloat() * 0.5f)
+                val gx = book.x + cos(ang) * 26f
+                val gy = book.y + bob + sin(ang) * 14f
+                drawRect(rc.copy(alpha = 0.9f), Offset(gx - 2.5f, gy - 2.5f), Size(5f, 5f))
+            }
         }
     }
 }
@@ -1066,9 +1239,9 @@ private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
             PixelSpriteAtlas.enemyColorFilter(e.kind)
         }
         val drawSize = when {
-            e.isBoss -> (e.radius * 3.65f).toInt().coerceAtLeast(182)
-            e.isElite -> (e.radius * 3.5f).toInt().coerceAtLeast(116)
-            else -> (e.radius * 3.35f).toInt().coerceAtLeast(92)
+            e.isBoss -> (e.radius * 3.85f).toInt().coerceAtLeast(188)
+            e.isElite -> (e.radius * 4.2f).toInt().coerceAtLeast(122)
+            else -> (e.radius * 3.1f).toInt().coerceIn(66, 88)
         }
         val bob = sin(engine.elapsedTime * 7f + e.id * 1.3f) * (if (e.isBoss) 3.5f else 2.2f)
         val facingLeft = engine.playerX < e.x
@@ -1144,6 +1317,64 @@ private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
                 val sr = (e.shieldHp.toFloat() / e.maxShieldHp).coerceIn(0f, 1f)
                 drawRect(color = Color(0xFF38BDF8), topLeft = Offset(e.x - bw / 2f, barY - 5f), size = Size(bw * sr, 3.5f))
             }
+        }
+    }
+}
+
+private fun DrawScope.drawSkillCastRings(engine: RoguelikeEngine) {
+    if (engine.skillCastRings.isEmpty()) return
+    val t = engine.elapsedTime
+    for (ring in engine.skillCastRings) {
+        val progress = (1f - (ring.life / ring.maxLife.coerceAtLeast(0.01f))).coerceIn(0f, 1f)
+        val alpha = (1f - progress * progress).coerceIn(0f, 1f)
+        val r = (ring.maxRadius * (0.28f + progress * 0.78f)).coerceAtLeast(8f)
+        val c1 = Color(ring.primaryColorHex)
+        val c2 = Color(ring.secondaryColorHex)
+        val cx = ring.x
+        val cy = ring.y
+
+        // Outer soft elemental glow halo
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(c1.copy(alpha = alpha * 0.28f), c2.copy(alpha = alpha * 0.14f), Color.Transparent),
+                center = Offset(cx, cy),
+                radius = r * 1.15f
+            ),
+            radius = r * 1.15f,
+            center = Offset(cx, cy)
+        )
+        // Double concentric arcane circle rings
+        drawCircle(color = c1.copy(alpha = alpha * 0.90f), radius = r, center = Offset(cx, cy), style = Stroke(width = if (ring.isUltimate) 5f else 3.2f))
+        drawCircle(color = c2.copy(alpha = alpha * 0.75f), radius = r * 0.78f, center = Offset(cx, cy), style = Stroke(width = if (ring.isUltimate) 3.2f else 2.0f))
+
+        val points = when (ring.theme) {
+            SkillFxTheme.ICE_BLADE -> 6
+            SkillFxTheme.STARLIGHT_MATRIX -> 8
+            SkillFxTheme.THUNDER_STORM -> 5
+            else -> 6
+        }
+        val rot = t * (if (ring.isUltimate) 2.2f else 3.1f)
+        val starPath = Path()
+        for (i in 0 until points) {
+            val a1 = rot + i * (2f * PI.toFloat() / points)
+            val a2 = rot + (i + 2) * (2f * PI.toFloat() / points)
+            starPath.moveTo(cx + cos(a1) * r * 0.92f, cy + sin(a1) * r * 0.92f)
+            starPath.lineTo(cx + cos(a2) * r * 0.92f, cy + sin(a2) * r * 0.92f)
+        }
+        drawPath(starPath, color = c2.copy(alpha = alpha * 0.78f), style = Stroke(width = if (ring.isUltimate) 3.0f else 2.0f))
+
+        // Crisp orbiting pixel rune squares around magic ring perimeter
+        val dotCount = if (ring.isUltimate) 12 else 8
+        for (k in 0 until dotCount) {
+            val a = -rot * 1.3f + k * (2f * PI.toFloat() / dotCount)
+            val px = cx + cos(a) * r
+            val py = cy + sin(a) * r
+            val sz = if (ring.isUltimate) 8f else 5.5f
+            drawRect(
+                color = (if (k % 2 == 0) Color.White else c1).copy(alpha = alpha),
+                topLeft = Offset(px - sz * 0.5f, py - sz * 0.5f),
+                size = Size(sz, sz)
+            )
         }
     }
 }
@@ -1587,6 +1818,7 @@ private fun DrawScope.drawProjectiles(
     viewBottom: Float,
     powerSaveMode: Boolean
 ) {
+    val t = engine.elapsedTime
     for (p in engine.projectiles) {
         val isLob = p.motionKind == ProjectileMotionKind.LOB_ARC || p.motionKind == ProjectileMotionKind.TERRAIN_CRYSTAL
         if (isLob) {
@@ -1598,49 +1830,72 @@ private fun DrawScope.drawProjectiles(
             if (p.x < viewLeft || p.x > viewRight || p.y < viewTop || p.y > viewBottom) continue
         }
         val c = Color(p.colorHex)
-        if (p.motionKind == ProjectileMotionKind.LOB_ARC || p.motionKind == ProjectileMotionKind.TERRAIN_CRYSTAL) {
+        val sprite = PixelSpriteAtlas.bulletSprite(p.visualKind)
+        val spinAlways = when (p.visualKind) {
+            BulletVisualKind.SHURIKEN_STAR,
+            BulletVisualKind.NEON_CHAKRAM,
+            BulletVisualKind.ARCANE_STAR,
+            BulletVisualKind.MORTAR_SHELL,
+            BulletVisualKind.CRYSTAL_ORB,
+            BulletVisualKind.ENEMY_FIRE_BOMB,
+            BulletVisualKind.BOSS_VOID_STAR -> true
+            else -> false
+        }
+
+        if (isLob) {
             val progress = (1f - (p.life / p.maxLife.coerceAtLeast(0.05f))).coerceIn(0f, 1f)
             val arcHeight = sin(progress * PI.toFloat()) * 92f
             val blastR = if (p.explosionRadius > 10f) p.explosionRadius else 90f
-            // Target landing danger/impact ring on ground
             drawCircle(color = c.copy(alpha = 0.16f + progress * 0.18f), radius = blastR, center = Offset(p.targetX, p.targetY))
             drawCircle(color = c.copy(alpha = 0.78f), radius = blastR, center = Offset(p.targetX, p.targetY), style = Stroke(width = 2.5f))
-            // Ground shadow underneath airborne bomb
             drawOval(color = Color.Black.copy(alpha = 0.42f), topLeft = Offset(p.x - 10f, p.y - 4f), size = Size(20f, 9f))
-            // Elevated bomb / crystal orb flying over obstacles!
             val drawY = p.y - arcHeight
-            if (!powerSaveMode) drawCircle(color = c.copy(alpha = 0.42f), radius = p.radius * 1.7f, center = Offset(p.x, drawY))
-            drawCircle(color = Color(0xFF14091E), radius = p.radius + 2.5f, center = Offset(p.x, drawY))
-            drawCircle(color = c, radius = p.radius, center = Offset(p.x, drawY))
-            drawCircle(color = Color.White, radius = p.radius * 0.45f, center = Offset(p.x, drawY))
+            if (!powerSaveMode) drawCircle(color = c.copy(alpha = 0.36f), radius = p.radius * 1.65f, center = Offset(p.x, drawY))
+            val sz = (p.radius * 2.8f).toInt().coerceIn(26, 46)
+            withTransform({
+                rotate(degrees = t * 520f, pivot = Offset(p.x, drawY))
+            }) {
+                drawImage(
+                    image = sprite,
+                    dstOffset = IntOffset((p.x - sz / 2f).toInt(), (drawY - sz / 2f).toInt()),
+                    dstSize = IntSize(sz, sz),
+                    filterQuality = FilterQuality.None
+                )
+            }
             continue
         }
-        if (p.motionKind == ProjectileMotionKind.BOOMERANG) {
-            // Spinning neon chakram boomerang ring!
-            if (!powerSaveMode) drawCircle(color = c.copy(alpha = 0.35f), radius = p.radius * 1.85f, center = Offset(p.x, p.y))
-            drawCircle(color = c, radius = p.radius * 1.25f, center = Offset(p.x, p.y), style = Stroke(width = 5f))
-            drawCircle(color = Color.White, radius = p.radius * 0.55f, center = Offset(p.x, p.y), style = Stroke(width = 2.2f))
-            continue
-        }
+
         if (p.isLaser) {
             val tailX = p.x - p.vx * 0.045f
             val tailY = p.y - p.vy * 0.045f
-            drawLine(color = c.copy(alpha = 0.52f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 2.5f, cap = StrokeCap.Round)
-            drawLine(color = Color.White, start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 0.9f, cap = StrokeCap.Round)
-        } else if (!p.fromPlayer && p.radius >= 11.5f) {
-            if (!powerSaveMode) drawCircle(color = c.copy(alpha = 0.34f), radius = p.radius * 1.75f, center = Offset(p.x, p.y))
-            drawCircle(color = Color(0xFF14091E), radius = p.radius + 2.2f, center = Offset(p.x, p.y))
-            drawCircle(color = c, radius = p.radius, center = Offset(p.x, p.y))
-            drawCircle(color = Color.White.copy(alpha = 0.92f), radius = p.radius * 0.45f, center = Offset(p.x, p.y))
+            drawLine(color = c.copy(alpha = 0.50f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 2.4f, cap = StrokeCap.Round)
+            drawLine(color = Color.White, start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 0.85f, cap = StrokeCap.Round)
+        } else if (!powerSaveMode && (p.fromPlayer || (abs(p.vx) + abs(p.vy)) > 320f)) {
+            val tailX = p.x - p.vx * 0.024f
+            val tailY = p.y - p.vy * 0.024f
+            drawLine(color = c.copy(alpha = 0.40f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 1.25f, cap = StrokeCap.Round)
+        }
+        if (!powerSaveMode) {
+            drawCircle(color = c.copy(alpha = 0.30f), radius = p.radius * 1.65f, center = Offset(p.x, p.y))
+        }
+        val aspect = sprite.width.toFloat() / sprite.height.coerceAtLeast(1).toFloat()
+        val drawH = (p.radius * 2.75f).coerceIn(18f, 44f)
+        val drawW = (drawH * aspect).coerceIn(18f, 56f)
+        val rotDeg = if (spinAlways) {
+            (t * 540f + p.x * 0.3f)
         } else {
-            if (!powerSaveMode && (p.fromPlayer || (abs(p.vx) + abs(p.vy)) > 360f)) {
-                val tailX = p.x - p.vx * 0.024f
-                val tailY = p.y - p.vy * 0.024f
-                drawLine(color = c.copy(alpha = 0.45f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 1.4f, cap = StrokeCap.Round)
-            }
-            if (!powerSaveMode) drawCircle(color = c.copy(alpha = 0.40f), radius = p.radius * 1.85f, center = Offset(p.x, p.y))
-            drawCircle(color = c, radius = p.radius, center = Offset(p.x, p.y))
-            drawCircle(color = Color.White, radius = p.radius * 0.48f, center = Offset(p.x, p.y))
+            Math.toDegrees(atan2(p.vy, p.vx).toDouble()).toFloat()
+        }
+        withTransform({
+            translate(left = p.x, top = p.y)
+            rotate(degrees = rotDeg, pivot = Offset.Zero)
+        }) {
+            drawImage(
+                image = sprite,
+                dstOffset = IntOffset((-drawW / 2f).toInt(), (-drawH / 2f).toInt()),
+                dstSize = IntSize(drawW.toInt(), drawH.toInt()),
+                filterQuality = FilterQuality.None
+            )
         }
     }
 }
@@ -1721,6 +1976,39 @@ private fun DrawScope.drawScreenImpactOverlays(engine: RoguelikeEngine) {
     // 1. Brief impact / skill flash tint
     if (engine.screenFlashAlpha > 0.01f) {
         drawRect(color = Color(engine.screenFlashColorHex).copy(alpha = engine.screenFlashAlpha.coerceIn(0f, 0.85f)))
+    }
+
+    // 1b. Non-blocking anime-style Ultimate Cut-In banner & radial edge speedlines
+    engine.ultimateCutIn?.let { cut ->
+        val p = (1f - (cut.life / cut.maxLife.coerceAtLeast(0.01f))).coerceIn(0f, 1f)
+        val env = when {
+            p < 0.16f -> p / 0.16f
+            p > 0.72f -> (1f - p) / 0.28f
+            else -> 1f
+        }.coerceIn(0f, 1f)
+        val accent = Color(cut.accentColorHex)
+        val bandY = h * 0.20f
+        val bandH = (h * 0.13f).coerceIn(48f, 84f)
+        val slideX = if (p < 0.16f) (1f - p / 0.16f) * -w * 0.35f else 0f
+        // Edge speedlines
+        for (k in 0 until 8) {
+            val ly = (k + 0.5f) / 8f * h
+            val lw = w * (0.14f + (k % 3) * 0.05f) * env
+            drawRect(accent.copy(alpha = 0.28f * env), Offset(0f, ly - 2f), Size(lw, 4f))
+            drawRect(Color.White.copy(alpha = 0.22f * env), Offset(w - lw, ly - 1.5f), Size(lw, 3f))
+        }
+        drawRect(Color(0xD80A0614).copy(alpha = 0.78f * env), Offset(0f, bandY), Size(w, bandH))
+        drawRect(accent.copy(alpha = 0.90f * env), Offset(0f, bandY), Size(w, 3.5f))
+        drawRect(accent.copy(alpha = 0.90f * env), Offset(0f, bandY + bandH - 3.5f), Size(w, 3.5f))
+        val text = "✦ ${cut.skillName} ✦"
+        floatingTextStrokePaint.textSize = (bandH * 0.50f).coerceIn(28f, 44f)
+        floatingTextStrokePaint.alpha = (230 * env).toInt()
+        floatingTextFillPaint.textSize = floatingTextStrokePaint.textSize
+        floatingTextFillPaint.color = cut.accentColorHex
+        floatingTextFillPaint.alpha = (255 * env).toInt()
+        val ty = bandY + bandH * 0.68f
+        drawContext.canvas.nativeCanvas.drawText(text, w * 0.5f + slideX, ty, floatingTextStrokePaint)
+        drawContext.canvas.nativeCanvas.drawText(text, w * 0.5f + slideX, ty, floatingTextFillPaint)
     }
 
     // 2. Shield-break cyan shatter vignette

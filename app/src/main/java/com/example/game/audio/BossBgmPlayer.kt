@@ -13,20 +13,27 @@ import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.random.Random
 
+enum class BgmMode {
+    NONE,
+    LOBBY_CASUAL,
+    BATTLE_TENSE,
+    BOSS
+}
+
 /**
- * Dedicated Boss Fight Background Music (BGM) player.
- *
- * Priority order when a Boss appears:
- * 1. If the player has imported custom Boss BGM audio files (via Settings SAF zero-permission picker),
- *    picks one at random and loops it via Android MediaPlayer.
- * 2. Otherwise (or if a custom URI cannot be opened), seamlessly plays one of 3 built-in high-energy
- *    procedural chiptune-rock Boss themes on a low-overhead looping AudioTrack with dead-track recovery.
+ * Unified crash-proof Background Music (BGM) player supporting:
+ * - 3 cozy melodic chiptune/music-box Lobby Casual themes (星夜营火 / 像素酒馆微风 / 水晶圣所小夜曲)
+ * - 3 driving urgent dungeon synth Normal Battle themes (幽影回廊突袭 / 霓虹废墟追击 / 星塔深处警戒)
+ * - 3 high-energy Boss chiptune-rock themes (or player-imported SAF custom Boss audio files)
  */
 class BossBgmPlayer(context: Context) {
     private val appContext = context.applicationContext
     private val released = AtomicBoolean(false)
-    private val playingBoss = AtomicBoolean(false)
+    private val playing = AtomicBoolean(false)
     private val paused = AtomicBoolean(false)
+    @Volatile var currentMode: BgmMode = BgmMode.NONE
+        private set
+    @Volatile private var currentTrackIdx: Int = 0
 
     @Volatile var masterVolume: Float = 0.85f
     @Volatile var bgmVolume: Float = 0.72f
@@ -40,6 +47,16 @@ class BossBgmPlayer(context: Context) {
     private var activeSynthStopToken: AtomicBoolean? = null
     private val sessionToken = AtomicInteger(0)
 
+    private val lobbyThemeNames = listOf(
+        "星夜营火",
+        "像素酒馆微风",
+        "水晶圣所小夜曲"
+    )
+    private val battleThemeNames = listOf(
+        "幽影回廊突袭",
+        "霓虹废墟追击",
+        "星塔深处警戒"
+    )
     private val builtInThemeNames = listOf(
         "血月狂想曲",
         "星界终焉曲",
@@ -60,39 +77,82 @@ class BossBgmPlayer(context: Context) {
         }
     }
 
-    /** Starts a randomly selected Boss BGM if not already active. */
-    fun startBossBgm() {
+    /** Switches cleanly to any BgmMode (LOBBY_CASUAL / BATTLE_TENSE / BOSS) or stops on NONE. */
+    fun playMode(mode: BgmMode, trackIndex: Int? = null) {
+        if (mode == BgmMode.NONE) {
+            stopBgm()
+            return
+        }
         val urisToTry: List<String>
         val myToken: Int
         synchronized(lock) {
             if (released.get()) return
-            if (!playingBoss.compareAndSet(false, true)) return
-            myToken = sessionToken.incrementAndGet()
-            urisToTry = customTrackUris.shuffled(Random.Default)
-            if (urisToTry.isEmpty()) {
-                val themeIdx = Random.nextInt(builtInThemeNames.size)
-                currentTrackTitle = builtInThemeNames[themeIdx]
-                startProceduralTheme(themeIdx)
+            if (currentMode == mode && playing.get() && trackIndex == null) {
+                paused.set(false)
+                val vol = effectiveVolume()
+                runCatching {
+                    mediaPlayer?.let { mp ->
+                        mp.setVolume(vol, vol)
+                        if (!mp.isPlaying) mp.start()
+                    }
+                }
                 return
             }
-            currentTrackTitle = "自定义 Boss BGM"
+            stopInternalLocked()
+            currentMode = mode
+            playing.set(true)
+            paused.set(false)
+            myToken = sessionToken.incrementAndGet()
+
+            if (mode == BgmMode.BOSS) {
+                urisToTry = customTrackUris.shuffled(Random.Default)
+                if (urisToTry.isEmpty()) {
+                    val idx = (trackIndex ?: Random.nextInt(builtInThemeNames.size)).mod(builtInThemeNames.size)
+                    currentTrackIdx = idx
+                    currentTrackTitle = builtInThemeNames[idx]
+                    startProceduralTheme(mode, idx)
+                    return
+                }
+                currentTrackTitle = "自定义 Boss BGM"
+            } else {
+                val names = if (mode == BgmMode.LOBBY_CASUAL) lobbyThemeNames else battleThemeNames
+                val idx = (trackIndex ?: Random.nextInt(names.size)).mod(names.size)
+                currentTrackIdx = idx
+                currentTrackTitle = names[idx]
+                startProceduralTheme(mode, idx)
+                return
+            }
         }
 
         // Load and prepare MediaPlayer off the Main thread to prevent UI jank/ANR.
         Thread({
             for (rawUri in urisToTry) {
-                if (released.get() || sessionToken.get() != myToken || !playingBoss.get()) return@Thread
+                if (released.get() || sessionToken.get() != myToken || !playing.get()) return@Thread
                 if (tryStartMediaPlayerAsync(rawUri, myToken)) {
                     return@Thread
                 }
             }
             synchronized(lock) {
-                if (released.get() || sessionToken.get() != myToken || !playingBoss.get()) return@synchronized
-                val themeIdx = Random.nextInt(builtInThemeNames.size)
-                currentTrackTitle = builtInThemeNames[themeIdx]
-                startProceduralTheme(themeIdx)
+                if (released.get() || sessionToken.get() != myToken || !playing.get()) return@synchronized
+                val idx = Random.nextInt(builtInThemeNames.size)
+                currentTrackIdx = idx
+                currentTrackTitle = builtInThemeNames[idx]
+                startProceduralTheme(BgmMode.BOSS, idx)
             }
         }, "spire-boss-bgm-loader").apply { isDaemon = true }.start()
+    }
+
+    /** Cycles to the next track inside the active BGM mode. */
+    fun nextTrack() {
+        val mode = synchronized(lock) { currentMode }
+        if (mode == BgmMode.NONE) return
+        val nextIdx = (currentTrackIdx + 1) % 3
+        playMode(mode, nextIdx)
+    }
+
+    /** Starts a randomly selected Boss BGM if not already active. */
+    fun startBossBgm() {
+        playMode(BgmMode.BOSS)
     }
 
     fun pauseBgm() {
@@ -106,7 +166,7 @@ class BossBgmPlayer(context: Context) {
 
     fun resumeBgm() {
         synchronized(lock) {
-            if (released.get() || !playingBoss.get()) return
+            if (released.get() || !playing.get()) return
             paused.set(false)
             val vol = effectiveVolume()
             runCatching {
@@ -119,8 +179,13 @@ class BossBgmPlayer(context: Context) {
     }
 
     fun stopBossBgm() {
+        stopBgm()
+    }
+
+    fun stopBgm() {
         synchronized(lock) {
-            if (!playingBoss.compareAndSet(true, false)) return
+            if (!playing.compareAndSet(true, false) && currentMode == BgmMode.NONE) return
+            currentMode = BgmMode.NONE
             currentTrackTitle = null
             stopInternalLocked()
         }
@@ -129,7 +194,8 @@ class BossBgmPlayer(context: Context) {
     fun release() {
         synchronized(lock) {
             if (!released.compareAndSet(false, true)) return
-            playingBoss.set(false)
+            playing.set(false)
+            currentMode = BgmMode.NONE
             currentTrackTitle = null
             stopInternalLocked()
         }
@@ -166,7 +232,7 @@ class BossBgmPlayer(context: Context) {
             }
             mp = created
             synchronized(lock) {
-                if (released.get() || sessionToken.get() != token || !playingBoss.get()) {
+                if (released.get() || sessionToken.get() != token || !playing.get()) {
                     runCatching { created.release() }
                     return true
                 }
@@ -184,20 +250,24 @@ class BossBgmPlayer(context: Context) {
         }
     }
 
-    private fun startProceduralTheme(themeIdx: Int) {
+    private fun startProceduralTheme(mode: BgmMode, themeIdx: Int) {
         activeSynthStopToken?.set(true)
         val token = AtomicBoolean(false)
         activeSynthStopToken = token
-        val t = Thread({ runProceduralLoop(themeIdx, token) }, "spire-boss-bgm").apply {
+        val t = Thread({ runProceduralLoop(mode, themeIdx, token) }, "spire-bgm-synth").apply {
             isDaemon = true
         }
         synthThread = t
         t.start()
     }
 
-    private fun runProceduralLoop(themeIdx: Int, stopToken: AtomicBoolean) {
+    private fun runProceduralLoop(mode: BgmMode, themeIdx: Int, stopToken: AtomicBoolean) {
         val sampleRate = 22050
-        val loopPcm = synthBossThemeLoop(themeIdx, sampleRate)
+        val loopPcm = when (mode) {
+            BgmMode.LOBBY_CASUAL -> synthLobbyCasualLoop(themeIdx, sampleRate)
+            BgmMode.BATTLE_TENSE -> synthBattleTenseLoop(themeIdx, sampleRate)
+            else -> synthBossThemeLoop(themeIdx, sampleRate)
+        }
         val chunkSamples = 1024
         val outBuf = ShortArray(chunkSamples)
         var cursor = 0
@@ -215,7 +285,7 @@ class BossBgmPlayer(context: Context) {
             if (minBuf <= 0) return
             val bufferBytes = maxOf(minBuf * 2, chunkSamples * 8)
 
-            while (!released.get() && !stopToken.get() && playingBoss.get()) {
+            while (!released.get() && !stopToken.get() && playing.get()) {
                 if (paused.get() || effectiveVolume() <= 0.005f) {
                     runCatching {
                         val t = track
@@ -270,7 +340,12 @@ class BossBgmPlayer(context: Context) {
                     }
                 }
 
-                val vol = effectiveVolume() * 0.55f
+                val modeGain = when (mode) {
+                    BgmMode.LOBBY_CASUAL -> 0.44f
+                    BgmMode.BATTLE_TENSE -> 0.50f
+                    else -> 0.55f
+                }
+                val vol = effectiveVolume() * modeGain
                 var nextCursor = cursor
                 for (i in 0 until chunkSamples) {
                     outBuf[i] = (loopPcm[nextCursor] * vol).toInt().coerceIn(-32767, 32767).toShort()
@@ -311,6 +386,144 @@ class BossBgmPlayer(context: Context) {
                 }
                 runCatching { t.release() }
             }
+        }
+    }
+
+    /**
+     * Warm, cozy, melodic 8-bar music-box/chiptune casual loops for the out-of-run Spire Camp Lobby.
+     */
+    private fun synthLobbyCasualLoop(themeIdx: Int, sampleRate: Int): ShortArray {
+        val stepDur = when (themeIdx) {
+            0 -> 0.245f // ~92 BPM campfire lullaby
+            1 -> 0.220f // ~102 BPM pixel tavern breeze
+            else -> 0.265f // ~86 BPM crystal sanctum serenade
+        }
+        val totalSteps = 64
+        val totalSamples = (totalSteps * stepDur * sampleRate).toInt()
+        val chords = when (themeIdx) {
+            0 -> arrayOf(
+                floatArrayOf(261.63f, 329.63f, 392.00f), // C
+                floatArrayOf(220.00f, 261.63f, 329.63f), // Am
+                floatArrayOf(174.61f, 220.00f, 261.63f), // F
+                floatArrayOf(196.00f, 246.94f, 293.66f)  // G
+            )
+            1 -> arrayOf(
+                floatArrayOf(293.66f, 369.99f, 440.00f), // D
+                floatArrayOf(246.94f, 293.66f, 369.99f), // Bm
+                floatArrayOf(196.00f, 246.94f, 293.66f), // G
+                floatArrayOf(220.00f, 277.18f, 329.63f)  // A
+            )
+            else -> arrayOf(
+                floatArrayOf(220.00f, 261.63f, 329.63f), // Am
+                floatArrayOf(174.61f, 220.00f, 261.63f), // F
+                floatArrayOf(261.63f, 329.63f, 392.00f), // C
+                floatArrayOf(196.00f, 246.94f, 293.66f)  // G
+            )
+        }
+        val melody = when (themeIdx) {
+            0 -> floatArrayOf(
+                523.25f, 0f, 659.25f, 587.33f, 523.25f, 0f, 392.00f, 0f,
+                440.00f, 0f, 523.25f, 493.88f, 440.00f, 0f, 329.63f, 0f,
+                349.23f, 440.00f, 523.25f, 0f, 440.00f, 0f, 392.00f, 0f,
+                392.00f, 493.88f, 587.33f, 523.25f, 493.88f, 0f, 0f, 0f
+            )
+            1 -> floatArrayOf(
+                587.33f, 659.25f, 739.99f, 0f, 880.00f, 0f, 739.99f, 659.25f,
+                587.33f, 0f, 493.88f, 0f, 587.33f, 659.25f, 587.33f, 0f,
+                392.00f, 493.88f, 587.33f, 0f, 659.25f, 0f, 587.33f, 493.88f,
+                440.00f, 554.37f, 659.25f, 0f, 554.37f, 0f, 440.00f, 0f
+            )
+            else -> floatArrayOf(
+                659.25f, 0f, 523.25f, 0f, 440.00f, 523.25f, 659.25f, 0f,
+                698.46f, 0f, 523.25f, 0f, 440.00f, 0f, 349.23f, 0f,
+                783.99f, 0f, 659.25f, 0f, 523.25f, 659.25f, 783.99f, 0f,
+                587.33f, 0f, 493.88f, 440.00f, 392.00f, 0f, 0f, 0f
+            )
+        }
+        return ShortArray(totalSamples) { i ->
+            val t = i.toFloat() / sampleRate
+            val step = ((t / stepDur).toInt()).coerceIn(0, totalSteps - 1)
+            val localT = t - step * stepDur
+            val barIdx = (step / 8) % chords.size
+            val chord = chords[barIdx]
+            val chordPos = step % 8
+
+            // Warm plucked harp arpeggio
+            val harpFreq = chord[chordPos % chord.size] * 2f
+            val harpEnv = exp(-localT * 5.2f)
+            val harp = (sin(2.0 * PI * harpFreq * t) * 0.65 + sin(2.0 * PI * harpFreq * 2.0 * t) * 0.14).toFloat() * harpEnv * 0.28f
+
+            // Soft sustained warm bass pad
+            val barLocal = t - (step / 8) * 8 * stepDur
+            val padFreq = chord[0] * 0.5f
+            val pad = (sin(2.0 * PI * padFreq * t) * 0.72 + sin(2.0 * PI * chord[2] * 0.5f * t) * 0.28).toFloat() * exp(-barLocal * 0.85f) * 0.34f
+
+            // Gentle music-box bell melody
+            val melFreq = melody[step % melody.size]
+            val mel = if (melFreq > 0f) {
+                (sin(2.0 * PI * melFreq * t) * 0.70 + sin(2.0 * PI * melFreq * 2.0 * t) * 0.22 + sin(2.0 * PI * melFreq * 3.0 * t) * 0.08).toFloat() *
+                    exp(-localT * 4.5f) * 0.38f
+            } else 0f
+
+            ((harp + pad + mel) * 21000f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    /**
+     * Driving, tense dungeon-combat synth loops for normal non-boss combat waves (128–140 BPM).
+     */
+    private fun synthBattleTenseLoop(themeIdx: Int, sampleRate: Int): ShortArray {
+        val stepDur = when (themeIdx) {
+            0 -> 0.175f // ~132 BPM stealth corridor dash
+            1 -> 0.165f // ~140 BPM neon ruins pursuit
+            else -> 0.185f // ~128 BPM deep spire alert
+        }
+        val totalSteps = 32
+        val totalSamples = (totalSteps * stepDur * sampleRate).toInt()
+        val bass = when (themeIdx) {
+            0 -> floatArrayOf(110f, 110f, 123.47f, 110f, 98f, 98f, 130.81f, 110f)
+            1 -> floatArrayOf(130.81f, 130.81f, 146.83f, 130.81f, 116.54f, 116.54f, 155.56f, 146.83f)
+            else -> floatArrayOf(98f, 98f, 110f, 98f, 87.31f, 98f, 116.54f, 110f)
+        }
+        val lead = when (themeIdx) {
+            0 -> floatArrayOf(
+                329.63f, 0f, 392f, 440f, 392f, 329.63f, 293.66f, 329.63f,
+                440f, 0f, 523.25f, 493.88f, 440f, 392f, 329.63f, 293.66f
+            )
+            1 -> floatArrayOf(
+                392f, 466.16f, 523.25f, 0f, 587.33f, 523.25f, 466.16f, 392f,
+                523.25f, 587.33f, 622.25f, 587.33f, 523.25f, 466.16f, 392f, 349.23f
+            )
+            else -> floatArrayOf(
+                293.66f, 349.23f, 440f, 392f, 349.23f, 329.63f, 293.66f, 0f,
+                392f, 440f, 466.16f, 440f, 392f, 349.23f, 329.63f, 293.66f
+            )
+        }
+        val rng = Random(themeIdx * 131 + 29)
+        return ShortArray(totalSamples) { i ->
+            val t = i.toFloat() / sampleRate
+            val step = ((t / stepDur).toInt()).coerceIn(0, totalSteps - 1)
+            val localT = t - step * stepDur
+
+            val bFreq = bass[(step / 2) % bass.size]
+            val bPulse = if (sin(2.0 * PI * bFreq * t) >= 0.0) 0.55f else -0.55f
+            val bassEnv = if (step % 2 == 0) exp(-localT * 7.5f) else exp(-localT * 11f) * 0.72f
+            val bassSig = bPulse * bassEnv * 0.42f
+
+            val lFreq = lead[step % lead.size]
+            val leadSig = if (lFreq > 0f) {
+                (sin(2.0 * PI * lFreq * t) * 0.62 + sin(2.0 * PI * lFreq * 2.0 * t) * 0.24).toFloat() *
+                    exp(-localT * 9.5f) * 0.34f
+            } else 0f
+
+            val perc = when {
+                step % 4 == 0 -> sin(2.0 * PI * (110f * exp(-localT * 26f) + 46f) * localT).toFloat() * exp(-localT * 19f) * 0.46f
+                step % 4 == 2 -> (rng.nextFloat() * 2f - 1f) * exp(-localT * 42f) * 0.22f
+                step % 2 == 1 -> (rng.nextFloat() * 2f - 1f) * exp(-localT * 68f) * 0.12f
+                else -> 0f
+            }
+
+            ((bassSig + leadSig + perc) * 21500f).toInt().coerceIn(-32767, 32767).toShort()
         }
     }
 

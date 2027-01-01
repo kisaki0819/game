@@ -1602,7 +1602,7 @@ class GameEngineUnitTest {
             seed = clearedSave.seed,
             savedState = clearedSave
         )
-        assertTrue("Used chest must not respawn", restoredCleared.props.none { it.kind == "chest" })
+        assertTrue("Used chest must stay opened (never respawn closed)", restoredCleared.props.none { it.kind == "chest" && !it.used })
         assertTrue("Used shrine must not respawn", restoredCleared.props.none { it.kind == "shrine" })
     }
 
@@ -1845,6 +1845,109 @@ class GameEngineUnitTest {
             "Enemy inside obstacle must be unstuck onto clear ground",
             stuck.x in 505f..615f && stuck.y in 405f..515f
         )
+    }
+
+    @Test
+    fun `v134 merchant refresh rotates 5 varied offers, chest pops weapon, furnace stays extinguished, mana rebalanced, and controls never overlap`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(maxBagSlots = 8),
+            seed = 13401L
+        )
+        engine.gold = 999999
+
+        // 1. Merchant generates 5 offers and refresh rotates shelf contents
+        val beforeIds = engine.merchantOffers.map { it.id }.toSet()
+        assertEquals("Merchant must stock 5 varied offers", 5, engine.merchantOffers.size)
+        assertTrue("Merchant must include a weapon for sale", engine.merchantOffers.any { it.weapon != null })
+        assertTrue(engine.refreshMerchantShop())
+        val afterIds = engine.merchantOffers.map { it.id }.toSet()
+        assertEquals(5, engine.merchantOffers.size)
+        assertTrue("Refreshed merchant shelf must have fresh offer IDs", beforeIds.intersect(afterIds).isEmpty())
+
+        // Buying a weapon adds it to backpack; buying enchant/atk/crit/hp/mp works cleanly
+        val wpnOffer = engine.merchantOffers.first { it.weapon != null }
+        val bagBefore = engine.weapons.size
+        assertTrue(engine.buyMerchantOffer(wpnOffer.id))
+        assertEquals(bagBefore + 1, engine.weapons.size)
+
+        val enchantOffer = com.example.game.catalog.InRunShopOffer(
+            id = "test_enc",
+            title = "磨刀石",
+            desc = "+1",
+            goldPrice = 100,
+            accentColor = androidx.compose.ui.graphics.Color.Yellow,
+            kind = com.example.game.catalog.MerchantOfferKind.WEAPON_ENCHANT,
+            enchantPlus = 1
+        )
+        val prevLvl = engine.activeWeapon.upgradeLevel
+        engine.merchantOffers.add(enchantOffer)
+        assertTrue(engine.buyMerchantOffer("test_enc"))
+        assertEquals(prevLvl + 1, engine.activeWeapon.upgradeLevel)
+
+        // 2. Opening chest keeps chest in props (used=true) and pops weapon upward
+        engine.props.clear()
+        engine.groundDrops.clear()
+        val chest = com.example.game.engine.InteractiveProp("chest_t", "chest", "宝箱", engine.playerX, engine.playerY)
+        engine.props.add(chest)
+        assertTrue(engine.interactNearby())
+        assertTrue("Opened chest must remain in props list", engine.props.any { it.id == "chest_t" && it.used })
+        val popped = engine.groundDrops.firstOrNull()
+        assertNotNull("Opening chest must spawn a weapon drop", popped)
+        assertTrue("Chest weapon drop must start with active pop-out timer", popped!!.popTimer > 0f)
+        repeat(45) { engine.step(0.016f) }
+        assertEquals("Chest weapon drop must settle after pop animation", 0f, popped.popTimer, 0.001f)
+
+        // 3. Exhausted furnace remains in props & findNearbyProp still surfaces extinguished prompt
+        engine.props.clear()
+        engine.props.add(
+            com.example.game.engine.InteractiveProp("anvil_out", "anvil", "星炉锻造台", engine.playerX, engine.playerY, used = true, remainingUses = 0, maxUses = 2)
+        )
+        assertEquals("anvil_out", engine.findNearbyProp()?.id)
+        assertEquals("星炉炉火已熄灭", engine.snapshotHud(60).nearbyPrompt)
+
+        // 4. Mana rebalance: passive regen < 6/s, skills deduct energy, insufficient mana blocks without CD
+        engine.obstacles.clear()
+        engine.enemies.clear()
+        engine.energy = 100
+        engine.energyRegenCarry = 0f
+        repeat(100) { engine.step(0.01f) } // 1.0s
+        assertTrue("Passive energy regen (${engine.energy - 100}/s) should stay < 6/s", engine.energy - 100 in 3..6)
+
+        engine.skillCooldown = 0f
+        val s1Cost = engine.equippedSkill1.energyCost
+        engine.energy = s1Cost - 1
+        engine.triggerSkill()
+        assertEquals("Insufficient mana must NOT consume Skill 1 cooldown", 0f, engine.skillCooldown, 0.001f)
+        engine.energy = s1Cost + 5
+        engine.triggerSkill()
+        assertEquals(5, engine.energy)
+        assertTrue("Skill 1 must enter cooldown when mana suffices", engine.skillCooldown > 0f)
+
+        // 5. Keybind layout geometry guarantees zero overlap across controlScale 0.8f / 1.0f / 1.3f
+        val m = com.example.ui.CombatControlLayoutMetrics
+        for (sc in floatArrayOf(0.8f, 1.0f, 1.3f)) {
+            val buttons = listOf(
+                Triple(-(m.AIM_BASE_X_DP * sc) - m.AIM_SIZE_DP * sc * 0.5f, (m.AIM_BASE_Y_DP * sc) - m.AIM_SIZE_DP * sc * 0.5f, m.AIM_SIZE_DP * sc * 0.5f),
+                Triple(-(m.DASH_BASE_X_DP * sc) - maxOf(48f, m.DASH_SIZE_DP * sc) * 0.5f, (m.DASH_BASE_Y_DP * sc) - maxOf(48f, m.DASH_SIZE_DP * sc) * 0.5f, maxOf(48f, m.DASH_SIZE_DP * sc) * 0.5f),
+                Triple(-(m.SKILL_BASE_X_DP * sc) - maxOf(48f, m.SKILL_SIZE_DP * sc) * 0.5f, (m.SKILL_BASE_Y_DP * sc) - maxOf(48f, m.SKILL_SIZE_DP * sc) * 0.5f, maxOf(48f, m.SKILL_SIZE_DP * sc) * 0.5f),
+                Triple(-(m.ULT_BASE_X_DP * sc) - maxOf(48f, m.ULT_SIZE_DP * sc) * 0.5f, (m.ULT_BASE_Y_DP * sc) - maxOf(48f, m.ULT_SIZE_DP * sc) * 0.5f, maxOf(48f, m.ULT_SIZE_DP * sc) * 0.5f)
+            )
+            for (i in buttons.indices) {
+                for (j in i + 1 until buttons.size) {
+                    val (x1, y1, r1) = buttons[i]
+                    val (x2, y2, r2) = buttons[j]
+                    val dist = kotlin.math.hypot(x1 - x2, y1 - y2)
+                    assertTrue(
+                        "Buttons $i & $j overlap at scale=$sc (dist=$dist < sumR=${r1 + r2})",
+                        dist >= r1 + r2 - 0.5f
+                    )
+                }
+            }
+        }
     }
 }
 

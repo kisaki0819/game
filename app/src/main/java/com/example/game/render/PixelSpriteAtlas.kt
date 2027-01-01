@@ -16,7 +16,9 @@ import com.example.game.catalog.EquipRarity
 import com.example.game.catalog.EquipSlot
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.PetSpec
+import com.example.game.catalog.SkillRarity
 import com.example.game.catalog.WeaponTemplate
+import com.example.game.engine.BulletVisualKind
 
 enum class EnemyKind {
     CYBER_DRONE,
@@ -159,11 +161,43 @@ object PixelSpriteAtlas {
 
     fun skillBookDropSprite(): ImageBitmap = loadDrawable(R.drawable.sprite_drop_skillbook)
 
+    fun skillBookSprite(rarity: SkillRarity): ImageBitmap {
+        val resId = when (rarity) {
+            SkillRarity.LEGENDARY -> R.drawable.sprite_book_legendary
+            SkillRarity.MYTHIC -> R.drawable.sprite_book_mythic
+            else -> R.drawable.sprite_book_epic
+        }
+        return loadDrawable(resId)
+    }
+
+    fun furnaceSprite(lit: Boolean): ImageBitmap =
+        loadDrawable(if (lit) R.drawable.sprite_prop_furnace_lit else R.drawable.sprite_prop_furnace_out)
+
+    fun chestSprite(opened: Boolean): ImageBitmap =
+        loadDrawable(if (opened) R.drawable.sprite_prop_chest_open else R.drawable.sprite_prop_chest_closed)
+
+    fun merchantSprite(variant: Int): ImageBitmap {
+        val resId = when (variant.mod(3)) {
+            1 -> R.drawable.sprite_npc_merchant_2
+            2 -> R.drawable.sprite_npc_merchant_3
+            else -> R.drawable.sprite_npc_merchant_1
+        }
+        return loadDrawable(resId)
+    }
+
+    fun merchantProfile(variant: Int): Triple<String, String, String> = when (variant.mod(3)) {
+        1 -> Triple("炼金药师·米娅", "神秘配方行商", "「刚熬好的魔药与稀罕神器，要顺手带一份吗？」")
+        2 -> Triple("猫耳宝商·铃音", "奇珍异宝行商", "「喵~ 金币管够的话，本喵这里什么宝贝都能刷新出来！」")
+        else -> Triple("星旅商女·菲露", "游走尖塔行商", "「旅途辛苦啦！挑件趁手的武器或者补给吧~」")
+    }
+
     fun enemySprite(kind: EnemyKind): ImageBitmap {
         val resId = when (kind) {
+            EnemyKind.CRIMSON_SLIME -> R.drawable.sprite_enemy_slime
+            EnemyKind.CYBER_DRONE -> R.drawable.sprite_enemy_wraith
             EnemyKind.SPIRE_CULTIST -> R.drawable.sprite_enemy_cultist
-            EnemyKind.CYBER_DRONE, EnemyKind.CRIMSON_SLIME -> R.drawable.sprite_enemy_wraith
-            EnemyKind.RAIL_SNIPER, EnemyKind.VOID_KNIGHT -> R.drawable.sprite_enemy_knight
+            EnemyKind.RAIL_SNIPER -> R.drawable.sprite_enemy_sniper
+            EnemyKind.VOID_KNIGHT -> R.drawable.sprite_enemy_knight
             EnemyKind.FROST_ELEMENTAL -> R.drawable.sprite_enemy_frost
             EnemyKind.VENOM_SPIDER -> R.drawable.sprite_enemy_spider
             EnemyKind.MECHA_TURRET -> R.drawable.sprite_enemy_turret
@@ -171,74 +205,17 @@ object PixelSpriteAtlas {
             EnemyKind.GOBLIN_BOMBER -> R.drawable.sprite_enemy_bomber
             EnemyKind.ABYSS_NECROMANCER -> R.drawable.sprite_enemy_necromancer
             EnemyKind.SHIELD_JUGGERNAUT -> R.drawable.sprite_enemy_juggernaut
-            EnemyKind.MAGMA_GEOMANCER -> R.drawable.sprite_enemy_cultist
-            EnemyKind.FROST_WEAVER -> R.drawable.sprite_enemy_frost
-            EnemyKind.ELITE_VALKYRIE, EnemyKind.BOSS_OVERLORD -> R.drawable.sprite_enemy_boss
+            EnemyKind.MAGMA_GEOMANCER -> R.drawable.sprite_enemy_magma
+            EnemyKind.FROST_WEAVER -> R.drawable.sprite_enemy_frost_weaver
+            EnemyKind.ELITE_VALKYRIE -> R.drawable.sprite_enemy_elite
+            EnemyKind.BOSS_OVERLORD -> R.drawable.sprite_enemy_boss
             EnemyKind.BOSS_CRIMSON_EMPRESS -> R.drawable.sprite_boss_empress
             EnemyKind.BOSS_VOID_ARCHITECT -> R.drawable.sprite_boss_architect
         }
         return loadDrawable(resId)
     }
 
-    fun enemyColorFilter(kind: EnemyKind): ColorFilter? {
-        synchronized(enemyFilterCache) {
-            return enemyFilterCache.getOrPut(kind) {
-                when (kind) {
-                    EnemyKind.CRIMSON_SLIME -> ColorFilter.colorMatrix(
-                        ColorMatrix(
-                            floatArrayOf(
-                                1.35f, 0f, 0f, 0f, 36f,
-                                0f, 0.58f, 0f, 0f, 0f,
-                                0f, 0f, 0.85f, 0f, 14f,
-                                0f, 0f, 0f, 1f, 0f
-                            )
-                        )
-                    )
-                    EnemyKind.RAIL_SNIPER -> ColorFilter.colorMatrix(
-                        ColorMatrix(
-                            floatArrayOf(
-                                0.72f, 0f, 0f, 0f, 0f,
-                                0f, 1.08f, 0f, 0f, 12f,
-                                0f, 0f, 1.32f, 0f, 28f,
-                                0f, 0f, 0f, 1f, 0f
-                            )
-                        )
-                    )
-                    EnemyKind.MAGMA_GEOMANCER -> ColorFilter.colorMatrix(
-                        ColorMatrix(
-                            floatArrayOf(
-                                1.45f, 0f, 0f, 0f, 38f,
-                                0f, 0.72f, 0f, 0f, 12f,
-                                0f, 0f, 0.42f, 0f, 0f,
-                                0f, 0f, 0f, 1f, 0f
-                            )
-                        )
-                    )
-                    EnemyKind.FROST_WEAVER -> ColorFilter.colorMatrix(
-                        ColorMatrix(
-                            floatArrayOf(
-                                0.62f, 0f, 0f, 0f, 0f,
-                                0f, 1.12f, 0f, 0f, 16f,
-                                0f, 0f, 1.42f, 0f, 36f,
-                                0f, 0f, 0f, 1f, 0f
-                            )
-                        )
-                    )
-                    EnemyKind.ELITE_VALKYRIE -> ColorFilter.colorMatrix(
-                        ColorMatrix(
-                            floatArrayOf(
-                                1.18f, 0f, 0f, 0f, 22f,
-                                0f, 0.98f, 0f, 0f, 14f,
-                                0f, 0f, 0.72f, 0f, 0f,
-                                0f, 0f, 0f, 1f, 0f
-                            )
-                        )
-                    )
-                    else -> null
-                }
-            }
-        }
-    }
+    fun enemyColorFilter(kind: EnemyKind): ColorFilter? = null
 
     fun propSprite(propKey: String): ImageBitmap {
         synchronized(propCache) {
@@ -486,10 +463,286 @@ object PixelSpriteAtlas {
         return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
 
-    /** Crisp pixel-art equipment slot icons (Helmet/Armor/Ring/Core) tinted by rarity tier. */
+    /** Crisp pixel-art equipment slot icons (Helmet/Armor/Ring/Core) backed by dedicated PNG drawables. */
     fun equipSlotIcon(slot: EquipSlot, rarity: EquipRarity): ImageBitmap {
-        return synchronized(equipIconCache) {
-            equipIconCache.getOrPut(slot to rarity) { buildEquipIcon(slot, rarity) }
+        val resId = when (slot) {
+            EquipSlot.HELMET -> R.drawable.sprite_equip_helmet
+            EquipSlot.ARMOR -> R.drawable.sprite_equip_armor
+            EquipSlot.RING -> R.drawable.sprite_equip_ring
+            EquipSlot.CORE -> R.drawable.sprite_equip_core
+        }
+        return loadDrawable(resId)
+    }
+
+    /** Crisp cached pixel-art projectile models for all 19 player, enemy, and Boss bullet archetypes. */
+    fun bulletSprite(kind: BulletVisualKind): ImageBitmap {
+        synchronized(propCache) {
+            return propCache.getOrPut("bullet_${kind.name}") { buildBulletSprite(kind) }
+        }
+    }
+
+    private fun buildBulletSprite(kind: BulletVisualKind): ImageBitmap {
+        val o = 0xFF0A0714.toInt()
+        val w = 0xFFFFFFFF.toInt()
+        return when (kind) {
+            BulletVisualKind.PLASMA_BOLT -> renderGrid(
+                listOf(
+                    "....oooooo....",
+                    "..ooCCCCCCoo..",
+                    ".oCCWWWWWWCCo.",
+                    "oCCWWWWWWWWCCo",
+                    "oCCWWWWWWWWCCo",
+                    ".oCCWWWWWWCCo.",
+                    "..ooCCCCCCoo..",
+                    "....oooooo...."
+                ),
+                mapOf('o' to o, 'C' to 0xFF00F0FF.toInt(), 'W' to w)
+            )
+            BulletVisualKind.SWORD_WAVE -> renderGrid(
+                listOf(
+                    ".....oooo.....",
+                    "....oCCWWo....",
+                    "...oCCWWCCo...",
+                    "..oCCWWCCo....",
+                    ".oCCWWCCo.....",
+                    "oCCWWCCo......",
+                    "oCCWWCCo......",
+                    ".oCCWWCCo.....",
+                    "..oCCWWCCo....",
+                    "...oCCWWCCo...",
+                    "....oCCWWo....",
+                    ".....oooo....."
+                ),
+                mapOf('o' to o, 'C' to 0xFF38BDF8.toInt(), 'W' to 0xFFE0F9FF.toInt())
+            )
+            BulletVisualKind.SHURIKEN_STAR -> renderGrid(
+                listOf(
+                    "......oo......",
+                    ".....oWWo.....",
+                    "....oCCWWo....",
+                    ".oooCCCWWoooo.",
+                    "oWWCCCWWCCCWWo",
+                    ".oWWCCWWCCWWo.",
+                    "..ooDDWWDDoo..",
+                    ".oWWDDWWDDWWo.",
+                    "oWWCCCDDCCWWWo",
+                    ".ooooWWCCCooo.",
+                    "....oWWCCo....",
+                    ".....oWWo.....",
+                    "......oo......"
+                ),
+                mapOf('o' to o, 'W' to 0xFFE0F9FF.toInt(), 'C' to 0xFF22D3EE.toInt(), 'D' to 0xFF0E7490.toInt())
+            )
+            BulletVisualKind.CRYSTAL_ARROW -> renderGrid(
+                listOf(
+                    "............oo..",
+                    "...........oWWo.",
+                    ".oo..oooo.oCWWWo",
+                    "oCooooCCCCWWWWW.",
+                    ".oCWWWWWWWWWWCCo",
+                    "oCooooCCCCWWWWW.",
+                    ".oo..oooo.oCWWWo",
+                    "...........oWWo.",
+                    "............oo.."
+                ),
+                mapOf('o' to o, 'C' to 0xFF67E8F9.toInt(), 'W' to w)
+            )
+            BulletVisualKind.ARCANE_STAR -> renderGrid(
+                listOf(
+                    "......oo......",
+                    ".....oPPo.....",
+                    ".....oWWo.....",
+                    "....oPWWPo....",
+                    ".oooPPWWPPooo.",
+                    "oPPWWWWWWWWPPo",
+                    ".ooPWWWWWWPoo.",
+                    "...oPPWWPPo...",
+                    "..oPPoWWoPPo..",
+                    "..oPo.oo.oPo..",
+                    "...o......o..."
+                ),
+                mapOf('o' to o, 'P' to 0xFFC084FC.toInt(), 'W' to 0xFFF5D0FE.toInt())
+            )
+            BulletVisualKind.LIGHTNING_SPEAR -> renderGrid(
+                listOf(
+                    ".............oo.",
+                    "....oo....oooWWo",
+                    "..ooCCoo.oCCWWWo",
+                    "oCCWWWWCCCCWWWWo",
+                    ".oWWCCCCWWCCWWo.",
+                    "..oo....oo..oo.."
+                ),
+                mapOf('o' to o, 'C' to 0xFF38BDF8.toInt(), 'W' to 0xFFFEF08A.toInt())
+            )
+            BulletVisualKind.NEON_CHAKRAM -> renderGrid(
+                listOf(
+                    "....oooooo....",
+                    "..ooEEEEEEoo..",
+                    ".oEEWWooWWEEo.",
+                    ".oEWoo..ooWEo.",
+                    "oEEWo....oWEEo",
+                    "oEEWo....oWEEo",
+                    "oEEWo....oWEEo",
+                    "oEEWo....oWEEo",
+                    ".oEWoo..ooWEo.",
+                    ".oEEWWooWWEEo.",
+                    "..ooEEEEEEoo..",
+                    "....oooooo...."
+                ),
+                mapOf('o' to o, 'E' to 0xFF2EE59D.toInt(), 'W' to 0xFFECFDF5.toInt())
+            )
+            BulletVisualKind.MORTAR_SHELL -> renderGrid(
+                listOf(
+                    ".....oo.oYo...",
+                    "....oKKooFo...",
+                    "..ooKKKKKo....",
+                    ".oKKLLKKKKo...",
+                    "oKKLLKKFFKKo..",
+                    "oKKKKKFYYFKKo.",
+                    "oKKKKKKKKKKKo.",
+                    ".oKKKKKKKKKo..",
+                    "..ooDDDDDoo...",
+                    "....ooooo....."
+                ),
+                mapOf('o' to o, 'K' to 0xFF334155.toInt(), 'L' to 0xFF64748B.toInt(), 'D' to 0xFF0F172A.toInt(), 'F' to 0xFFFF6B35.toInt(), 'Y' to 0xFFFEF08A.toInt())
+            )
+            BulletVisualKind.CRYSTAL_ORB -> renderGrid(
+                listOf(
+                    "....oooooo....",
+                    "..ooCCWWCCoo..",
+                    ".oCCWWCCWWCCo.",
+                    ".oCWWWCCWWBCo.",
+                    "oCCWWCCCCBWWCo",
+                    "oCCCBBBBBBCCCo",
+                    ".oCCBBCCBBCCo.",
+                    "..ooCCCCCCoo..",
+                    "....oooooo...."
+                ),
+                mapOf('o' to o, 'C' to 0xFF38BDF8.toInt(), 'W' to 0xFFE0F9FF.toInt(), 'B' to 0xFF0284C7.toInt())
+            )
+            BulletVisualKind.RAIL_LANCE -> renderGrid(
+                listOf(
+                    "..oooooooooooooooo..",
+                    ".oGGWWWWWWWWWWWWGGoo",
+                    "oGWWWWWWWWWWWWWWWWGo",
+                    "oGWWWWWWWWWWWWWWWWGo",
+                    ".oGGWWWWWWWWWWWWGGoo",
+                    "..oooooooooooooooo.."
+                ),
+                mapOf('o' to o, 'G' to 0xFFFFB830.toInt(), 'W' to w)
+            )
+            BulletVisualKind.HOMING_MISSILE -> renderGrid(
+                listOf(
+                    ".oo.....oooo....",
+                    "oFFoo..oSSSSoo..",
+                    "oYYFFooSWRRWWSo.",
+                    "oFFoo..oSSSSoo..",
+                    ".oo.....oooo...."
+                ),
+                mapOf('o' to o, 'F' to 0xFFFF6B35.toInt(), 'Y' to 0xFFFEF08A.toInt(), 'S' to 0xFFE2E8F0.toInt(), 'R' to 0xFFFF2E63.toInt(), 'W' to w)
+            )
+            BulletVisualKind.ENEMY_SLIME_GLOB -> renderGrid(
+                listOf(
+                    "...oooooo...",
+                    ".ooRRWWWRoo.",
+                    "oRRWWWRRRRRo",
+                    "oRRRRRRRRRDo",
+                    ".oRRRRRRDDo.",
+                    "..ooDDDooo..",
+                    "....oooo...."
+                ),
+                mapOf('o' to o, 'R' to 0xFFFF365C.toInt(), 'W' to 0xFFFFCDD8.toInt(), 'D' to 0xFF9F1239.toInt())
+            )
+            BulletVisualKind.ENEMY_VENOM_NEEDLE -> renderGrid(
+                listOf(
+                    ".........oooo..",
+                    "..oooo..oGGWWo.",
+                    ".oGGGGooGWWWWWo",
+                    "oGGGGGGGGWWWWWo",
+                    ".oGGGGooGWWWWWo",
+                    "..oooo..oGGWWo.",
+                    ".........oooo.."
+                ),
+                mapOf('o' to o, 'G' to 0xFF84CC16.toInt(), 'W' to 0xFFECFCCB.toInt())
+            )
+            BulletVisualKind.ENEMY_BONE_ARROW -> renderGrid(
+                listOf(
+                    "...........oo..",
+                    ".oWWo.....oWWo.",
+                    "oWWWWoooooWWWWo",
+                    ".oWWo.....oWWo.",
+                    "...........oo.."
+                ),
+                mapOf('o' to o, 'W' to 0xFFFEF3C7.toInt())
+            )
+            BulletVisualKind.ENEMY_FIRE_BOMB -> renderGrid(
+                listOf(
+                    "....oo..oYo...",
+                    "...oFFooFo....",
+                    "..oFFFFoooo...",
+                    ".oFYYFFKKKKo..",
+                    "oFFYYFFKKKKKo.",
+                    "oFFFFFFKWWKKo.",
+                    ".oFFFFKKKKKo..",
+                    "..oFFKKKKKo...",
+                    "...ooooooo...."
+                ),
+                mapOf('o' to o, 'F' to 0xFFFF6B1A.toInt(), 'Y' to 0xFFFEF08A.toInt(), 'K' to 0xFF27272A.toInt(), 'W' to 0xFFA1A1AA.toInt())
+            )
+            BulletVisualKind.ENEMY_FROST_SHARD -> renderGrid(
+                listOf(
+                    ".....ooo......",
+                    "...ooCWWoo....",
+                    ".ooCCCWWWWoo..",
+                    "oCCCWWWWWWCCo.",
+                    ".ooCCCWWWWoo..",
+                    "...ooCWWoo....",
+                    ".....ooo......"
+                ),
+                mapOf('o' to o, 'C' to 0xFF38BDF8.toInt(), 'W' to 0xFFE0F2FE.toInt())
+            )
+            BulletVisualKind.ENEMY_HEX_SKULL -> renderGrid(
+                listOf(
+                    "...oooooo...",
+                    "..oPPWWPPo..",
+                    ".oPPWWWWPPo.",
+                    ".oPWWoWWoPo.",
+                    ".oPPWWWWPPo.",
+                    "..oPPWWPPo..",
+                    "..oPoWWoPo..",
+                    "...oo..oo..."
+                ),
+                mapOf('o' to o, 'P' to 0xFFC084FC.toInt(), 'W' to 0xFFF5D0FE.toInt())
+            )
+            BulletVisualKind.BOSS_CRIMSON_BLADE -> renderGrid(
+                listOf(
+                    ".....ooooo......",
+                    "....oRRWWRoo....",
+                    "..ooRRWWWWWRo...",
+                    ".oRRWWWWWWWRRo..",
+                    "oRRWWWRRRRRRRo..",
+                    ".oRRWWWWWWWRRo..",
+                    "..ooRRWWWWWRo...",
+                    "....oRRWWRoo....",
+                    ".....ooooo......"
+                ),
+                mapOf('o' to o, 'R' to 0xFFFF1E56.toInt(), 'W' to 0xFFFFCBD6.toInt())
+            )
+            BulletVisualKind.BOSS_VOID_STAR -> renderGrid(
+                listOf(
+                    "......oo......",
+                    ".....oGGoo....",
+                    "....oGYYGo....",
+                    ".oooGYYYYGooo.",
+                    "oPPGGYWWYGGPPo",
+                    ".ooPGGYYGGPoo.",
+                    "...oPGYYGPo...",
+                    "..oPPoGGoPPo..",
+                    "..oPo.oo.oPo..",
+                    "...o......o..."
+                ),
+                mapOf('o' to o, 'P' to 0xFF9333EA.toInt(), 'G' to 0xFFFFB830.toInt(), 'Y' to 0xFFFEF08A.toInt(), 'W' to w)
+            )
         }
     }
 

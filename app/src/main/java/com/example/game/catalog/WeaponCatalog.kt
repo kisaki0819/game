@@ -164,35 +164,35 @@ object WeaponCatalog {
     val templates: List<WeaponTemplate> = listOf(
         // Starter & Common tier (~68–76 base DPS)
         WeaponTemplate("wpn_pulse_katana", "苍蓝脉冲刃", WeaponType.BLADE, WeaponRarity.COMMON, 22, 0.30f, 0, 1, 8f, 640f, 340f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE),
-        WeaponTemplate("wpn_crimson_pistols", "绯红双枪", WeaponType.PISTOL, WeaponRarity.COMMON, 10, 0.28f, 2, 2, 14f, 740f, 500f, 0xFFFF4D6D.toInt(), R.drawable.sprite_wpn_pistol, WeaponTrajectory.STRAIGHT_RAPID),
-        WeaponTemplate("wpn_astral_staff", "星陨法杖", WeaponType.STAFF, WeaponRarity.COMMON, 15, 0.42f, 3, 2, 22f, 560f, 560f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.HOMING_SEEKER),
+        WeaponTemplate("wpn_crimson_pistols", "绯红双枪", WeaponType.PISTOL, WeaponRarity.COMMON, 10, 0.28f, 4, 2, 14f, 740f, 500f, 0xFFFF4D6D.toInt(), R.drawable.sprite_wpn_pistol, WeaponTrajectory.STRAIGHT_RAPID),
+        WeaponTemplate("wpn_astral_staff", "星陨法杖", WeaponType.STAFF, WeaponRarity.COMMON, 15, 0.42f, 6, 2, 22f, 560f, 560f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.HOMING_SEEKER),
         WeaponTemplate("wpn_shadow_scythe", "暗影巨镰", WeaponType.SCYTHE, WeaponRarity.COMMON, 30, 0.44f, 0, 1, 0f, 520f, 290f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE),
 
         // Rare tier (~82–100 base DPS)
-        WeaponTemplate("wpn_void_smg", "虚空冲锋枪", WeaponType.PISTOL, WeaponRarity.RARE, 11, 0.145f, 1, 1, 16f, 820f, 510f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_smg, WeaponTrajectory.STRAIGHT_RAPID),
-        WeaponTemplate("wpn_thermal_blade", "炽焰太刀", WeaponType.BLADE, WeaponRarity.RARE, 28, 0.31f, 1, 1, 12f, 660f, 360f, 0xFFFF7A45.toInt(), R.drawable.sprite_wpn_flameblade, WeaponTrajectory.MELEE_CLEAVE),
-        WeaponTemplate("wpn_frost_shotgun", "霜蓝晶弓", WeaponType.SHOTGUN, WeaponRarity.RARE, 10, 0.52f, 4, 5, 34f, 680f, 460f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_bow, WeaponTrajectory.SPREAD_FAN),
-        WeaponTemplate("wpn_blast_shotgun", "爆裂迫击炮", WeaponType.SHOTGUN, WeaponRarity.RARE, 34, 0.62f, 4, 1, 0f, 560f, 540f, 0xFFFF9F43.toInt(), R.drawable.sprite_wpn_shotgun, WeaponTrajectory.LOB_THROW),
-        WeaponTemplate("wpn_shadow_shuriken", "影刃手里剑", WeaponType.PISTOL, WeaponRarity.RARE, 13, 0.28f, 2, 2, 22f, 760f, 540f, 0xFF22D3EE.toInt(), R.drawable.sprite_wpn_shuriken, WeaponTrajectory.HOMING_SEEKER),
-        WeaponTemplate("wpn_thunder_scepter", "雷霆三叉戟", WeaponType.STAFF, WeaponRarity.RARE, 19, 0.38f, 3, 2, 14f, 680f, 580f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_trident, WeaponTrajectory.CURVED_WAVE),
+        WeaponTemplate("wpn_void_smg", "虚空冲锋枪", WeaponType.PISTOL, WeaponRarity.RARE, 11, 0.145f, 3, 1, 16f, 820f, 510f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_smg, WeaponTrajectory.STRAIGHT_RAPID),
+        WeaponTemplate("wpn_thermal_blade", "炽焰太刀", WeaponType.BLADE, WeaponRarity.RARE, 28, 0.31f, 3, 1, 12f, 660f, 360f, 0xFFFF7A45.toInt(), R.drawable.sprite_wpn_flameblade, WeaponTrajectory.MELEE_CLEAVE),
+        WeaponTemplate("wpn_frost_shotgun", "霜蓝晶弓", WeaponType.SHOTGUN, WeaponRarity.RARE, 10, 0.52f, 8, 5, 34f, 680f, 460f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_bow, WeaponTrajectory.SPREAD_FAN),
+        WeaponTemplate("wpn_blast_shotgun", "爆裂迫击炮", WeaponType.SHOTGUN, WeaponRarity.RARE, 34, 0.62f, 9, 1, 0f, 560f, 540f, 0xFFFF9F43.toInt(), R.drawable.sprite_wpn_shotgun, WeaponTrajectory.LOB_THROW),
+        WeaponTemplate("wpn_shadow_shuriken", "影刃手里剑", WeaponType.PISTOL, WeaponRarity.RARE, 13, 0.28f, 5, 2, 22f, 760f, 540f, 0xFF22D3EE.toInt(), R.drawable.sprite_wpn_shuriken, WeaponTrajectory.HOMING_SEEKER),
+        WeaponTemplate("wpn_thunder_scepter", "雷霆三叉戟", WeaponType.STAFF, WeaponRarity.RARE, 19, 0.38f, 7, 2, 14f, 680f, 580f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_trident, WeaponTrajectory.CURVED_WAVE),
 
         // Epic tier (~96–118 base DPS)
-        WeaponTemplate("wpn_starlight_crossbow", "星辉连弩", WeaponType.PISTOL, WeaponRarity.EPIC, 16, 0.28f, 2, 2, 10f, 880f, 620f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_crossbow, WeaponTrajectory.STRAIGHT_RAPID),
-        WeaponTemplate("wpn_blood_greatsword", "血月大剑", WeaponType.BLADE, WeaponRarity.EPIC, 38, 0.48f, 2, 2, 24f, 580f, 350f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE),
-        WeaponTemplate("wpn_neon_chakram", "霓虹回旋轮", WeaponType.SHOTGUN, WeaponRarity.EPIC, 18, 0.40f, 3, 2, 24f, 640f, 520f, 0xFF2EE59D.toInt(), R.drawable.sprite_wpn_chakram, WeaponTrajectory.CURVED_WAVE),
-        WeaponTemplate("wpn_thunder_hammer", "裂地构筑锤", WeaponType.SCYTHE, WeaponRarity.EPIC, 44, 0.62f, 4, 1, 0f, 520f, 480f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_hammer, WeaponTrajectory.TERRAIN_SHAPER),
-        WeaponTemplate("wpn_prism_railgun", "棱镜轨道炮", WeaponType.LASER, WeaponRarity.EPIC, 48, 0.54f, 5, 1, 0f, 1180f, 780f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_railgun, WeaponTrajectory.CHARGE_BEAM),
+        WeaponTemplate("wpn_starlight_crossbow", "星辉连弩", WeaponType.PISTOL, WeaponRarity.EPIC, 16, 0.28f, 5, 2, 10f, 880f, 620f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_crossbow, WeaponTrajectory.STRAIGHT_RAPID),
+        WeaponTemplate("wpn_blood_greatsword", "血月大剑", WeaponType.BLADE, WeaponRarity.EPIC, 38, 0.48f, 5, 2, 24f, 580f, 350f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE),
+        WeaponTemplate("wpn_neon_chakram", "霓虹回旋轮", WeaponType.SHOTGUN, WeaponRarity.EPIC, 18, 0.40f, 7, 2, 24f, 640f, 520f, 0xFF2EE59D.toInt(), R.drawable.sprite_wpn_chakram, WeaponTrajectory.CURVED_WAVE),
+        WeaponTemplate("wpn_thunder_hammer", "裂地构筑锤", WeaponType.SCYTHE, WeaponRarity.EPIC, 44, 0.62f, 9, 1, 0f, 520f, 480f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_hammer, WeaponTrajectory.TERRAIN_SHAPER),
+        WeaponTemplate("wpn_prism_railgun", "棱镜轨道炮", WeaponType.LASER, WeaponRarity.EPIC, 48, 0.54f, 12, 1, 0f, 1180f, 780f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_railgun, WeaponTrajectory.CHARGE_BEAM),
 
         // Legendary tier (~115–138 base DPS)
-        WeaponTemplate("wpn_phantom_sniper", "幽影狙击枪", WeaponType.LASER, WeaponRarity.LEGENDARY, 74, 0.66f, 5, 1, 0f, 1360f, 900f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_sniper, WeaponTrajectory.CHARGE_BEAM),
-        WeaponTemplate("wpn_valkyrie_lance", "女武神天降炮", WeaponType.LASER, WeaponRarity.LEGENDARY, 56, 0.60f, 5, 1, 0f, 620f, 620f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW),
+        WeaponTemplate("wpn_phantom_sniper", "幽影狙击枪", WeaponType.LASER, WeaponRarity.LEGENDARY, 74, 0.66f, 14, 1, 0f, 1360f, 900f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_sniper, WeaponTrajectory.CHARGE_BEAM),
+        WeaponTemplate("wpn_valkyrie_lance", "女武神天降炮", WeaponType.LASER, WeaponRarity.LEGENDARY, 56, 0.60f, 13, 1, 0f, 620f, 620f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW),
 
         // Synthesized Mythic Weapons (高阶锻造神话武器)
-        WeaponTemplate("wpn_mythic_twin_icey", "双生幻刃", WeaponType.BLADE, WeaponRarity.MYTHIC, 44, 0.22f, 1, 2, 16f, 820f, 460f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_flameblade, WeaponTrajectory.MELEE_CLEAVE, isSynthesizedOnly = true),
-        WeaponTemplate("wpn_mythic_frost_storm", "极寒弹幕风暴", WeaponType.SHOTGUN, WeaponRarity.MYTHIC, 18, 0.26f, 3, 6, 34f, 840f, 560f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_crossbow, WeaponTrajectory.SPREAD_FAN, isSynthesizedOnly = true),
-        WeaponTemplate("wpn_mythic_spire_tome", "尖塔灭世星书", WeaponType.STAFF, WeaponRarity.MYTHIC, 34, 0.28f, 4, 4, 38f, 720f, 650f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_grimoire, WeaponTrajectory.HOMING_SEEKER, isSynthesizedOnly = true),
-        WeaponTemplate("wpn_mythic_crimson_reaper", "猩红血月收割者", WeaponType.SCYTHE, WeaponRarity.MYTHIC, 58, 0.34f, 2, 3, 32f, 700f, 440f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE, isSynthesizedOnly = true),
-        WeaponTemplate("wpn_mythic_hyperion_beam", "终焉超频圣光炮", WeaponType.LASER, WeaponRarity.MYTHIC, 64, 0.36f, 5, 2, 10f, 1240f, 860f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_sniper, WeaponTrajectory.CHARGE_BEAM, isSynthesizedOnly = true)
+        WeaponTemplate("wpn_mythic_twin_icey", "双生幻刃", WeaponType.BLADE, WeaponRarity.MYTHIC, 44, 0.22f, 4, 2, 16f, 820f, 460f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_flameblade, WeaponTrajectory.MELEE_CLEAVE, isSynthesizedOnly = true),
+        WeaponTemplate("wpn_mythic_frost_storm", "极寒弹幕风暴", WeaponType.SHOTGUN, WeaponRarity.MYTHIC, 18, 0.26f, 8, 6, 34f, 840f, 560f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_crossbow, WeaponTrajectory.SPREAD_FAN, isSynthesizedOnly = true),
+        WeaponTemplate("wpn_mythic_spire_tome", "尖塔灭世星书", WeaponType.STAFF, WeaponRarity.MYTHIC, 34, 0.28f, 10, 4, 38f, 720f, 650f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_grimoire, WeaponTrajectory.HOMING_SEEKER, isSynthesizedOnly = true),
+        WeaponTemplate("wpn_mythic_crimson_reaper", "猩红血月收割者", WeaponType.SCYTHE, WeaponRarity.MYTHIC, 58, 0.34f, 6, 3, 32f, 700f, 440f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE, isSynthesizedOnly = true),
+        WeaponTemplate("wpn_mythic_hyperion_beam", "终焉超频圣光炮", WeaponType.LASER, WeaponRarity.MYTHIC, 64, 0.36f, 14, 2, 10f, 1240f, 860f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_sniper, WeaponTrajectory.CHARGE_BEAM, isSynthesizedOnly = true)
     )
 
     val recipes: List<SynthesisRecipe> = listOf(

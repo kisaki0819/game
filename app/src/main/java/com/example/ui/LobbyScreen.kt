@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
@@ -56,6 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,6 +87,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
@@ -92,6 +97,8 @@ import com.example.data.EquipmentStorageState
 import com.example.data.PetProgressState
 import com.example.data.SavedRunState
 import com.example.data.UserProfile
+import com.example.game.audio.BgmMode
+import com.example.game.audio.BossBgmPlayer
 import com.example.game.audio.CombatFeedbackManager
 import com.example.game.catalog.EquipmentCatalog
 import com.example.game.catalog.EventAndAchievementCatalog
@@ -161,16 +168,36 @@ fun LobbyScreen(
     val claimedAchievementIds by viewModel.claimedAchievementIds.collectAsStateWithLifecycle()
 
     val lobbyContext = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     remember(lobbyContext) { PixelSpriteAtlas.init(lobbyContext) }
     val lobbyAudio = remember(lobbyContext) { CombatFeedbackManager(lobbyContext) }
-    DisposableEffect(lobbyAudio) {
-        onDispose { lobbyAudio.release() }
+    val lobbyBgm = remember(lobbyContext) { BossBgmPlayer(lobbyContext) }
+    var lobbyBgmTitle by remember { mutableStateOf("星夜营火") }
+    DisposableEffect(lifecycleOwner, lobbyAudio, lobbyBgm) {
+        lobbyBgm.playMode(BgmMode.LOBBY_CASUAL)
+        lobbyBgmTitle = lobbyBgm.currentTrackTitle ?: "星夜营火"
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                lobbyBgm.pauseBgm()
+                lobbyAudio.stopAll()
+            } else if (event == Lifecycle.Event.ON_RESUME) {
+                lobbyAudio.resumeAudio()
+                lobbyBgm.resumeBgm()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            lobbyBgm.release()
+            lobbyAudio.release()
+        }
     }
-    LaunchedEffect(controlSettings.masterVolume, controlSettings.sfxVolume, controlSettings.hapticsEnabled) {
+    LaunchedEffect(controlSettings.masterVolume, controlSettings.sfxVolume, controlSettings.bgmVolume, controlSettings.hapticsEnabled) {
         lobbyAudio.masterVolume = controlSettings.masterVolume
         lobbyAudio.sfxVolume = controlSettings.sfxVolume
         lobbyAudio.sfxEnabled = controlSettings.masterVolume > 0.01f && controlSettings.sfxVolume > 0.01f
         lobbyAudio.hapticsEnabled = controlSettings.hapticsEnabled
+        lobbyBgm.updateVolume(controlSettings.masterVolume, controlSettings.bgmVolume)
     }
     LaunchedEffect(celebrationEvent?.id) {
         val ev = celebrationEvent ?: return@LaunchedEffect
@@ -208,6 +235,7 @@ fun LobbyScreen(
         painterResource(R.drawable.img_lobby_spire_bg_1798641223593)
     } else null
 
+    CompositionLocalProvider(LocalUiFeedback provides lobbyAudio) {
     Box(modifier = Modifier.fillMaxSize().background(SpireVoid)) {
         // Full-bleed atmospheric Spire Camp painting
         AsyncImage(
@@ -272,6 +300,12 @@ fun LobbyScreen(
                         selectedMode = selectedMode,
                         savedRun = savedRun,
                         claimableAchCount = claimableAchCount,
+                        bgmTitle = lobbyBgmTitle,
+                        onCycleBgm = {
+                            lobbyAudio.onUiClick("tab")
+                            lobbyBgm.nextTrack()
+                            lobbyBgmTitle = lobbyBgm.currentTrackTitle ?: "星夜营火"
+                        },
                         onCycleHero = { delta ->
                             val unlocked = HeroCatalog.heroes.filter { it.id in profile.unlockedHeroIds }
                             if (unlocked.size > 1) {
@@ -280,8 +314,14 @@ fun LobbyScreen(
                                 viewModel.selectOrUnlockHero(nextHero.id)
                             }
                         },
-                        onOpenPanel = { tab -> openPanel = tab },
-                        onSelectMode = { selectedMode = it },
+                        onOpenPanel = { tab ->
+                            lobbyAudio.onUiClick("tab")
+                            openPanel = tab
+                        },
+                        onSelectMode = {
+                            lobbyAudio.onUiClick("tab")
+                            selectedMode = it
+                        },
                         onLaunch = { onStartGame(selectedMode, System.currentTimeMillis()) },
                         onResumeRun = { saved -> onResumeGame(saved) },
                         onDiscardSave = { viewModel.clearSavedRun() }
@@ -292,7 +332,10 @@ fun LobbyScreen(
                         profile = profile,
                         activeTab = currentPanel,
                         claimableAchCount = claimableAchCount,
-                        onSelectTab = { openPanel = it },
+                        onSelectTab = {
+                            lobbyAudio.onUiClick("tab")
+                            openPanel = it
+                        },
                         onClose = { openPanel = null }
                     ) {
                         when (currentPanel) {
@@ -415,6 +458,7 @@ fun LobbyScreen(
             onFinished = { viewModel.clearCelebrationEvent() }
         )
     }
+    }
 }
 
 @Composable
@@ -425,6 +469,8 @@ private fun CampHomeScene(
     selectedMode: GameMode,
     savedRun: SavedRunState?,
     claimableAchCount: Int,
+    bgmTitle: String = "星夜营火",
+    onCycleBgm: () -> Unit = {},
     onCycleHero: (Int) -> Unit,
     onOpenPanel: (LobbyTab) -> Unit,
     onSelectMode: (GameMode) -> Unit,
@@ -540,12 +586,41 @@ private fun CampHomeScene(
             }
         }
 
-        // 2. TOP-RIGHT: Minimal Currency Strip (Pixel Shard + Claimable Achievement shortcut + Settings)
+        // 2. TOP-RIGHT: Compact Casual BGM Pill + Currency Strip + Claimable Achievement shortcut + Settings
         Row(
             modifier = Modifier.align(Alignment.TopEnd),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            PixelRpgFrame(
+                onClick = onCycleBgm,
+                tier = RpgTier.CANVAS,
+                borderColor = CyberCyan.copy(alpha = 0.65f),
+                backgroundColor = Color(0xDC0E1122),
+                cutSize = 4.dp,
+                showRivets = false,
+                modifier = Modifier.height(48.dp).testTag("lobby_bgm_cycle_button")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxHeight().padding(horizontal = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MusicNote,
+                        contentDescription = "切换营地音乐",
+                        tint = CyberCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = bgmTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = CyberCyan,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
             if (claimableAchCount > 0) {
                 PixelRpgFrame(
                     onClick = { onOpenPanel(LobbyTab.RANKING) },

@@ -39,7 +39,8 @@ data class PlayerControlSettings(
     val dashBtnOffsetY: Float = 0f,
     val bagBtnOffsetX: Float = 0f,
     val bagBtnOffsetY: Float = 0f,
-    val bagLevel: Int = 0
+    val bagLevel: Int = 0,
+    val keybindLayoutVersion: Int = CURRENT_KEYBIND_LAYOUT_VERSION
 ) {
     /** Base backpack holds 3 weapons; each bagLevel upgrade adds +1 slot up to 8 slots. */
     val maxBagSlots: Int
@@ -48,6 +49,7 @@ data class PlayerControlSettings(
     companion object {
         const val BASE_BAG_SLOTS = 3
         const val MAX_BAG_LEVEL = 5
+        const val CURRENT_KEYBIND_LAYOUT_VERSION = 2
     }
 }
 
@@ -347,6 +349,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("bagBtnOffsetX", s.bagBtnOffsetX.toDouble())
             put("bagBtnOffsetY", s.bagBtnOffsetY.toDouble())
             put("bagLevel", s.bagLevel)
+            put("keybindLayoutVersion", s.keybindLayoutVersion)
         }
         prefs.edit().putString(settingsKey, obj.toString()).apply()
     }
@@ -355,7 +358,9 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
         val raw = prefs.getString(settingsKey, null) ?: return PlayerControlSettings()
         return runCatching {
             val o = JSONObject(raw)
-            PlayerControlSettings(
+            val savedVersion = o.optInt("keybindLayoutVersion", 1)
+            val resetOffsets = savedVersion < PlayerControlSettings.CURRENT_KEYBIND_LAYOUT_VERSION
+            val loaded = PlayerControlSettings(
                 masterVolume = o.optDouble("masterVolume", 0.85).toFloat().coerceIn(0f, 1f),
                 sfxVolume = o.optDouble("sfxVolume", 0.85).toFloat().coerceIn(0f, 1f),
                 bgmVolume = o.optDouble("bgmVolume", 0.72).toFloat().coerceIn(0f, 1f),
@@ -366,20 +371,25 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 controlScale = o.optDouble("controlScale", 1.0).toFloat().coerceIn(0.75f, 1.35f),
                 leftHandedMode = o.optBoolean("leftHandedMode", false),
                 floatingMoveJoystick = o.optBoolean("floatingMoveJoystick", true),
-                moveStickOffsetX = o.optDouble("moveStickOffsetX", 0.0).toFloat(),
-                moveStickOffsetY = o.optDouble("moveStickOffsetY", 0.0).toFloat(),
-                aimStickOffsetX = o.optDouble("aimStickOffsetX", 0.0).toFloat(),
-                aimStickOffsetY = o.optDouble("aimStickOffsetY", 0.0).toFloat(),
-                skillBtnOffsetX = o.optDouble("skillBtnOffsetX", 0.0).toFloat(),
-                skillBtnOffsetY = o.optDouble("skillBtnOffsetY", 0.0).toFloat(),
-                skill2BtnOffsetX = o.optDouble("skill2BtnOffsetX", 0.0).toFloat(),
-                skill2BtnOffsetY = o.optDouble("skill2BtnOffsetY", 0.0).toFloat(),
-                dashBtnOffsetX = o.optDouble("dashBtnOffsetX", 0.0).toFloat(),
-                dashBtnOffsetY = o.optDouble("dashBtnOffsetY", 0.0).toFloat(),
-                bagBtnOffsetX = o.optDouble("bagBtnOffsetX", 0.0).toFloat(),
-                bagBtnOffsetY = o.optDouble("bagBtnOffsetY", 0.0).toFloat(),
-                bagLevel = o.optInt("bagLevel", 0).coerceIn(0, PlayerControlSettings.MAX_BAG_LEVEL)
+                moveStickOffsetX = if (resetOffsets) 0f else o.optDouble("moveStickOffsetX", 0.0).toFloat(),
+                moveStickOffsetY = if (resetOffsets) 0f else o.optDouble("moveStickOffsetY", 0.0).toFloat(),
+                aimStickOffsetX = if (resetOffsets) 0f else o.optDouble("aimStickOffsetX", 0.0).toFloat(),
+                aimStickOffsetY = if (resetOffsets) 0f else o.optDouble("aimStickOffsetY", 0.0).toFloat(),
+                skillBtnOffsetX = if (resetOffsets) 0f else o.optDouble("skillBtnOffsetX", 0.0).toFloat(),
+                skillBtnOffsetY = if (resetOffsets) 0f else o.optDouble("skillBtnOffsetY", 0.0).toFloat(),
+                skill2BtnOffsetX = if (resetOffsets) 0f else o.optDouble("skill2BtnOffsetX", 0.0).toFloat(),
+                skill2BtnOffsetY = if (resetOffsets) 0f else o.optDouble("skill2BtnOffsetY", 0.0).toFloat(),
+                dashBtnOffsetX = if (resetOffsets) 0f else o.optDouble("dashBtnOffsetX", 0.0).toFloat(),
+                dashBtnOffsetY = if (resetOffsets) 0f else o.optDouble("dashBtnOffsetY", 0.0).toFloat(),
+                bagBtnOffsetX = if (resetOffsets) 0f else o.optDouble("bagBtnOffsetX", 0.0).toFloat(),
+                bagBtnOffsetY = if (resetOffsets) 0f else o.optDouble("bagBtnOffsetY", 0.0).toFloat(),
+                bagLevel = o.optInt("bagLevel", 0).coerceIn(0, PlayerControlSettings.MAX_BAG_LEVEL),
+                keybindLayoutVersion = PlayerControlSettings.CURRENT_KEYBIND_LAYOUT_VERSION
             )
+            if (resetOffsets) {
+                persistSettings(loaded)
+            }
+            loaded
         }.getOrDefault(PlayerControlSettings())
     }
 

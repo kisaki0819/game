@@ -203,7 +203,19 @@ fun BackpackModal(
                     verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CutCornerShape(4.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        weapon.rarity.color.copy(alpha = 0.34f),
+                                        weapon.rarity.color.copy(alpha = 0.12f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -680,124 +692,186 @@ private fun QuickLoadoutWeaponCard(
     modifier: Modifier = Modifier
 ) {
     val lockIcon = remember { PixelSpriteAtlas.hudIcon("lock") }
+    val rarity = weapon?.rarity
+    val isSupreme = rarity == com.example.game.catalog.WeaponRarity.SUPREME
     val borderColor = when {
         isDropHovered -> CyberCyan
+        weapon != null && isSupreme -> Color(0xFFFFE066)
         weapon != null && isSelected -> weapon.rarity.color
-        weapon != null && isEquipped -> weapon.rarity.color.copy(alpha = 0.88f)
-        weapon != null -> weapon.rarity.color.copy(alpha = 0.50f)
+        weapon != null && isEquipped -> weapon.rarity.color
+        weapon != null -> weapon.rarity.color.copy(alpha = 0.85f)
         unlocked -> Color(0xFF423B66)
         else -> Color(0xFF2D2842)
     }
     val bgColor = when {
-        isDropHovered -> CyberCyan.copy(alpha = 0.24f)
+        isDropHovered -> CyberCyan.copy(alpha = 0.28f)
         isDraggingSource -> Color(0x66120F22)
-        weapon != null && isSelected -> weapon.rarity.color.copy(alpha = 0.20f)
-        weapon != null -> Color(0xFF19152E)
+        weapon != null && isSelected -> weapon.rarity.color.copy(alpha = 0.34f)
+        weapon != null -> weapon.rarity.color.copy(alpha = 0.22f)
         unlocked -> Color(0xFF120F22)
         else -> Color(0xAA0C0A16)
+    }
+    val rarityPip = when (rarity) {
+        com.example.game.catalog.WeaponRarity.COMMON -> "普"
+        com.example.game.catalog.WeaponRarity.RARE -> "良"
+        com.example.game.catalog.WeaponRarity.EPIC -> "史"
+        com.example.game.catalog.WeaponRarity.LEGENDARY -> "传"
+        com.example.game.catalog.WeaponRarity.MYTHIC -> "神"
+        com.example.game.catalog.WeaponRarity.SUPREME -> "太初"
+        null -> ""
     }
 
     PixelRpgFrame(
         onClick = if (weapon != null) onClick else null,
         tier = RpgTier.SLOT,
         borderColor = borderColor,
-        accentStripeColor = if (isSelected && weapon != null) weapon.rarity.color else null,
+        accentStripeColor = weapon?.rarity?.color,
         backgroundColor = bgColor,
         cutSize = 5.dp,
-        showRivets = isEquipped,
+        showRivets = weapon != null && (isEquipped || weapon.rarity.ordinal >= 2),
         modifier = if (weapon != null) modifier.testTag("bag_weapon_$slotIndex") else modifier
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (weapon != null) {
-                    val wpnBmp = remember(weapon.template.id) { PixelSpriteAtlas.weaponSprite(weapon.template) }
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Image(
-                                bitmap = wpnBmp,
-                                contentDescription = weapon.displayName,
-                                contentScale = ContentScale.Fit,
-                                filterQuality = FilterQuality.None,
-                                alpha = if (isDraggingSource) 0.3f else 1f,
-                                modifier = Modifier.fillMaxSize().padding(2.dp)
-                            )
-                            if (weapon.isSignature) {
-                                Surface(
-                                    color = Color(0xE01A1205),
-                                    border = BorderStroke(0.8.dp, AmberGold.copy(alpha = 0.85f)),
-                                    shape = RoundedCornerShape(3.dp),
-                                    modifier = Modifier.align(Alignment.TopEnd).testTag("signature_lock_badge_$slotIndex")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Image(bitmap = lockIcon, contentDescription = "专属绑定", filterQuality = FilterQuality.None, modifier = Modifier.size(9.dp))
-                                        Text("专属", style = MaterialTheme.typography.labelSmall, fontSize = 8.sp, color = AmberGold, fontWeight = FontWeight.Black)
-                                    }
-                                }
-                            } else if (isEquipped) {
-                                Surface(
-                                    color = EmeraldVital.copy(alpha = 0.25f),
-                                    border = BorderStroke(0.8.dp, EmeraldVital),
-                                    shape = RoundedCornerShape(3.dp),
-                                    modifier = Modifier.align(Alignment.TopEnd)
-                                ) {
-                                    Text("出战", style = MaterialTheme.typography.labelSmall, fontSize = 8.sp, color = EmeraldVital, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp))
-                                }
-                            }
-                        }
-                        Text(
-                            text = "[${weapon.rarityDisplayLabel}] ${weapon.displayName}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 9.sp,
-                            color = weapon.rarity.color,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (weapon != null) {
+                val cardBrush = if (isSupreme) {
+                    Brush.linearGradient(
+                        listOf(
+                            Color(0x66FFE066),
+                            Color(0x44C084FC),
+                            Color(0x5500F0FF)
                         )
-                    }
+                    )
                 } else {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        if (!unlocked) {
-                            Icon(Icons.Default.Lock, contentDescription = "未解锁", tint = TextSecondary.copy(alpha = 0.55f), modifier = Modifier.size(16.dp))
-                        }
-                        Text(if (unlocked) "空槽位" else "未解锁", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, color = TextSecondary.copy(alpha = 0.6f))
-                    }
+                    Brush.verticalGradient(
+                        listOf(
+                            weapon.rarity.color.copy(alpha = if (isSelected) 0.42f else 0.28f),
+                            weapon.rarity.color.copy(alpha = if (isSelected) 0.20f else 0.12f),
+                            Color(0xCC120E24)
+                        )
+                    )
+                }
+                Box(modifier = Modifier.fillMaxSize().background(cardBrush))
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                weapon.rarity.color.copy(alpha = if (isSelected) 0.46f else 0.30f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.5f, size.height * 0.42f),
+                            radius = size.minDimension * 0.62f
+                        )
+                    )
                 }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        when {
-                            isEquipped -> (weapon?.rarity?.color ?: AmberGold).copy(alpha = 0.34f)
-                            weapon != null -> Color(0xFF231F3D)
-                            else -> Color(0xFF171329)
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (weapon != null) {
+                        val wpnBmp = remember(weapon.template.id) { PixelSpriteAtlas.weaponSprite(weapon.template) }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                                Image(
+                                    bitmap = wpnBmp,
+                                    contentDescription = weapon.displayName,
+                                    contentScale = ContentScale.Fit,
+                                    filterQuality = FilterQuality.None,
+                                    alpha = if (isDraggingSource) 0.3f else 1f,
+                                    modifier = Modifier.fillMaxSize().padding(2.dp)
+                                )
+                                // Crisp top-left rarity badge pip
+                                Surface(
+                                    color = if (isSupreme) Color(0xEE3A2204) else Color(0xE60B0816),
+                                    border = BorderStroke(1.dp, weapon.rarity.color),
+                                    shape = RoundedCornerShape(3.dp),
+                                    modifier = Modifier.align(Alignment.TopStart)
+                                ) {
+                                    Text(
+                                        text = rarityPip,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 7.5.sp,
+                                        color = weapon.rarity.color,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                                    )
+                                }
+                                if (weapon.isSignature) {
+                                    Surface(
+                                        color = Color(0xE01A1205),
+                                        border = BorderStroke(0.8.dp, AmberGold.copy(alpha = 0.85f)),
+                                        shape = RoundedCornerShape(3.dp),
+                                        modifier = Modifier.align(Alignment.TopEnd).testTag("signature_lock_badge_$slotIndex")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Image(bitmap = lockIcon, contentDescription = "专属绑定", filterQuality = FilterQuality.None, modifier = Modifier.size(9.dp))
+                                            Text("专属", style = MaterialTheme.typography.labelSmall, fontSize = 8.sp, color = AmberGold, fontWeight = FontWeight.Black)
+                                        }
+                                    }
+                                } else if (isEquipped) {
+                                    Surface(
+                                        color = EmeraldVital.copy(alpha = 0.28f),
+                                        border = BorderStroke(0.8.dp, EmeraldVital),
+                                        shape = RoundedCornerShape(3.dp),
+                                        modifier = Modifier.align(Alignment.TopEnd)
+                                    ) {
+                                        Text("出战", style = MaterialTheme.typography.labelSmall, fontSize = 8.sp, color = EmeraldVital, fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp))
+                                    }
+                                }
+                            }
+                            Text(
+                                text = "[${weapon.rarityDisplayLabel}] ${weapon.displayName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                color = weapon.rarity.color,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (!unlocked) {
+                                Icon(Icons.Default.Lock, contentDescription = "未解锁", tint = TextSecondary.copy(alpha = 0.55f), modifier = Modifier.size(16.dp))
+                            }
+                            Text(if (unlocked) "空槽位" else "未解锁", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, color = TextSecondary.copy(alpha = 0.6f))
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            when {
+                                isEquipped -> (weapon?.rarity?.color ?: AmberGold).copy(alpha = 0.45f)
+                                weapon != null -> weapon.rarity.color.copy(alpha = 0.26f)
+                                else -> Color(0xFF171329)
+                            }
+                        )
+                        .padding(vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isEquipped) "$roleLabel · 使用中" else roleLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 8.5.sp,
+                        color = if (weapon != null) Color.White else TextSecondary,
+                        fontWeight = if (isEquipped) FontWeight.Black else FontWeight.Bold,
+                        maxLines = 1
                     )
-                    .padding(vertical = 2.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isEquipped) "$roleLabel · 使用中" else roleLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 8.5.sp,
-                    color = if (isEquipped) Color.White else TextSecondary,
-                    fontWeight = if (isEquipped) FontWeight.Black else FontWeight.Bold,
-                    maxLines = 1
-                )
+                }
             }
         }
     }
@@ -942,30 +1016,65 @@ private fun ReserveGridCell(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isSupreme = weapon?.rarity == com.example.game.catalog.WeaponRarity.SUPREME
     val borderColor = when {
         isDropHovered -> CyberCyan
+        weapon != null && isSupreme -> Color(0xFFFFE066)
         weapon != null && isSelected -> weapon.rarity.color
-        weapon != null -> weapon.rarity.color.copy(alpha = 0.58f)
+        weapon != null -> weapon.rarity.color.copy(alpha = 0.85f)
         unlocked -> Color(0xFF3E385D)
         else -> Color(0xFF28233A)
+    }
+    val rarityPip = when (weapon?.rarity) {
+        com.example.game.catalog.WeaponRarity.COMMON -> "普"
+        com.example.game.catalog.WeaponRarity.RARE -> "良"
+        com.example.game.catalog.WeaponRarity.EPIC -> "史"
+        com.example.game.catalog.WeaponRarity.LEGENDARY -> "传"
+        com.example.game.catalog.WeaponRarity.MYTHIC -> "神"
+        com.example.game.catalog.WeaponRarity.SUPREME -> "太初"
+        null -> ""
     }
     PixelRpgFrame(
         onClick = if (weapon != null || !unlocked) onClick else null,
         tier = RpgTier.SLOT,
         borderColor = borderColor,
+        accentStripeColor = weapon?.rarity?.color,
         backgroundColor = when {
-            isDropHovered -> CyberCyan.copy(alpha = 0.24f)
+            isDropHovered -> CyberCyan.copy(alpha = 0.28f)
             isDraggingSource -> Color(0x55120F22)
-            weapon != null && isSelected -> weapon.rarity.color.copy(alpha = 0.22f)
-            weapon != null -> Color(0xFF1A1631)
+            weapon != null && isSelected -> weapon.rarity.color.copy(alpha = 0.34f)
+            weapon != null -> weapon.rarity.color.copy(alpha = 0.22f)
             unlocked -> Color(0xFF120F22)
             else -> Color(0x990B0914)
         },
         cutSize = 4.dp,
-        showRivets = false,
+        showRivets = weapon != null && weapon.rarity.ordinal >= 2,
         modifier = if (weapon != null) modifier.testTag("bag_weapon_$weaponIdx") else modifier
     ) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            if (weapon != null) {
+                val cellBrush = if (isSupreme) {
+                    Brush.linearGradient(listOf(Color(0x66FFE066), Color(0x44C084FC), Color(0x5500F0FF)))
+                } else {
+                    Brush.verticalGradient(
+                        listOf(
+                            weapon.rarity.color.copy(alpha = if (isSelected) 0.44f else 0.30f),
+                            weapon.rarity.color.copy(alpha = if (isSelected) 0.22f else 0.14f),
+                            Color(0xCC110D22)
+                        )
+                    )
+                }
+                Box(modifier = Modifier.fillMaxSize().background(cellBrush))
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(weapon.rarity.color.copy(alpha = 0.38f), Color.Transparent),
+                            center = Offset(size.width * 0.5f, size.height * 0.5f),
+                            radius = size.minDimension * 0.60f
+                        )
+                    )
+                }
+            }
             when {
                 weapon != null -> {
                     val bmp = remember(weapon.template.id) { PixelSpriteAtlas.weaponSprite(weapon.template) }
@@ -977,6 +1086,22 @@ private fun ReserveGridCell(
                         alpha = if (isDraggingSource) 0.28f else 1f,
                         modifier = Modifier.fillMaxSize().padding(6.dp)
                     )
+                    Surface(
+                        color = if (isSupreme) Color(0xEE3A2204) else Color(0xE60B0816),
+                        border = BorderStroke(0.9.dp, weapon.rarity.color),
+                        shape = RoundedCornerShape(2.dp),
+                        modifier = Modifier.align(Alignment.TopStart).padding(2.dp)
+                    ) {
+                        Text(
+                            text = rarityPip,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 6.5.sp,
+                            lineHeight = 7.5.sp,
+                            color = weapon.rarity.color,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 2.5.dp, vertical = 0.5.dp)
+                        )
+                    }
                     if (isEquipped) {
                         Box(
                             modifier = Modifier
@@ -1046,7 +1171,19 @@ private fun WeaponDetailInspectorPane(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(CutCornerShape(4.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        weapon.rarity.color.copy(alpha = 0.34f),
+                                        weapon.rarity.color.copy(alpha = 0.12f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {

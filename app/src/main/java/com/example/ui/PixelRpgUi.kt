@@ -29,6 +29,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.example.game.audio.CombatFeedbackManager
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -204,6 +206,7 @@ fun RpgGameButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
+    val uiFeedback = LocalUiFeedback.current
     val shape = remember { CutCornerShape(5.dp) }
 
     val activeFill = if (enabled) containerColor else Color(0xFF282438)
@@ -236,7 +239,10 @@ fun RpgGameButton(
                 indication = null,
                 enabled = enabled,
                 role = Role.Button,
-                onClick = onClick
+                onClick = {
+                    uiFeedback?.onUiClick("tap")
+                    onClick()
+                }
             )
             .drawWithContent {
                 val w = size.width
@@ -258,6 +264,14 @@ fun RpgGameButton(
                     size = Size((w - cut).coerceAtLeast(0f), glossPx)
                 )
                 // Pixel highlight dots at top-left & top-right corners
+                if (pressed && enabled) {
+                    val sparkCol = Color.White.copy(alpha = 0.85f)
+                    val s = 3.dp.toPx()
+                    drawRect(sparkCol, Offset(cut, 2.dp.toPx()), Size(s, s))
+                    drawRect(sparkCol, Offset(w - cut - s, 2.dp.toPx()), Size(s, s))
+                    drawRect(AmberGold.copy(alpha = 0.85f), Offset(cut, h - lipPx - s), Size(s, s))
+                    drawRect(AmberGold.copy(alpha = 0.85f), Offset(w - cut - s, h - lipPx - s), Size(s, s))
+                }
                 if (enabled) {
                     val dot = 2.5.dp.toPx()
                     drawRect(Color.White.copy(alpha = 0.52f), Offset(cut + 2.dp.toPx(), glossPx + 1.5.dp.toPx()), Size(dot, dot))
@@ -538,6 +552,8 @@ fun PixelVitalBar(
         )
     }
 }
+
+val LocalUiFeedback = staticCompositionLocalOf<CombatFeedbackManager?> { null }
 
 /**
  * Blocks pointer events on full-screen modal/overlay scrims from passing through to sibling

@@ -1315,7 +1315,7 @@ fun SettingsPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Boss 音乐", style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.width(72.dp))
+                        Text("背景音乐", style = MaterialTheme.typography.bodyMedium, color = TextPrimary, modifier = Modifier.width(72.dp))
                         Slider(
                             value = controlSettings.bgmVolume,
                             onValueChange = { v -> onUpdateControlSettings { it.copy(bgmVolume = v.coerceIn(0f, 1f)) } },

@@ -56,6 +56,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -89,6 +90,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.PlayerControlSettings
 import com.example.data.SavedRunState
 import com.example.data.UserProfile
+import com.example.game.audio.BgmMode
 import com.example.game.audio.BossBgmPlayer
 import com.example.game.audio.CombatFeedbackManager
 import com.example.game.catalog.ForgeOutcome
@@ -222,7 +224,7 @@ fun GameplayScreen(
                 }
             } else if (event == Lifecycle.Event.ON_RESUME) {
                 feedbackManager.resumeAudio()
-                if (!engine.isPaused && hud.bossName != null && hud.runSummary == null) {
+                if (!engine.isPaused && hud.runSummary == null) {
                     bossBgmPlayer.resumeBgm()
                 }
             }
@@ -238,11 +240,11 @@ fun GameplayScreen(
         }
     }
 
-    LaunchedEffect(hud.bossName) {
-        if (hud.bossName != null && hud.runSummary == null) {
-            bossBgmPlayer.startBossBgm()
-        } else {
-            bossBgmPlayer.stopBossBgm()
+    LaunchedEffect(hud.bossName, hud.floor, hud.runSummary != null) {
+        when {
+            hud.runSummary != null -> bossBgmPlayer.stopBgm()
+            hud.bossName != null -> bossBgmPlayer.playMode(BgmMode.BOSS)
+            else -> bossBgmPlayer.playMode(BgmMode.BATTLE_TENSE, (hud.floor - 1).coerceAtLeast(0) % 3)
         }
     }
 
@@ -255,10 +257,10 @@ fun GameplayScreen(
         showKeybindEditor, hasMandatoryChoiceModal, hud.runSummary != null
     ) {
         if (hud.runSummary != null) {
-            bossBgmPlayer.stopBossBgm()
+            bossBgmPlayer.stopBgm()
         } else if (hud.isPaused || showBagModal || showForgeModal || showMerchantModal || showKeybindEditor || hasMandatoryChoiceModal) {
             bossBgmPlayer.pauseBgm()
-        } else if (hud.bossName != null) {
+        } else {
             bossBgmPlayer.resumeBgm()
         }
     }
@@ -388,6 +390,7 @@ fun GameplayScreen(
         }
     }
 
+    CompositionLocalProvider(LocalUiFeedback provides feedbackManager) {
     Box(modifier = Modifier.fillMaxSize().background(SpireVoid)) {
         // Full-bleed 2D pixel arena canvas (with frustum culling, power-save mode & detailed pixel drops)
         GameCanvasRenderer(
@@ -416,6 +419,9 @@ fun GameplayScreen(
                 dashCooldownRemaining = hud.dashCooldownRemaining,
                 releaseToFireMode = activeWeaponRef?.template?.trajectory?.releaseToFire == true,
                 enabled = !hasBlockingModal,
+                currentEnergy = hud.energy,
+                skillEnergyCost = hud.equippedSkill1.energyCost,
+                skill2EnergyCost = hud.equippedSkill2.energyCost,
                 onMoveStickChanged = { x, y, _ ->
                     engine.moveInputX = x
                     engine.moveInputY = y
@@ -835,6 +841,7 @@ fun GameplayScreen(
         if (showMerchantModal) {
             MerchantShopModal(
                 gold = hud.gold,
+                merchantVariant = hud.merchantVariant,
                 merchantOffers = hud.merchantOffers,
                 merchantRefreshCost = hud.merchantRefreshCost,
                 refreshesRemaining = hud.merchantRefreshRemaining,
@@ -941,6 +948,7 @@ fun GameplayScreen(
                 onBackToLobby = onExitToLobby
             )
         }
+    }
     }
 }
 
@@ -1714,6 +1722,7 @@ private fun ForgeAnvilModal(
 @Composable
 private fun MerchantShopModal(
     gold: Int,
+    merchantVariant: Int = 0,
     merchantOffers: List<InRunShopOffer>,
     merchantRefreshCost: Int,
     refreshesRemaining: Int,
@@ -1721,41 +1730,132 @@ private fun MerchantShopModal(
     onRefreshMerchant: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val (merchName, merchTitle, merchGreeting) = remember(merchantVariant) { PixelSpriteAtlas.merchantProfile(merchantVariant) }
+    val merchBmp = remember(merchantVariant) { PixelSpriteAtlas.merchantSprite(merchantVariant) }
+    var dialogLine by remember(merchantVariant) { mutableStateOf(merchGreeting) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SpireVoid.copy(alpha = 0.84f))
-            .consumeAllPointerEvents(),
+            .background(SpireVoid.copy(alpha = 0.85f))
+            .consumeAllPointerEvents()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         PixelRpgFrame(
-            modifier = Modifier.fillMaxWidth(0.76f).widthIn(max = 560.dp),
-            tier = RpgTier.SECTION,
-            borderColor = EmeraldVital
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .widthIn(max = 780.dp)
+                .fillMaxHeight(0.88f)
+                .heightIn(max = 460.dp),
+            tier = RpgTier.CANVAS,
+            borderColor = EmeraldVital,
+            showRivets = true
         ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+            Row(
+                modifier = Modifier.fillMaxSize().padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // LEFT: Full-body Pixel Anime Merchant Girl showcase + reactive speech bubble
+                PixelRpgFrame(
+                    tier = RpgTier.SECTION,
+                    borderColor = AmberGold.copy(alpha = 0.72f),
+                    backgroundColor = Color(0xEC16122B),
+                    cutSize = 5.dp,
+                    showRivets = false,
+                    modifier = Modifier.weight(0.32f).fillMaxHeight()
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Storefront, contentDescription = "地牢行商", tint = EmeraldVital)
-                        Text("地牢行商", style = MaterialTheme.typography.titleMedium, color = EmeraldVital, fontWeight = FontWeight.Bold)
-                    }
-                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_merchant_button")) {
-                        Icon(Icons.Default.Close, contentDescription = "关闭", tint = TextSecondary)
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = merchName,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = AmberGold,
+                            fontWeight = FontWeight.Black
+                        )
+                        Text(
+                            text = merchTitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldVital,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .clip(CutCornerShape(5.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFF0A0817), Color(0xFF1F1938), Color(0xFF0E0B1C))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                bitmap = merchBmp,
+                                contentDescription = merchName,
+                                contentScale = ContentScale.Fit,
+                                filterQuality = FilterQuality.None,
+                                modifier = Modifier.fillMaxSize().padding(6.dp)
+                            )
+                        }
+                        Surface(
+                            color = Color(0xFF0D0A1B),
+                            border = BorderStroke(1.dp, EmeraldVital.copy(alpha = 0.55f)),
+                            shape = CutCornerShape(4.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = dialogLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextPrimary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
-                InRunMerchantShopPane(
-                    gold = gold,
-                    refreshCost = merchantRefreshCost,
-                    refreshesRemaining = refreshesRemaining,
-                    maxRefreshes = RoguelikeEngine.MAX_MERCHANT_REFRESHES,
-                    offers = merchantOffers,
-                    onBuyOffer = onBuyMerchantOffer,
-                    onRefreshShop = onRefreshMerchant
-                )
+
+                // RIGHT: Scrollable 5-offer varied Gold Shop shelf
+                Column(
+                    modifier = Modifier.weight(0.68f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.Storefront, contentDescription = "地牢行商", tint = EmeraldVital)
+                            Text("地牢行商 · 珍奇货架", style = MaterialTheme.typography.titleMedium, color = EmeraldVital, fontWeight = FontWeight.Black)
+                        }
+                        IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_merchant_button")) {
+                            Icon(Icons.Default.Close, contentDescription = "关闭", tint = TextSecondary)
+                        }
+                    }
+                    InRunMerchantShopPane(
+                        gold = gold,
+                        refreshCost = merchantRefreshCost,
+                        refreshesRemaining = refreshesRemaining,
+                        maxRefreshes = RoguelikeEngine.MAX_MERCHANT_REFRESHES,
+                        offers = merchantOffers,
+                        onBuyOffer = { id ->
+                            onBuyMerchantOffer(id)
+                            dialogLine = "「好眼光！合作愉快，祝你在尖塔里大杀四方~」"
+                        },
+                        onRefreshShop = {
+                            onRefreshMerchant()
+                            dialogLine = "「铛铛！刚刚帮你换了一批全新的货色哦！」"
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }

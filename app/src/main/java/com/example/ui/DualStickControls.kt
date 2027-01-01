@@ -55,20 +55,20 @@ import kotlin.math.hypot
 
 /** Single source of truth for combat control sizes and base anchor offsets (shared with KeybindEditorModal). */
 object CombatControlLayoutMetrics {
-    const val MOVE_SIZE_DP = 126f
-    const val AIM_SIZE_DP = 100f
-    const val ULT_SIZE_DP = 58f
-    const val SKILL_SIZE_DP = 54f
-    const val DASH_SIZE_DP = 50f
+    const val MOVE_SIZE_DP = 122f
+    const val AIM_SIZE_DP = 96f
+    const val ULT_SIZE_DP = 56f
+    const val SKILL_SIZE_DP = 52f
+    const val DASH_SIZE_DP = 48f
 
-    const val AIM_BASE_X_DP = 6f
-    const val AIM_BASE_Y_DP = 0f
-    const val ULT_BASE_X_DP = 76f
-    const val ULT_BASE_Y_DP = -114f
+    const val AIM_BASE_X_DP = 10f
+    const val AIM_BASE_Y_DP = -4f
+    const val DASH_BASE_X_DP = 132f
+    const val DASH_BASE_Y_DP = -4f
     const val SKILL_BASE_X_DP = 136f
-    const val SKILL_BASE_Y_DP = -64f
-    const val DASH_BASE_X_DP = 138f
-    const val DASH_BASE_Y_DP = -2f
+    const val SKILL_BASE_Y_DP = -76f
+    const val ULT_BASE_X_DP = 98f
+    const val ULT_BASE_Y_DP = -146f
 }
 
 /**
@@ -543,6 +543,9 @@ fun BoxScope.CustomizableCombatControls(
     dashCooldownRemaining: Float,
     releaseToFireMode: Boolean = false,
     enabled: Boolean = true,
+    currentEnergy: Int = 999,
+    skillEnergyCost: Int = 0,
+    skill2EnergyCost: Int = 0,
     onMoveStickChanged: (Float, Float, Boolean) -> Unit,
     onAutoAimTap: () -> Unit,
     onManualAimChanged: (nx: Float, ny: Float, mag: Float, active: Boolean, inCancelZone: Boolean) -> Unit,
@@ -611,8 +614,8 @@ fun BoxScope.CustomizableCombatControls(
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * CombatControlLayoutMetrics.AIM_BASE_X_DP + settings.aimStickOffsetX,
-                    CombatControlLayoutMetrics.AIM_BASE_Y_DP + settings.aimStickOffsetY
+                    sideSign * (CombatControlLayoutMetrics.AIM_BASE_X_DP * scale) + settings.aimStickOffsetX,
+                    (CombatControlLayoutMetrics.AIM_BASE_Y_DP * scale) + settings.aimStickOffsetY
                 )
             }
     )
@@ -628,6 +631,8 @@ fun BoxScope.CustomizableCombatControls(
         cooldownTotal = skillCooldownTotal,
         size = skillSize,
         enabled = enabled,
+        energyCost = skillEnergyCost,
+        hasEnoughEnergy = currentEnergy >= skillEnergyCost,
         onClick = onSkillClick,
         modifier = Modifier
             .align(combatAnchor)
@@ -650,6 +655,8 @@ fun BoxScope.CustomizableCombatControls(
         cooldownTotal = skill2CooldownTotal,
         size = ultSize,
         enabled = enabled,
+        energyCost = skill2EnergyCost,
+        hasEnoughEnergy = currentEnergy >= skill2EnergyCost,
         onClick = onSkill2Click,
         isUltimate = true,
         modifier = Modifier
@@ -677,7 +684,7 @@ fun BoxScope.CustomizableCombatControls(
             .offset {
                 dpOffset(
                     sideSign * (CombatControlLayoutMetrics.DASH_BASE_X_DP * scale) + settings.dashBtnOffsetX,
-                    CombatControlLayoutMetrics.DASH_BASE_Y_DP + settings.dashBtnOffsetY
+                    (CombatControlLayoutMetrics.DASH_BASE_Y_DP * scale) + settings.dashBtnOffsetY
                 )
             }
     )
@@ -738,21 +745,25 @@ private fun SkillRingButton(
     cooldownTotal: Float,
     size: Dp,
     enabled: Boolean,
+    energyCost: Int = 0,
+    hasEnoughEnergy: Boolean = true,
     onClick: () -> Unit,
     isUltimate: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val ready = cooldownRemaining <= 0.05f
+    val canCast = ready && hasEnoughEnergy
     val progress = if (cooldownTotal > 0f) (1f - cooldownRemaining / cooldownTotal).coerceIn(0f, 1f) else 1f
     val iconBmp = remember(iconKey) { PixelSpriteAtlas.hudIcon(iconKey) }
+    val activeAccent = if (canCast) accent else if (ready) Color(0xFF475569) else ArcaneViolet.copy(alpha = 0.45f)
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = CutCornerShape(percent = 28),
-        color = if (ready) Color(0xE8181230) else Color(0xDA100D1E),
+        color = if (canCast) Color(0xE8181230) else Color(0xDA100D1E),
         border = BorderStroke(
-            width = if (isUltimate && ready) 3.dp else 2.2.dp,
-            color = if (ready) accent else ArcaneViolet.copy(alpha = 0.45f)
+            width = if (isUltimate && canCast) 3.dp else 2.2.dp,
+            color = activeAccent
         ),
         modifier = modifier
             .size(size)
@@ -767,7 +778,7 @@ private fun SkillRingButton(
                     center = Offset(r, r),
                     style = Stroke(width = 2.6.dp.toPx())
                 )
-                if (ready) {
+                if (canCast) {
                     drawCircle(
                         color = accent.copy(alpha = if (isUltimate) 0.24f else 0.14f),
                         radius = r - 7.dp.toPx(),
@@ -776,7 +787,7 @@ private fun SkillRingButton(
                 }
                 val arcInset = 5.dp.toPx()
                 drawArc(
-                    color = accent,
+                    color = if (hasEnoughEnergy) accent else Color(0xFF64748B),
                     startAngle = -90f,
                     sweepAngle = 360f * progress,
                     useCenter = false,
@@ -794,15 +805,40 @@ private fun SkillRingButton(
                         bitmap = iconBmp,
                         contentDescription = skillName,
                         filterQuality = FilterQuality.None,
-                        modifier = Modifier.size(if (isUltimate) 24.dp else 22.dp)
+                        alpha = if (hasEnoughEnergy) 1f else 0.45f,
+                        modifier = Modifier.size(if (isUltimate) 22.dp else 20.dp)
                     )
-                    Text(shortLabel, style = MaterialTheme.typography.labelSmall, color = TextPrimary, fontWeight = FontWeight.Black)
+                    Text(
+                        shortLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 9.5.sp,
+                        color = if (hasEnoughEnergy) TextPrimary else Color(0xFF94A3B8),
+                        fontWeight = FontWeight.Black
+                    )
                 } else {
                     Text(
                         text = String.format(Locale.US, "%.1f", cooldownRemaining),
                         style = MaterialTheme.typography.titleMedium,
                         color = AmberGold,
                         fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            if (energyCost > 0) {
+                Surface(
+                    color = if (hasEnoughEnergy) Color(0xDD082F49) else Color(0xDD4C0519),
+                    border = BorderStroke(0.8.dp, if (hasEnoughEnergy) CyberCyan else CrimsonMoon),
+                    shape = CutCornerShape(3.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(2.dp)
+                ) {
+                    Text(
+                        text = "$energyCost",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 7.5.sp,
+                        lineHeight = 8.5.sp,
+                        color = if (hasEnoughEnergy) Color(0xFF7DD3FC) else Color(0xFFFDA4AF),
+                        fontWeight = FontWeight.Black,
+                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
                     )
                 }
             }

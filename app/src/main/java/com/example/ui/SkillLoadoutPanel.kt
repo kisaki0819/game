@@ -337,6 +337,18 @@ private fun SkillSectionBlock(
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
+                                    val iconBmp = remember(sk.isBookExclusive, sk.rarity, sk.slotType) {
+                                        if (sk.isBookExclusive) PixelSpriteAtlas.skillBookSprite(sk.rarity)
+                                        else PixelSpriteAtlas.hudIcon(if (sk.slotType == SkillSlotType.ULTIMATE) "btn_skill2" else "btn_skill1")
+                                    }
+                                    Image(
+                                        bitmap = iconBmp,
+                                        contentDescription = sk.name,
+                                        contentScale = ContentScale.Fit,
+                                        filterQuality = FilterQuality.None,
+                                        alpha = if (unlocked) 1f else 0.45f,
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                     Surface(
                                         color = slotAccent.copy(alpha = 0.20f),
                                         shape = RoundedCornerShape(3.dp)

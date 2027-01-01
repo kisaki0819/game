@@ -1,6 +1,7 @@
 package com.example.ui.modals
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,13 +18,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,18 +37,23 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.InRunShopOffer
+import com.example.game.catalog.MerchantOfferKind
 import com.example.game.catalog.SkillCatalog
 import com.example.game.catalog.SkillSlotType
 import com.example.game.catalog.SkillSpec
+import com.example.game.render.PixelSpriteAtlas
 import com.example.ui.PixelRpgFrame
 import com.example.ui.RpgGameButton
 import com.example.ui.RpgTier
@@ -104,7 +115,14 @@ fun SkillBookLearnModal(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "稀有技能书", tint = newSkill.rarity.color, modifier = Modifier.size(24.dp))
+                        val bookBmp = remember(newSkill.rarity) { PixelSpriteAtlas.skillBookSprite(newSkill.rarity) }
+                        Image(
+                            bitmap = bookBmp,
+                            contentDescription = "稀有技能书",
+                            contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier.size(44.dp)
+                        )
                         Column {
                             Text(
                                 text = if (newlyUnlocked) "★ 已永久解锁稀世技能书！" else "已拥有此秘籍 · 已返还魂晶",
@@ -268,7 +286,8 @@ private fun CurrentSkillSlotCard(
 }
 
 /**
- * Rebalanced in-run Gold Shop pane with capped refreshes (max 3 per floor) and F3+ ultra-rare Skill Books.
+ * Rebalanced in-run Gold Shop pane with capped refreshes (max 3 per floor), 5 rotating offers,
+ * crisp weapon/book/elixir pixel icons, and F3+ ultra-rare Skill Books.
  */
 @Composable
 fun InRunMerchantShopPane(
@@ -278,23 +297,29 @@ fun InRunMerchantShopPane(
     maxRefreshes: Int = 3,
     offers: List<InRunShopOffer>,
     onBuyOffer: (String) -> Unit,
-    onRefreshShop: () -> Unit
+    onRefreshShop: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val coinBmp = remember { PixelSpriteAtlas.hudIcon("coin") }
+    val shardBmp = remember { PixelSpriteAtlas.hudIcon("shard") }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Image(bitmap = coinBmp, contentDescription = "金币", filterQuality = FilterQuality.None, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "$gold G",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = AmberGold,
+                        fontWeight = FontWeight.Black
+                    )
+                }
                 Text(
-                    text = "地牢行商",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = AmberGold,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "金币 $gold G · 秘籍 0.75%(F3+) · 剩余刷新 $refreshesRemaining/$maxRefreshes 次",
+                    text = "秘籍 0.75%(F3+) · 剩余刷新 $refreshesRemaining/$maxRefreshes 次",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary
                 )
@@ -321,46 +346,88 @@ fun InRunMerchantShopPane(
             }
         }
 
-        offers.forEach { offer ->
-            val canAfford = !offer.sold && gold >= offer.goldPrice
-            Surface(
-                color = if (offer.skillBook != null) offer.accentColor.copy(alpha = 0.14f) else SpireSurfaceElevated,
-                border = BorderStroke(1.2.dp, if (offer.sold) SpireBorder else offer.accentColor),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            items(offers, key = { it.id }) { offer ->
+                val canAfford = !offer.sold && gold >= offer.goldPrice
+                Surface(
+                    color = when {
+                        offer.sold -> Color(0x88141022)
+                        offer.skillBook != null || offer.weapon != null -> offer.accentColor.copy(alpha = 0.16f)
+                        else -> SpireSurfaceElevated
+                    },
+                    border = BorderStroke(1.4.dp, if (offer.sold) SpireBorder else offer.accentColor.copy(alpha = 0.90f)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = offer.title,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (offer.sold) TextSecondary else offer.accentColor,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = offer.desc,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    RpgGameButton(
-                        onClick = { onBuyOffer(offer.id) },
-                        enabled = canAfford,
-                        containerColor = EmeraldVital,
-                        contentColor = SpireVoid,
-                        modifier = Modifier.height(48.dp).testTag("buy_inrun_offer_${offer.id}")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (offer.sold) "已购" else "${offer.goldPrice}G",
-                            fontWeight = FontWeight.Bold
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .background(offer.accentColor.copy(alpha = if (offer.sold) 0.08f else 0.18f), RoundedCornerShape(6.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when {
+                                offer.skillBook != null -> {
+                                    val bBmp = remember(offer.skillBook.rarity) { PixelSpriteAtlas.skillBookSprite(offer.skillBook.rarity) }
+                                    Image(bitmap = bBmp, contentDescription = offer.title, contentScale = ContentScale.Fit, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize().padding(3.dp))
+                                }
+                                offer.weapon != null -> {
+                                    val wBmp = remember(offer.weapon.template.id) { PixelSpriteAtlas.weaponSprite(offer.weapon.template) }
+                                    Image(bitmap = wBmp, contentDescription = offer.title, contentScale = ContentScale.Fit, filterQuality = FilterQuality.None, modifier = Modifier.fillMaxSize().padding(3.dp))
+                                }
+                                offer.kind == MerchantOfferKind.SHARD_POUCH -> {
+                                    Image(bitmap = shardBmp, contentDescription = offer.title, filterQuality = FilterQuality.None, modifier = Modifier.size(26.dp))
+                                }
+                                offer.kind == MerchantOfferKind.HEAL_POTION || offer.kind == MerchantOfferKind.MAX_HP_TONIC -> {
+                                    Icon(Icons.Default.LocalHospital, contentDescription = offer.title, tint = offer.accentColor, modifier = Modifier.size(24.dp))
+                                }
+                                offer.kind == MerchantOfferKind.SHIELD_CELL -> {
+                                    Icon(Icons.Default.Shield, contentDescription = offer.title, tint = offer.accentColor, modifier = Modifier.size(24.dp))
+                                }
+                                offer.kind == MerchantOfferKind.ENERGY_ELIXIR || offer.kind == MerchantOfferKind.MAX_ENERGY_TONIC -> {
+                                    Icon(Icons.Default.Bolt, contentDescription = offer.title, tint = offer.accentColor, modifier = Modifier.size(24.dp))
+                                }
+                                else -> {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = offer.title, tint = offer.accentColor, modifier = Modifier.size(24.dp))
+                                }
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = offer.title,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (offer.sold) TextSecondary else offer.accentColor,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = offer.desc,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        RpgGameButton(
+                            onClick = { onBuyOffer(offer.id) },
+                            enabled = canAfford,
+                            containerColor = EmeraldVital,
+                            contentColor = SpireVoid,
+                            modifier = Modifier.height(48.dp).testTag("buy_inrun_offer_${offer.id}")
+                        ) {
+                            Text(
+                                text = if (offer.sold) "已购" else "${offer.goldPrice}G",
+                                fontWeight = FontWeight.Black
+                            )
+                        }
                     }
                 }
             }

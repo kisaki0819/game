@@ -251,8 +251,8 @@ fun KeybindEditorModal(
             )
 
             // Aim Stick (exact 1:1 metrics matching Gameplay)
-            val aimBaseX = sideSign * CombatControlLayoutMetrics.AIM_BASE_X_DP
-            val aimBaseY = CombatControlLayoutMetrics.AIM_BASE_Y_DP
+            val aimBaseX = sideSign * (CombatControlLayoutMetrics.AIM_BASE_X_DP * scale)
+            val aimBaseY = CombatControlLayoutMetrics.AIM_BASE_Y_DP * scale
             DraggableControlPreview(
                 label = "攻击摇杆",
                 accent = CrimsonMoon,
@@ -318,7 +318,7 @@ fun KeybindEditorModal(
 
             // Dash Button
             val dashBaseX = sideSign * (CombatControlLayoutMetrics.DASH_BASE_X_DP * scale)
-            val dashBaseY = CombatControlLayoutMetrics.DASH_BASE_Y_DP
+            val dashBaseY = CombatControlLayoutMetrics.DASH_BASE_Y_DP * scale
             DraggableControlPreview(
                 label = "闪避",
                 accent = EmeraldVital,

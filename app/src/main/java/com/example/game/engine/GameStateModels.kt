@@ -148,6 +148,61 @@ enum class ProjectileMotionKind {
     TERRAIN_CRYSTAL
 }
 
+enum class BulletVisualKind {
+    // Player projectiles (11 distinct pixel models)
+    PLASMA_BOLT,
+    SWORD_WAVE,
+    SHURIKEN_STAR,
+    CRYSTAL_ARROW,
+    ARCANE_STAR,
+    LIGHTNING_SPEAR,
+    NEON_CHAKRAM,
+    MORTAR_SHELL,
+    CRYSTAL_ORB,
+    RAIL_LANCE,
+    HOMING_MISSILE,
+    // Enemy & Boss projectiles (8 distinct pixel models)
+    ENEMY_SLIME_GLOB,
+    ENEMY_VENOM_NEEDLE,
+    ENEMY_BONE_ARROW,
+    ENEMY_FIRE_BOMB,
+    ENEMY_FROST_SHARD,
+    ENEMY_HEX_SKULL,
+    BOSS_CRIMSON_BLADE,
+    BOSS_VOID_STAR
+}
+
+enum class SkillFxTheme {
+    ICE_BLADE,
+    FIRE_NOVA,
+    THUNDER_STORM,
+    VOID_SINGULARITY,
+    BLOOD_MOON,
+    STARLIGHT_MATRIX,
+    BULLET_OVERDRIVE,
+    TIME_FRACTURE
+}
+
+data class SkillCastRingFx(
+    val x: Float,
+    val y: Float,
+    val maxRadius: Float,
+    val primaryColorHex: Int,
+    val secondaryColorHex: Int,
+    val theme: SkillFxTheme,
+    val isUltimate: Boolean,
+    var life: Float,
+    val maxLife: Float
+)
+
+data class UltimateCutInFx(
+    val skillName: String,
+    val accentColorHex: Int,
+    val theme: SkillFxTheme,
+    var life: Float,
+    val maxLife: Float
+)
+
 data class Projectile(
     var x: Float,
     var y: Float,
@@ -176,7 +231,8 @@ data class Projectile(
     val wavePhase: Float = 0f,
     val waveAmplitude: Float = 0f,
     val explosionRadius: Float = 0f,
-    val hitIds: MutableSet<Int> = HashSet()
+    val hitIds: MutableSet<Int> = HashSet(),
+    val visualKind: BulletVisualKind = if (fromPlayer) BulletVisualKind.PLASMA_BOLT else BulletVisualKind.ENEMY_HEX_SKULL
 )
 
 enum class BossTelegraphKind {
@@ -288,7 +344,11 @@ data class GroundWeaponDrop(
     val id: Int,
     val x: Float,
     val y: Float,
-    val weapon: WeaponInstance
+    val weapon: WeaponInstance,
+    val spawnX: Float = x,
+    val spawnY: Float = y,
+    var popTimer: Float = 0f,
+    val popDuration: Float = 0f
 )
 
 data class GroundEquipmentDrop(
@@ -452,7 +512,8 @@ data class HudSnapshot(
     val petSkinId: String = "",
     val merchantRefreshRemaining: Int = 3,
     val anvilUsesRemaining: Int = 0,
-    val anvilUsesMax: Int = 0
+    val anvilUsesMax: Int = 0,
+    val merchantVariant: Int = 0
 )
 
 data class OffscreenWorldTarget(

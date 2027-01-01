@@ -3,10 +3,12 @@ package com.example.game.engine.skills
 import androidx.compose.ui.graphics.toArgb
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.SkillSpec
+import com.example.game.engine.BulletVisualKind
 import com.example.game.engine.LightningBoltFx
 import com.example.game.engine.Projectile
 import com.example.game.engine.ProjectileMotionKind
 import com.example.game.engine.RoguelikeEngine
+import com.example.game.engine.SkillFxTheme
 import com.example.game.engine.SlashArc
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -66,11 +68,13 @@ object SkillExecutor {
                             x = engine.playerX, y = engine.playerY,
                             vx = cos(angle) * 860f, vy = sin(angle) * 860f,
                             radius = 17f, damage = dmg, fromPlayer = true,
-                            colorHex = glow, life = 0.62f, piercing = true, frost = true, crit = true
+                            colorHex = glow, life = 0.62f, piercing = true, frost = true, crit = true,
+                            visualKind = BulletVisualKind.SWORD_WAVE
                         )
                     )
                 }
                 engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 185f, dmg, glow, true)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 210f, glow, 0xFF67E8F9.toInt(), SkillFxTheme.ICE_BLADE, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(12f, cos(engine.playerAimAngle) * 11f, sin(engine.playerAimAngle) * 11f)
                 engine.showBannerInternal("幻影闪斩 五重瞬杀！")
             }
@@ -85,11 +89,12 @@ object SkillExecutor {
                             x = engine.playerX, y = engine.playerY,
                             vx = cos(a) * 680f, vy = sin(a) * 680f,
                             radius = 10f, damage = dmg, fromPlayer = true,
-                            colorHex = 0xFFFFB830.toInt(), life = 1.05f, homing = true, crit = k % 2 == 0
+                            colorHex = 0xFFFFB830.toInt(), life = 1.05f, homing = true, crit = k % 2 == 0,
+                            visualKind = BulletVisualKind.HOMING_MISSILE
                         )
                     )
                 }
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF4D6D.toInt(), 22)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 185f, 0xFFFF4D6D.toInt(), 0xFFFFB830.toInt(), SkillFxTheme.BULLET_OVERDRIVE, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(8f)
                 engine.showBannerInternal("火力倾泻 12连追踪导弹！")
             }
@@ -109,8 +114,8 @@ object SkillExecutor {
                     }
                 }
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, 0f, 275f, 0xFFB366FF.toInt(), 0.38f, 0.38f))
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 310f, 0xFFB366FF.toInt(), 0xFF67E8F9.toInt(), SkillFxTheme.THUNDER_STORM, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(13f)
-                engine.triggerScreenFlashInternal(0xFFB366FF.toInt(), 0.18f)
                 engine.showBannerInternal(if (hitCount > 0) "星陨雷狱 雷击 $hitCount 敌！" else "星陨雷狱！")
             }
 
@@ -121,8 +126,8 @@ object SkillExecutor {
                 val dmg = (84 * atkMult).toInt()
                 engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 245f, dmg, 0xFFFF2E63.toInt(), true)
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, 0f, 245f, 0xFFFF2E63.toInt(), 0.34f, 0.34f))
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 285f, 0xFFFF2E63.toInt(), 0xFFFFB830.toInt(), SkillFxTheme.BLOOD_MOON, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(11f)
-                engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.18f)
                 engine.showBannerInternal("猩红庇护 震碎 $removedBullets 弹幕！")
             }
 
@@ -148,14 +153,14 @@ object SkillExecutor {
                             life = 0.85f,
                             piercing = true,
                             frost = true,
-                            crit = true
+                            crit = true,
+                            visualKind = BulletVisualKind.SWORD_WAVE
                         )
                     )
                 }
                 engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 290f, (dmg * 1.15f).toInt(), glow, true)
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, glow, 36)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 340f, glow, 0xFF38BDF8.toInt(), SkillFxTheme.ICE_BLADE, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(17f)
-                engine.triggerScreenFlashInternal(glow, 0.24f)
                 engine.showBannerInternal("剑域裁决！18剑灭阵 清弹$cleared！")
             }
 
@@ -179,7 +184,8 @@ object SkillExecutor {
                             motionKind = ProjectileMotionKind.LOB_ARC,
                             startX = engine.playerX, startY = engine.playerY,
                             targetX = tx, targetY = ty,
-                            explosionRadius = 175f
+                            explosionRadius = 175f,
+                            visualKind = BulletVisualKind.MORTAR_SHELL
                         )
                     )
                 }
@@ -190,13 +196,13 @@ object SkillExecutor {
                             x = engine.playerX, y = engine.playerY,
                             vx = cos(a) * 650f, vy = sin(a) * 650f,
                             radius = 11f, damage = (dmg * 0.58f).toInt(), fromPlayer = true,
-                            colorHex = 0xFFFFD166.toInt(), life = 1.25f, homing = true, ignite = true, crit = true
+                            colorHex = 0xFFFFD166.toInt(), life = 1.25f, homing = true, ignite = true, crit = true,
+                            visualKind = BulletVisualKind.HOMING_MISSILE
                         )
                     )
                 }
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF6B35.toInt(), 34)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 330f, 0xFFFF6B35.toInt(), 0xFFFFD166.toInt(), SkillFxTheme.FIRE_NOVA, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(16f, -cos(engine.playerAimAngle) * 12f, -sin(engine.playerAimAngle) * 12f)
-                engine.triggerScreenFlashInternal(0xFFFF6B35.toInt(), 0.24f)
                 engine.showBannerInternal("轨道炮轰！九连核爆空袭！")
             }
 
@@ -232,15 +238,15 @@ object SkillExecutor {
                             x = cx, y = cy,
                             vx = cos(a) * 760f, vy = sin(a) * 760f,
                             radius = 15f, damage = (dmg * 0.65f).toInt(), fromPlayer = true,
-                            colorHex = 0xFFE879F9.toInt(), life = 0.72f, piercing = true, frost = true, crit = true
+                            colorHex = 0xFFE879F9.toInt(), life = 0.72f, piercing = true, frost = true, crit = true,
+                            visualKind = BulletVisualKind.ARCANE_STAR
                         )
                     )
                 }
                 engine.slashArcs.add(SlashArc(cx, cy, 0f, 270f, 0xFFB366FF.toInt(), 0.50f, 0.50f))
                 engine.slashArcs.add(SlashArc(cx, cy, PI.toFloat(), 195f, 0xFF00F0FF.toInt(), 0.44f, 0.44f))
-                engine.spawnBurstInternal(cx, cy, 0xFFB366FF.toInt(), 38)
+                engine.spawnSkillCastVfxInternal(cx, cy, 360f, 0xFFB366FF.toInt(), 0xFF00F0FF.toInt(), SkillFxTheme.VOID_SINGULARITY, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(18f)
-                engine.triggerScreenFlashInternal(0xFFB366FF.toInt(), 0.26f)
                 engine.showBannerInternal(if (pulled > 0) "黑洞奇点！引力坍缩 $pulled 敌！" else "黑洞奇点！")
             }
 
@@ -265,19 +271,19 @@ object SkillExecutor {
                             vx = cos(a) * 740f, vy = sin(a) * 740f,
                             radius = 19f, damage = (dmg * 0.78f).toInt(), fromPlayer = true,
                             colorHex = 0xFFFF2E63.toInt(), life = 0.72f,
-                            piercing = true, ignite = true, vampiric = true, crit = true
+                            piercing = true, ignite = true, vampiric = true, crit = true,
+                            visualKind = BulletVisualKind.SWORD_WAVE
                         )
                     )
                 }
                 val healHp = min(engine.maxHp - engine.hp, 32 + hits * 14)
                 if (healHp > 0) engine.hp += healHp
                 engine.shield = min(engine.maxShield, engine.shield + (engine.maxShield * 0.50f).toInt())
-                engine.energy = min(engine.maxEnergy, engine.energy + 55 + hits * 14)
+                engine.energy = min(engine.maxEnergy, engine.energy + 35 + hits * 6)
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle, 340f, 0xFFFF2E63.toInt(), 0.46f, 0.46f))
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle + PI.toFloat(), 265f, 0xFFFFB830.toInt(), 0.40f, 0.40f))
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF2E63.toInt(), 36)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 360f, 0xFFFF2E63.toInt(), 0xFFFFB830.toInt(), SkillFxTheme.BLOOD_MOON, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(17f)
-                engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.26f)
                 engine.showBannerInternal("血月降临！清弹$cleared 生命+$healHp！")
             }
 
@@ -301,14 +307,14 @@ object SkillExecutor {
                             piercing = true,
                             homing = true,
                             frost = true,
-                            crit = true
+                            crit = true,
+                            visualKind = BulletVisualKind.SWORD_WAVE
                         )
                     )
                 }
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle, 210f, accent, 0.34f, 0.34f))
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, accent, 26)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 240f, accent, 0xFFE0F2FE.toInt(), SkillFxTheme.ICE_BLADE, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(12f)
-                engine.triggerScreenFlashInternal(accent, 0.16f)
                 engine.showBannerInternal("万剑归宗 14剑齐发！")
             }
 
@@ -331,13 +337,14 @@ object SkillExecutor {
                             life = 0.85f,
                             piercing = true,
                             ignite = true,
-                            crit = true
+                            crit = true,
+                            visualKind = BulletVisualKind.ARCANE_STAR
                         )
                     )
                 }
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle, 250f, 0xFFFF6B35.toInt(), 0.38f, 0.38f))
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 265f, 0xFFFF6B35.toInt(), 0xFFFFD166.toInt(), SkillFxTheme.FIRE_NOVA, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(13f, -cos(engine.playerAimAngle) * 10f, -sin(engine.playerAimAngle) * 10f)
-                engine.triggerScreenFlashInternal(0xFFFF6B35.toInt(), 0.18f)
                 engine.showBannerInternal("赤龙吐息 焚灭前方！")
             }
 
@@ -361,9 +368,9 @@ object SkillExecutor {
                     engine.lightningBolts.add(LightningBoltFx(enemy.x, enemy.y - 260f, enemy.x, enemy.y, 0xFFC084FC.toInt(), 0.45f))
                     hitCount++
                 }
-                engine.energy = min(engine.maxEnergy, engine.energy + 65)
+                engine.energy = min(engine.maxEnergy, engine.energy + 35)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 340f, 0xFFC084FC.toInt(), 0xFF38BDF8.toInt(), SkillFxTheme.THUNDER_STORM, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(15f)
-                engine.triggerScreenFlashInternal(0xFFC084FC.toInt(), 0.22f)
                 engine.showBannerInternal("九霄神雷 天罚轰击 $hitCount 敌！")
             }
 
@@ -384,9 +391,8 @@ object SkillExecutor {
                     val a = k * (PI.toFloat() / 3f)
                     engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, a, 280f, 0xFF00F0FF.toInt(), 0.44f, 0.44f))
                 }
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFF00F0FF.toInt(), 30)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 360f, 0xFF00F0FF.toInt(), 0xFFC084FC.toInt(), SkillFxTheme.TIME_FRACTURE, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(15f)
-                engine.triggerScreenFlashInternal(0xFF00F0FF.toInt(), 0.24f)
                 engine.showBannerInternal("时停裂界 清除 $cleared 弹幕并回满护盾！")
             }
 
@@ -404,15 +410,15 @@ object SkillExecutor {
                             vx = cos(a) * 740f, vy = sin(a) * 740f,
                             radius = 16f, damage = dmg, fromPlayer = true,
                             colorHex = 0xFFFFB830.toInt(), life = 1.0f,
-                            piercing = k % 2 == 0, homing = k % 2 == 1, ignite = true, crit = true
+                            piercing = k % 2 == 0, homing = k % 2 == 1, ignite = true, crit = true,
+                            visualKind = if (k % 2 == 0) BulletVisualKind.CRYSTAL_ARROW else BulletVisualKind.HOMING_MISSILE
                         )
                     )
                 }
                 engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 340f, (dmg * 1.1f).toInt(), 0xFFFFB830.toInt(), true)
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, 0f, 320f, 0xFFFFB830.toInt(), 0.48f, 0.48f))
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFFB830.toInt(), 40)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 390f, 0xFFFFB830.toInt(), 0xFFFF6B35.toInt(), SkillFxTheme.FIRE_NOVA, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(17f)
-                engine.triggerScreenFlashInternal(0xFFFFB830.toInt(), 0.28f)
                 engine.showBannerInternal("炽凰涅槃！清弹$cleared 生命+$heal！")
             }
 
@@ -448,15 +454,15 @@ object SkillExecutor {
                             vx = cos(a) * 860f, vy = sin(a) * 860f,
                             radius = 20f, damage = (dmg * 0.65f).toInt(), fromPlayer = true,
                             colorHex = 0xFFFF2E63.toInt(), life = 0.85f,
-                            piercing = true, ignite = true, crit = true
+                            piercing = true, ignite = true, crit = true,
+                            visualKind = BulletVisualKind.ARCANE_STAR
                         )
                     )
                 }
                 engine.slashArcs.add(SlashArc(cx, cy, 0f, 360f, 0xFFFF2E63.toInt(), 0.54f, 0.54f))
                 engine.slashArcs.add(SlashArc(cx, cy, PI.toFloat(), 270f, 0xFFFFB830.toInt(), 0.48f, 0.48f))
-                engine.spawnBurstInternal(cx, cy, 0xFFFF2E63.toInt(), 42)
+                engine.spawnSkillCastVfxInternal(cx, cy, 420f, 0xFFFF2E63.toInt(), 0xFFFFD166.toInt(), SkillFxTheme.VOID_SINGULARITY, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(20f)
-                engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.30f)
                 engine.showBannerInternal("终焉星爆！湮灭 $victims 敌！")
             }
 
@@ -477,14 +483,14 @@ object SkillExecutor {
                             vx = cos(a) * 900f, vy = sin(a) * 900f,
                             radius = 16f, damage = dmg, fromPlayer = true,
                             colorHex = 0xFF67E8F9.toInt(), life = 0.78f,
-                            piercing = true, frost = true, crit = true
+                            piercing = true, frost = true, crit = true,
+                            visualKind = BulletVisualKind.SWORD_WAVE
                         )
                     )
                 }
                 engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 240f, dmg, 0xFF38BDF8.toInt(), true)
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFF67E8F9.toInt(), 28)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 260f, 0xFF38BDF8.toInt(), 0xFFE0F2FE.toInt(), SkillFxTheme.ICE_BLADE, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(14f)
-                engine.triggerScreenFlashInternal(0xFF38BDF8.toInt(), 0.18f)
                 engine.showBannerInternal("极冰次元斩！九刃冰裂！")
             }
 
@@ -507,13 +513,13 @@ object SkillExecutor {
                             x = engine.playerX + cos(a) * 28f, y = engine.playerY + sin(a) * 28f,
                             vx = cos(a) * 940f, vy = sin(a) * 940f,
                             radius = 18f, damage = (dmg * 0.7f).toInt(), fromPlayer = true,
-                            colorHex = 0xFFBAE6FD.toInt(), life = 0.92f, piercing = true, frost = true, crit = true
+                            colorHex = 0xFFBAE6FD.toInt(), life = 0.92f, piercing = true, frost = true, crit = true,
+                            visualKind = BulletVisualKind.CRYSTAL_ARROW
                         )
                     )
                 }
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFF67E8F9.toInt(), 42)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 410f, 0xFF67E8F9.toInt(), 0xFFFFFFFF.toInt(), SkillFxTheme.ICE_BLADE, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(19f)
-                engine.triggerScreenFlashInternal(0xFF67E8F9.toInt(), 0.28f)
                 engine.showBannerInternal("霜月零度绝界！全屏冰封 清弹$cleared！")
             }
 
@@ -527,11 +533,12 @@ object SkillExecutor {
                             x = engine.playerX, y = engine.playerY,
                             vx = cos(a) * 760f, vy = sin(a) * 760f,
                             radius = 12f, damage = dmg, fromPlayer = true,
-                            colorHex = 0xFFFF7A45.toInt(), life = 1.25f, homing = true, ignite = k % 2 == 0, crit = true
+                            colorHex = 0xFFFF7A45.toInt(), life = 1.25f, homing = true, ignite = k % 2 == 0, crit = true,
+                            visualKind = BulletVisualKind.HOMING_MISSILE
                         )
                     )
                 }
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF7A45.toInt(), 26)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 240f, 0xFFFF7A45.toInt(), 0xFFFFD166.toInt(), SkillFxTheme.BULLET_OVERDRIVE, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(11f)
                 engine.showBannerInternal("相位浮游炮阵！14连激光齐射！")
             }
@@ -555,14 +562,14 @@ object SkillExecutor {
                             motionKind = ProjectileMotionKind.LOB_ARC,
                             startX = engine.playerX, startY = engine.playerY,
                             targetX = tx, targetY = ty,
-                            explosionRadius = 195f
+                            explosionRadius = 195f,
+                            visualKind = BulletVisualKind.MORTAR_SHELL
                         )
                     )
                 }
-                engine.energy = engine.maxEnergy
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFFB830.toInt(), 42)
+                engine.energy = min(engine.maxEnergy, engine.energy + 60)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 410f, 0xFFFFB830.toInt(), 0xFFFF4D6D.toInt(), SkillFxTheme.FIRE_NOVA, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(20f)
-                engine.triggerScreenFlashInternal(0xFFFFB830.toInt(), 0.28f)
                 engine.showBannerInternal("超新星轨道天罚！十连核爆 清弹$cleared！")
             }
 
@@ -576,7 +583,8 @@ object SkillExecutor {
                             x = engine.playerX, y = engine.playerY,
                             vx = cos(a) * 740f, vy = sin(a) * 740f,
                             radius = 13f, damage = dmg, fromPlayer = true,
-                            colorHex = 0xFFC084FC.toInt(), life = 1.05f, homing = true, frost = true, crit = true
+                            colorHex = 0xFFC084FC.toInt(), life = 1.05f, homing = true, frost = true, crit = true,
+                            visualKind = BulletVisualKind.LIGHTNING_SPEAR
                         )
                     )
                 }
@@ -587,10 +595,10 @@ object SkillExecutor {
                         engine.lightningBolts.add(LightningBoltFx(engine.playerX, engine.playerY, enemy.x, enemy.y, 0xFFE879F9.toInt(), 0.42f))
                     }
                 }
-                engine.energy = min(engine.maxEnergy, engine.energy + 80)
+                engine.energy = min(engine.maxEnergy, engine.energy + 45)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 290f, 0xFFC084FC.toInt(), 0xFF67E8F9.toInt(), SkillFxTheme.STARLIGHT_MATRIX, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(14f)
-                engine.triggerScreenFlashInternal(0xFFC084FC.toInt(), 0.20f)
-                engine.showBannerInternal("星辰脉冲矩阵！星能暴充！")
+                engine.showBannerInternal("星辰脉冲矩阵！星能涌动！")
             }
 
             "sk_nova_akashic_galaxy" -> {
@@ -598,7 +606,7 @@ object SkillExecutor {
                 engine.invulnTimer = max(engine.invulnTimer, 1.5f)
                 val cleared = clearEnemyBullets()
                 engine.shield = engine.maxShield
-                engine.energy = engine.maxEnergy
+                engine.energy = min(engine.maxEnergy, engine.energy + 90)
                 val cx = engine.playerX
                 val cy = engine.playerY
                 val dmg = (340 * atkMult).toInt()
@@ -622,15 +630,15 @@ object SkillExecutor {
                             x = cx, y = cy,
                             vx = cos(a) * 800f, vy = sin(a) * 800f,
                             radius = 16f, damage = (dmg * 0.65f).toInt(), fromPlayer = true,
-                            colorHex = 0xFFE879F9.toInt(), life = 1.0f, piercing = true, homing = k % 2 == 0, frost = true, crit = true
+                            colorHex = 0xFFE879F9.toInt(), life = 1.0f, piercing = true, homing = k % 2 == 0, frost = true, crit = true,
+                            visualKind = BulletVisualKind.ARCANE_STAR
                         )
                     )
                 }
                 engine.slashArcs.add(SlashArc(cx, cy, 0f, 360f, 0xFFE879F9.toInt(), 0.55f, 0.55f))
-                engine.spawnBurstInternal(cx, cy, 0xFFE879F9.toInt(), 42)
+                engine.spawnSkillCastVfxInternal(cx, cy, 430f, 0xFFE879F9.toInt(), 0xFF67E8F9.toInt(), SkillFxTheme.STARLIGHT_MATRIX, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(20f)
-                engine.triggerScreenFlashInternal(0xFFE879F9.toInt(), 0.28f)
-                engine.showBannerInternal("阿卡西终焉星河！清弹$cleared 双满回复！")
+                engine.showBannerInternal("阿卡西终焉星河！清弹$cleared 满盾回蓝！")
             }
 
             "sk_lilith_crimson_thorns" -> {
@@ -646,15 +654,15 @@ object SkillExecutor {
                             vx = cos(a) * 760f, vy = sin(a) * 760f,
                             radius = 16f, damage = dmg, fromPlayer = true,
                             colorHex = 0xFFFF2E63.toInt(), life = 0.78f,
-                            piercing = true, ignite = true, vampiric = true, crit = true
+                            piercing = true, ignite = true, vampiric = true, crit = true,
+                            visualKind = BulletVisualKind.SWORD_WAVE
                         )
                     )
                 }
                 engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 285f, dmg, 0xFFFF2E63.toInt(), true)
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle, 265f, 0xFFFF2E63.toInt(), 0.38f, 0.38f))
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF2E63.toInt(), 28)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 305f, 0xFFFF2E63.toInt(), 0xFFFFB830.toInt(), SkillFxTheme.BLOOD_MOON, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(13f)
-                engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.20f)
                 engine.showBannerInternal("绯红荆棘收割！震碎 $cleared 弹幕！")
             }
 
@@ -679,15 +687,15 @@ object SkillExecutor {
                             vx = cos(a) * 800f, vy = sin(a) * 800f,
                             radius = 20f, damage = (dmg * 0.72f).toInt(), fromPlayer = true,
                             colorHex = 0xFFFF1E56.toInt(), life = 0.85f,
-                            piercing = true, ignite = true, vampiric = true, crit = true
+                            piercing = true, ignite = true, vampiric = true, crit = true,
+                            visualKind = BulletVisualKind.SWORD_WAVE
                         )
                     )
                 }
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, 0f, 360f, 0xFFFF1E56.toInt(), 0.52f, 0.52f))
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, PI.toFloat(), 280f, 0xFFFFB830.toInt(), 0.46f, 0.46f))
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF1E56.toInt(), 42)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 420f, 0xFFFF1E56.toInt(), 0xFFFFB830.toInt(), SkillFxTheme.BLOOD_MOON, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(20f)
-                engine.triggerScreenFlashInternal(0xFFFF1E56.toInt(), 0.28f)
                 engine.showBannerInternal("永夜血月葬歌！清弹$cleared 生命+$heal 满盾！")
             }
         }
