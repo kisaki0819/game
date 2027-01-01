@@ -1912,7 +1912,7 @@ class GameEngineUnitTest {
         // 4. Mana rebalance: passive regen < 6/s, skills deduct energy, insufficient mana blocks without CD
         engine.obstacles.clear()
         engine.enemies.clear()
-        engine.floorCleared = true
+        engine.wave = engine.totalWaves
         engine.pickups.clear()
         engine.energy = 100
         engine.energyRegenCarry = 0f
