@@ -229,9 +229,10 @@ fun EquipmentPanel(
                                     color = TextSecondary
                                 )
                                 Spacer(Modifier.height(10.dp))
-                                Button(
+                                RpgGameButton(
                                     onClick = { subTab = 1 },
-                                    colors = ButtonDefaults.buttonColors(containerColor = ArcaneViolet, contentColor = Color.White),
+                                    containerColor = ArcaneViolet,
+                                    contentColor = Color.White,
                                     modifier = Modifier.height(48.dp)
                                 ) {
                                     Text("前往秘境黑市 →", fontWeight = FontWeight.Bold)

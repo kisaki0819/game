@@ -426,10 +426,9 @@ fun BrawlAimJoystick(
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == pointerId } ?: break
                             if (!change.pressed) {
-                                completedNormally = !change.isConsumed && event.type != PointerEventType.Cancel
+                                completedNormally = !change.isConsumed && event.type == PointerEventType.Release
                                 break
                             }
-                            if (event.type == PointerEventType.Cancel) break
                             update(change.position)
                             change.consume()
                         }

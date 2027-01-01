@@ -19,8 +19,8 @@ android {
     val ciRunNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 0
     val resolvedVersionCode =
       providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: (1 + ciRunNumber)
-    versionCode = resolvedVersionCode.coerceAtLeast(34)
-    val patchVersion = (ciRunNumber - 33).coerceAtLeast(0)
+    versionCode = resolvedVersionCode.coerceAtLeast(35)
+    val patchVersion = (ciRunNumber - 34).coerceAtLeast(0)
     versionName =
       providers.environmentVariable("APP_VERSION_NAME").orNull ?: "1.3.$patchVersion"
 
