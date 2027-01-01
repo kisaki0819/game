@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Whatshot
@@ -84,7 +83,6 @@ fun KeybindEditorModal(
     val skillSize = (CombatControlLayoutMetrics.SKILL_SIZE_DP * scale).coerceAtLeast(48f).dp
     val ultSize = (CombatControlLayoutMetrics.ULT_SIZE_DP * scale).coerceAtLeast(48f).dp
     val dashSize = (CombatControlLayoutMetrics.DASH_SIZE_DP * scale).coerceAtLeast(48f).dp
-    val bagSize = CombatControlLayoutMetrics.BAG_SIZE_DP.dp
 
     val moveAnchor = if (settings.leftHandedMode) Alignment.BottomEnd else Alignment.BottomStart
     val combatAnchor = if (settings.leftHandedMode) Alignment.BottomStart else Alignment.BottomEnd
@@ -276,7 +274,7 @@ fun KeybindEditorModal(
 
             // Skill 1 Button
             val skillBaseX = sideSign * (CombatControlLayoutMetrics.SKILL_BASE_X_DP * scale)
-            val skillBaseY = CombatControlLayoutMetrics.SKILL_BASE_Y_DP
+            val skillBaseY = CombatControlLayoutMetrics.SKILL_BASE_Y_DP * scale
             DraggableControlPreview(
                 label = "技能一",
                 accent = CyberCyan,
@@ -334,28 +332,6 @@ fun KeybindEditorModal(
                         it.copy(
                             dashBtnOffsetX = clampXFor(dashSize, dashBaseX, it.dashBtnOffsetX + dx, combatRight),
                             dashBtnOffsetY = clampYFor(dashSize, dashBaseY, it.dashBtnOffsetY + dy)
-                        )
-                    }
-                },
-                modifier = Modifier.align(combatAnchor)
-            )
-
-            // Bag Button (muted slate-steel utility priority)
-            val bagBaseX = sideSign * (CombatControlLayoutMetrics.BAG_BASE_X_DP * scale)
-            val bagBaseY = CombatControlLayoutMetrics.BAG_BASE_Y_DP * scale
-            DraggableControlPreview(
-                label = "背包",
-                accent = Color(0xFF7D88A8),
-                size = bagSize,
-                offsetX = bagBaseX + settings.bagBtnOffsetX,
-                offsetY = bagBaseY + settings.bagBtnOffsetY,
-                icon = Icons.Default.Inventory2,
-                tag = "drag_bag_btn",
-                onDragDelta = { dx, dy ->
-                    onUpdateSettings {
-                        it.copy(
-                            bagBtnOffsetX = clampXFor(bagSize, bagBaseX, it.bagBtnOffsetX + dx, combatRight),
-                            bagBtnOffsetY = clampYFor(bagSize, bagBaseY, it.bagBtnOffsetY + dy)
                         )
                     }
                 },

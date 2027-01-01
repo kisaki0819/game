@@ -13,12 +13,18 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -41,6 +47,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -49,6 +56,7 @@ import com.example.game.engine.RoguelikeEngine
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.SpireBorder
 import com.example.ui.theme.SpireVoid
+import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.sin
 
@@ -469,6 +477,65 @@ fun PixelTacticalMinimap(
                 size = Size(ps, ps)
             )
         }
+    }
+}
+
+/** Shared crisp pixel-RPG vital bar used by both gameplay HUD and in-run backpack hero dossier. */
+@Composable
+fun PixelVitalBar(
+    iconBitmap: ImageBitmap,
+    iconDescription: String,
+    value: Int,
+    maxVal: Int,
+    color: Color,
+    valueWidth: Dp = 50.dp
+) {
+    val ratio = (value.toFloat() / maxVal.coerceAtLeast(1)).coerceIn(0f, 1f)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Image(
+            bitmap = iconBitmap,
+            contentDescription = iconDescription,
+            filterQuality = FilterQuality.None,
+            modifier = Modifier.size(16.dp)
+        )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(12.dp)
+                .clip(CutCornerShape(2.dp))
+                .background(Color(0xFF07050E))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(ratio)
+                    .height(12.dp)
+                    .clip(CutCornerShape(2.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(color.copy(alpha = 0.98f), color, color.copy(alpha = 0.62f))
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(ratio)
+                    .height(3.dp)
+                    .background(Color.White.copy(alpha = 0.36f))
+            )
+            Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                repeat(3) {
+                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(Color(0x55080512)))
+                }
+            }
+        }
+        Text(
+            text = "$value/$maxVal",
+            style = MaterialTheme.typography.labelSmall,
+            color = TextPrimary,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            modifier = Modifier.width(valueWidth)
+        )
     }
 }
 

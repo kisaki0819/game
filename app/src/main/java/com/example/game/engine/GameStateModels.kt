@@ -434,7 +434,16 @@ data class HudSnapshot(
     val equippedSkill2: SkillSpec = SkillCatalog.defaultSkill2ForHero("iceya"),
     val pendingSkillBook: SkillSpec? = null,
     val merchantOffers: List<InRunShopOffer> = emptyList(),
-    val merchantRefreshCost: Int = 35
+    val merchantRefreshCost: Int = 35,
+    val atkMultiplier: Float = 1f,
+    val critRate: Float = 0.1f,
+    val critDamageMult: Float = 1.65f,
+    val fireRateMult: Float = 1f,
+    val moveSpeedMult: Float = 1f,
+    val skillCdrReduction: Float = 0f,
+    val petSpec: PetSpec = HeroCatalog.pets.first(),
+    val petLevel: Int = 1,
+    val petSkinId: String = ""
 )
 
 data class OffscreenWorldTarget(

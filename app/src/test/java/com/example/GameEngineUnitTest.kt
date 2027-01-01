@@ -1658,6 +1658,47 @@ class GameEngineUnitTest {
         assertTrue("Equipped oldest mythic must survive full-stash drop", afterDrop.stash.any { it.uid == equippedMythic.uid })
         assertTrue("Incoming drop must be added", afterDrop.stash.any { it.uid == incoming.uid })
     }
+
+    @Test
+    fun `weapon slot swapping protects signature slot and HUD snapshot exposes live telemetry`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_dragon"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(atkMultiplier = 1.25f, bonusCritRate = 0.08f, bonusCritDamage = 0.25f, fireRateMult = 1.15f, moveSpeedMult = 1.10f, maxBagSlots = 5),
+            seed = 13101L,
+            petLevel = 5,
+            petSkinId = "pet_dragon_imperial"
+        )
+        val w2 = WeaponCatalog.rollWeaponDrop(floor = 2, luckBonus = 0f, rng = Random(201))
+        val w3 = WeaponCatalog.rollWeaponDrop(floor = 3, luckBonus = 0f, rng = Random(202))
+        engine.weapons.add(w2)
+        engine.weapons.add(w3)
+        assertEquals(4, engine.weapons.size)
+
+        // Slot 0 is signature -> swapping into slot 0 must be rejected
+        assertFalse("Swapping reserve weapon into signature slot 0 must fail", engine.swapWeaponSlots(3, 0))
+        assertFalse("Swapping slot 0 into slot 1 must fail", engine.swapWeaponSlots(0, 1))
+
+        // Select reserve weapon (slot 3), then swap into quick-slot 1 (副武器 1)
+        val prevSlot1Uid = engine.weapons[1].uid
+        engine.selectWeapon(3)
+        assertTrue("Swapping reserve slot 3 into quick-slot 1 must succeed", engine.swapWeaponSlots(3, 1))
+        assertEquals(w3.uid, engine.weapons[1].uid)
+        assertEquals(prevSlot1Uid, engine.weapons[3].uid)
+        assertEquals("activeWeaponIndex must track swapped active weapon", 1, engine.activeWeaponIndex)
+
+        val hud = engine.snapshotHud(120)
+        assertTrue("atkMultiplier must include meta + pet bonus", hud.atkMultiplier >= 1.25f)
+        assertTrue("critRate must reflect hero + meta bonuses", hud.critRate >= HeroCatalog.heroById("iceya").baseCritRate + 0.08f - 0.001f)
+        assertTrue("critDamageMult must include bonusCritDamage", hud.critDamageMult >= 1.90f - 0.001f)
+        assertTrue("fireRateMult must match meta bonus", hud.fireRateMult >= 1.15f - 0.001f)
+        assertTrue("moveSpeedMult must match meta bonus", hud.moveSpeedMult >= 1.10f - 0.001f)
+        assertEquals("pet_dragon", hud.petSpec.id)
+        assertEquals(5, hud.petLevel)
+        assertEquals("pet_dragon_imperial", hud.petSkinId)
+    }
 }
 
 

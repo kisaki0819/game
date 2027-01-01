@@ -56,22 +56,19 @@ import kotlin.math.hypot
 /** Single source of truth for combat control sizes and base anchor offsets (shared with KeybindEditorModal). */
 object CombatControlLayoutMetrics {
     const val MOVE_SIZE_DP = 126f
-    const val AIM_SIZE_DP = 110f
-    const val SKILL_SIZE_DP = 60f
-    const val ULT_SIZE_DP = 58f
-    const val DASH_SIZE_DP = 52f
-    const val BAG_SIZE_DP = 48f
+    const val AIM_SIZE_DP = 104f
+    const val ULT_SIZE_DP = 60f
+    const val SKILL_SIZE_DP = 56f
+    const val DASH_SIZE_DP = 50f
 
-    const val AIM_BASE_X_DP = 26f
-    const val AIM_BASE_Y_DP = -2f
-    const val SKILL_BASE_X_DP = 146f
-    const val SKILL_BASE_Y_DP = -4f
-    const val ULT_BASE_X_DP = 142f
-    const val ULT_BASE_Y_DP = -72f
-    const val DASH_BASE_X_DP = 214f
-    const val DASH_BASE_Y_DP = -4f
-    const val BAG_BASE_X_DP = 214f
-    const val BAG_BASE_Y_DP = -66f
+    const val AIM_BASE_X_DP = 8f
+    const val AIM_BASE_Y_DP = 0f
+    const val ULT_BASE_X_DP = 62f
+    const val ULT_BASE_Y_DP = -104f
+    const val SKILL_BASE_X_DP = 126f
+    const val SKILL_BASE_Y_DP = -60f
+    const val DASH_BASE_X_DP = 132f
+    const val DASH_BASE_Y_DP = -2f
 }
 
 /**
@@ -529,10 +526,10 @@ fun BrawlAimJoystick(
 }
 
 /**
- * Clean ergonomic combat overlay matching commercial pixel-roguelike ergonomics:
+ * Clean ergonomic combat overlay matching Image 1 ergonomics:
  * - Left half supports full-zone Floating Joystick (or Fixed Joystick via Settings)
- * - Right-edge weapon switching is handled by the 3 vertical weapon slot frames in GameplayScreen,
- *   keeping the bottom-right button cluster clean and spacious!
+ * - Bottom-right houses the Attack joystick surrounded by the 3-button arc (Ultimate, Skill 1, Dash),
+ *   while Backpack lives cleanly beside the Top-Left minimap and Weapon switching sits at Top-Right.
  */
 @Composable
 fun BoxScope.CustomizableCombatControls(
@@ -544,8 +541,6 @@ fun BoxScope.CustomizableCombatControls(
     skill2CooldownRemaining: Float,
     skill2CooldownTotal: Float,
     dashCooldownRemaining: Float,
-    weaponCount: Int,
-    maxBagSlots: Int,
     releaseToFireMode: Boolean = false,
     enabled: Boolean = true,
     onMoveStickChanged: (Float, Float, Boolean) -> Unit,
@@ -553,8 +548,7 @@ fun BoxScope.CustomizableCombatControls(
     onManualAimChanged: (nx: Float, ny: Float, mag: Float, active: Boolean, inCancelZone: Boolean) -> Unit,
     onSkillClick: () -> Unit,
     onSkill2Click: () -> Unit,
-    onDashClick: () -> Unit,
-    onOpenForgeClick: () -> Unit
+    onDashClick: () -> Unit
 ) {
     val density = LocalDensity.current
     val scale = settings.controlScale.coerceIn(0.8f, 1.3f)
@@ -563,7 +557,6 @@ fun BoxScope.CustomizableCombatControls(
     val skillSize = (CombatControlLayoutMetrics.SKILL_SIZE_DP * scale).coerceAtLeast(48f).dp
     val ultSize = (CombatControlLayoutMetrics.ULT_SIZE_DP * scale).coerceAtLeast(48f).dp
     val dashSize = (CombatControlLayoutMetrics.DASH_SIZE_DP * scale).coerceAtLeast(48f).dp
-    val bagSize = CombatControlLayoutMetrics.BAG_SIZE_DP.dp
 
     val moveAnchor = if (settings.leftHandedMode) Alignment.BottomEnd else Alignment.BottomStart
     val combatAnchor = if (settings.leftHandedMode) Alignment.BottomStart else Alignment.BottomEnd
@@ -624,7 +617,7 @@ fun BoxScope.CustomizableCombatControls(
             }
     )
 
-    // Active Hero Skill 1 Pixel-Art Button
+    // Active Hero Skill 1 Pixel-Art Octagon Button
     SkillRingButton(
         skillName = skillName,
         shortLabel = "技能",
@@ -641,12 +634,12 @@ fun BoxScope.CustomizableCombatControls(
             .offset {
                 dpOffset(
                     sideSign * (CombatControlLayoutMetrics.SKILL_BASE_X_DP * scale) + settings.skillBtnOffsetX,
-                    CombatControlLayoutMetrics.SKILL_BASE_Y_DP + settings.skillBtnOffsetY
+                    (CombatControlLayoutMetrics.SKILL_BASE_Y_DP * scale) + settings.skillBtnOffsetY
                 )
             }
     )
 
-    // Active Hero Skill 2 (Ultimate) Pixel-Art Button — highest visual priority gold double-ring
+    // Active Hero Skill 2 (Ultimate) Pixel-Art Octagon Button — highest visual priority gold double-ring
     SkillRingButton(
         skillName = skill2Name,
         shortLabel = "奥义",
@@ -664,7 +657,7 @@ fun BoxScope.CustomizableCombatControls(
             .offset {
                 dpOffset(
                     sideSign * (CombatControlLayoutMetrics.ULT_BASE_X_DP * scale) + settings.skill2BtnOffsetX,
-                    -(72f * scale) + settings.skill2BtnOffsetY
+                    (CombatControlLayoutMetrics.ULT_BASE_Y_DP * scale) + settings.skill2BtnOffsetY
                 )
             }
     )
@@ -688,67 +681,6 @@ fun BoxScope.CustomizableCombatControls(
                 )
             }
     )
-
-    // Backpack utility button — muted slate-steel so Ultimate & Skill stay dominant!
-    BagUtilityButton(
-        label = "$weaponCount/$maxBagSlots",
-        size = bagSize,
-        tag = "open_forge_button",
-        enabled = enabled,
-        onClick = onOpenForgeClick,
-        modifier = Modifier
-            .align(combatAnchor)
-            .offset {
-                dpOffset(
-                    sideSign * (CombatControlLayoutMetrics.BAG_BASE_X_DP * scale) + settings.bagBtnOffsetX,
-                    CombatControlLayoutMetrics.BAG_BASE_Y_DP * scale + settings.bagBtnOffsetY
-                )
-            }
-    )
-}
-
-@Composable
-private fun BagUtilityButton(
-    label: String,
-    size: Dp,
-    tag: String,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val bagBmp = remember { PixelSpriteAtlas.hudIcon("bag") }
-    PixelRpgFrame(
-        onClick = if (enabled) onClick else null,
-        tier = RpgTier.CANVAS,
-        borderColor = Color(0xFF7D88A8),
-        backgroundColor = Color(0xCC141224),
-        cutSize = 6.dp,
-        showRivets = false,
-        modifier = modifier
-            .size(size)
-            .testTag(tag)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
-        ) {
-            Image(
-                bitmap = bagBmp,
-                contentDescription = "背包",
-                filterQuality = FilterQuality.None,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = Color(0xFFB8C2DF),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-        }
-    }
 }
 
 @Composable
@@ -816,10 +748,10 @@ private fun SkillRingButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = CutCornerShape(16.dp),
-        color = if (ready) Color(0xE6181230) else Color(0xD8100D1E),
+        shape = CutCornerShape(percent = 28),
+        color = if (ready) Color(0xE8181230) else Color(0xDA100D1E),
         border = BorderStroke(
-            width = if (isUltimate && ready) 2.6.dp else 2.dp,
+            width = if (isUltimate && ready) 3.dp else 2.2.dp,
             color = if (ready) accent else ArcaneViolet.copy(alpha = 0.45f)
         ),
         modifier = modifier
@@ -831,23 +763,29 @@ private fun SkillRingButton(
                 val r = this.size.minDimension * 0.5f
                 drawCircle(
                     color = Color(0xFF07050E).copy(alpha = 0.55f),
-                    radius = r - 3.dp.toPx(),
+                    radius = r - 5.dp.toPx(),
                     center = Offset(r, r),
-                    style = Stroke(width = 3.dp.toPx())
+                    style = Stroke(width = 2.6.dp.toPx())
                 )
                 if (ready) {
                     drawCircle(
                         color = accent.copy(alpha = if (isUltimate) 0.24f else 0.14f),
-                        radius = r - 5f,
+                        radius = r - 7.dp.toPx(),
                         center = Offset(r, r)
                     )
                 }
+                val arcInset = 5.dp.toPx()
                 drawArc(
                     color = accent,
                     startAngle = -90f,
                     sweepAngle = 360f * progress,
                     useCenter = false,
-                    style = Stroke(width = 4.2f)
+                    topLeft = Offset(arcInset, arcInset),
+                    size = androidx.compose.ui.geometry.Size(
+                        (this.size.width - arcInset * 2f).coerceAtLeast(1f),
+                        (this.size.height - arcInset * 2f).coerceAtLeast(1f)
+                    ),
+                    style = Stroke(width = 3.8f)
                 )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

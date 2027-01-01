@@ -300,6 +300,23 @@ class RoguelikeEngine(
         }
     }
 
+    fun swapWeaponSlots(indexA: Int, indexB: Int): Boolean {
+        if (indexA !in weapons.indices || indexB !in weapons.indices || indexA == indexB) return false
+        if (indexA == 0 || indexB == 0) return false
+        if (weapons[indexA].isSignature || weapons[indexB].isSignature) return false
+        val temp = weapons[indexA]
+        weapons[indexA] = weapons[indexB]
+        weapons[indexB] = temp
+        if (activeWeaponIndex == indexA) {
+            activeWeaponIndex = indexB
+        } else if (activeWeaponIndex == indexB) {
+            activeWeaponIndex = indexA
+        }
+        triggerWeaponSwapFeedback()
+        triggerAutoSave()
+        return true
+    }
+
     fun dropWeaponFromBag(index: Int): Boolean {
         if (weapons.size <= 1 || index !in weapons.indices) return false
         if (weapons[index].isSignature) {
@@ -3917,7 +3934,19 @@ class RoguelikeEngine(
             equippedSkill2 = equippedSkill2,
             pendingSkillBook = pendingSkillBook,
             merchantOffers = merchantOffers.toList(),
-            merchantRefreshCost = merchantRefreshCost
+            merchantRefreshCost = merchantRefreshCost,
+            atkMultiplier = totalAtkMultiplier(),
+            critRate = (hero.baseCritRate + meta.bonusCritRate + relicCritBonus +
+                if (com.example.game.catalog.WeaponAffix.FURY in activeWeapon.affixes) 0.10f else 0f)
+                .coerceIn(0f, 0.95f),
+            critDamageMult = 1.65f + meta.bonusCritDamage + relicCritDmgBonus,
+            fireRateMult = meta.fireRateMult * (1f + relicFireRateBonus),
+            moveSpeedMult = meta.moveSpeedMult * (1f + relicMoveSpeedBonus),
+            skillCdrReduction = (1f - meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.4f))
+                .coerceIn(0f, 0.65f),
+            petSpec = pet.spec,
+            petLevel = pet.level,
+            petSkinId = pet.skinId
         )
     }
 

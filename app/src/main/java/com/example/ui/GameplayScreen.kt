@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Activity
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -36,9 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Handyman
-import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -79,6 +79,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -105,6 +106,7 @@ import com.example.game.engine.RoguelikeEngine
 import com.example.game.engine.RunSummary
 import com.example.game.render.GameCanvasRenderer
 import com.example.game.render.PixelSpriteAtlas
+import com.example.ui.modals.BackpackModal
 import com.example.ui.modals.InRunMerchantShopPane
 import com.example.ui.modals.NearbyPickupInspectionOverlay
 import com.example.ui.modals.SkillBookLearnModal
@@ -406,8 +408,6 @@ fun GameplayScreen(
                 skill2CooldownRemaining = hud.skill2CooldownRemaining,
                 skill2CooldownTotal = hud.skill2CooldownTotal,
                 dashCooldownRemaining = hud.dashCooldownRemaining,
-                weaponCount = hud.weapons.size,
-                maxBagSlots = hud.maxBagSlots,
                 releaseToFireMode = activeWeaponRef?.template?.trajectory?.releaseToFire == true,
                 enabled = !hasBlockingModal,
                 onMoveStickChanged = { x, y, _ ->
@@ -427,17 +427,10 @@ fun GameplayScreen(
                 },
                 onSkillClick = { if (!hasBlockingModal) engine.triggerSkill() },
                 onSkill2Click = { if (!hasBlockingModal) engine.triggerSkill2() },
-                onDashClick = { if (!hasBlockingModal) engine.triggerDash() },
-                onOpenForgeClick = {
-                    if (hasBlockingModal) return@CustomizableCombatControls
-                    engine.isPaused = true
-                    feedbackManager.stopAll()
-                    showBagModal = true
-                    hud = engine.snapshotHud(measuredFps)
-                }
+                onDashClick = { if (!hasBlockingModal) engine.triggerDash() }
             )
 
-            // Top-Left: Pixel-Icon RPG Vital HUD + Active Weapon Chip directly below
+            // Top-Left: Pixel-Icon RPG Vital HUD + Minimap & Backpack Button side-by-side (matching Image 1)
             Column(
                 modifier = Modifier.align(Alignment.TopStart),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -446,104 +439,38 @@ fun GameplayScreen(
                     hud = hud,
                     skinId = effectiveSkinId
                 )
-                // STRICTLY PRESERVED (Item 二.2): keep top-left active weapon card, restyled with PixelRpgFrame
-                val activeWpn = hud.weapons.getOrNull(hud.activeWeaponIndex)
-                if (activeWpn != null) {
-                    val wpnBmp = remember(activeWpn.template.id) { PixelSpriteAtlas.weaponSprite(activeWpn.template) }
-                    val lockIcon = remember { PixelSpriteAtlas.hudIcon("lock") }
-                    PixelRpgFrame(
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    PixelTacticalMinimap(
+                        engine = engine,
+                        frameTick = frameTick
+                    )
+                    TopLeftBagButton(
+                        weaponCount = hud.weapons.size,
+                        maxBagSlots = hud.maxBagSlots,
+                        enabled = !hasBlockingModal,
                         onClick = {
-                            if (hasBlockingModal) return@PixelRpgFrame
+                            if (hasBlockingModal) return@TopLeftBagButton
                             engine.isPaused = true
                             feedbackManager.stopAll()
                             showBagModal = true
                             hud = engine.snapshotHud(measuredFps)
-                        },
-                        tier = RpgTier.SECTION,
-                        borderColor = activeWpn.rarity.color,
-                        accentStripeColor = activeWpn.rarity.color,
-                        backgroundColor = Color(0xE0120F24),
-                        cutSize = 4.dp,
-                        showRivets = false,
-                        modifier = Modifier.testTag("active_weapon_hud_chip")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .background(activeWpn.rarity.color.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    bitmap = wpnBmp,
-                                    contentDescription = activeWpn.displayName,
-                                    contentScale = ContentScale.Fit,
-                                    filterQuality = FilterQuality.None,
-                                    modifier = Modifier.fillMaxSize().padding(2.dp)
-                                )
-                            }
-                            Column {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = "[${activeWpn.rarity.label}] ${activeWpn.displayName}",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = activeWpn.rarity.color,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    if (activeWpn.isSignature) {
-                                        Surface(
-                                            color = AmberGold.copy(alpha = 0.22f),
-                                            border = BorderStroke(0.8.dp, AmberGold.copy(alpha = 0.85f)),
-                                            shape = RoundedCornerShape(4.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                Image(
-                                                    bitmap = lockIcon,
-                                                    contentDescription = "专属",
-                                                    filterQuality = FilterQuality.None,
-                                                    modifier = Modifier.size(10.dp)
-                                                )
-                                                Text(
-                                                    text = "专属",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = AmberGold,
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 9.sp
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                Text(
-                                    text = "${activeWpn.template.trajectory.label}  攻${activeWpn.effectiveDamage}  ${hud.weapons.size}/${hud.maxBagSlots}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary
-                                )
-                                if (activeWpn.template.trajectory == WeaponTrajectory.CHARGE_BEAM && hud.chargeRatio > 0.02f) {
-                                    Spacer(Modifier.height(2.dp))
-                                    LinearProgressIndicator(
-                                        progress = { hud.chargeRatio.coerceIn(0f, 1f) },
-                                        color = if (hud.chargeRatio >= 0.92f) AmberGold else CyberCyan,
-                                        trackColor = SpireVoid,
-                                        modifier = Modifier.width(120.dp).height(5.dp).clip(RoundedCornerShape(3.dp))
-                                    )
-                                }
-                            }
                         }
-                    }
+                    )
                 }
+            }
+
+            // Arcade COMBO display cleanly below the Top-Left Minimap + Bag row (clear of expanded weapon cards)
+            if (hud.comboCount >= 2) {
+                AnimatedComboCounter(
+                    comboCount = hud.comboCount,
+                    comboTimerRatio = hud.comboTimerRatio,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = 156.dp, start = 4.dp)
+                )
             }
 
             // Top-Center: Minimal Floor & Layout Pill + Boss Bar + Banner
@@ -691,148 +618,132 @@ fun GameplayScreen(
                 }
             }
 
-            // Top-Right: Small FPS badge at very top + larger prominent Currency pill below, beside Pause
+            // Top-Right: FPS + Currency + Pause header row AND Expanding Weapon Switcher Rail grouped cleanly
             val coinIcon = remember { PixelSpriteAtlas.hudIcon("coin") }
             val shardIcon = remember { PixelSpriteAtlas.hudIcon("shard") }
             val pauseBmp = remember { PixelSpriteAtlas.hudIcon("pause_icon") }
-            Row(
+            Column(
                 modifier = Modifier.align(Alignment.TopEnd),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top
                 ) {
-                    PixelRpgFrame(
-                        tier = RpgTier.CANVAS,
-                        borderColor = EmeraldVital.copy(alpha = 0.45f),
-                        backgroundColor = Color(0xCC0D0A1A),
-                        cutSize = 3.dp,
-                        showRivets = false
+                    Column(
+                        horizontalAlignment = Alignment.End,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Text(
-                            text = "${hud.fps}FPS",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 9.5.sp,
-                            color = EmeraldVital,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                        )
+                        PixelRpgFrame(
+                            tier = RpgTier.CANVAS,
+                            borderColor = EmeraldVital.copy(alpha = 0.45f),
+                            backgroundColor = Color(0xCC0D0A1A),
+                            cutSize = 3.dp,
+                            showRivets = false
+                        ) {
+                            Text(
+                                text = "${hud.fps}FPS",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.5.sp,
+                                color = EmeraldVital,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                            )
+                        }
+                        PixelRpgFrame(
+                            tier = RpgTier.SECTION,
+                            borderColor = Color(0xFF6B5E94),
+                            backgroundColor = Color(0xE4120F24),
+                            cutSize = 4.dp,
+                            showRivets = false
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Image(
+                                        bitmap = coinIcon,
+                                        contentDescription = "金币",
+                                        filterQuality = FilterQuality.None,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Text(
+                                        text = "${hud.gold}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontSize = 15.sp,
+                                        color = AmberGold,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Image(
+                                        bitmap = shardIcon,
+                                        contentDescription = "魂晶",
+                                        filterQuality = FilterQuality.None,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Text(
+                                        text = "+${hud.runShards}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontSize = 15.sp,
+                                        color = Color(0xFFE4C6FF),
+                                        fontWeight = FontWeight.Black
+                                    )
+                                }
+                            }
+                        }
                     }
                     PixelRpgFrame(
                         tier = RpgTier.SECTION,
                         borderColor = Color(0xFF6B5E94),
-                        backgroundColor = Color(0xE4120F24),
+                        backgroundColor = Color(0xE0120F22),
                         cutSize = 4.dp,
                         showRivets = false
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        IconButton(
+                            onClick = {
+                                if (hasBlockingModal && !hud.isPaused) return@IconButton
+                                engine.isPaused = !engine.isPaused
+                                if (engine.isPaused) {
+                                    feedbackManager.stopAll()
+                                    engine.triggerAutoSave()
+                                }
+                                hud = engine.snapshotHud(measuredFps)
+                            },
+                            modifier = Modifier.testTag("pause_game_button")
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            if (hud.isPaused) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = "继续",
+                                    tint = AmberGold
+                                )
+                            } else {
                                 Image(
-                                    bitmap = coinIcon,
-                                    contentDescription = "金币",
+                                    bitmap = pauseBmp,
+                                    contentDescription = "暂停",
                                     filterQuality = FilterQuality.None,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                Text(
-                                    text = "${hud.gold}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontSize = 15.sp,
-                                    color = AmberGold,
-                                    fontWeight = FontWeight.Black
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Image(
-                                    bitmap = shardIcon,
-                                    contentDescription = "魂晶",
-                                    filterQuality = FilterQuality.None,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                Text(
-                                    text = "+${hud.runShards}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontSize = 15.sp,
-                                    color = Color(0xFFE4C6FF),
-                                    fontWeight = FontWeight.Black
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
                     }
                 }
-                PixelRpgFrame(
-                    tier = RpgTier.SECTION,
-                    borderColor = Color(0xFF6B5E94),
-                    backgroundColor = Color(0xE0120F22),
-                    cutSize = 4.dp,
-                    showRivets = false
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (hasBlockingModal && !hud.isPaused) return@IconButton
-                            engine.isPaused = !engine.isPaused
-                            if (engine.isPaused) {
-                                feedbackManager.stopAll()
-                                engine.triggerAutoSave()
-                            }
-                            hud = engine.snapshotHud(measuredFps)
-                        },
-                        modifier = Modifier.testTag("pause_game_button")
-                    ) {
-                        if (hud.isPaused) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = "继续",
-                                tint = AmberGold
-                            )
-                        } else {
-                            Image(
-                                bitmap = pauseBmp,
-                                contentDescription = "暂停",
-                                filterQuality = FilterQuality.None,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+
+                // 3 Vertical Weapon Slots: active slot expands leftward with full details; inactive slots show ONLY icon
+                QuickWeaponSwitchRail(
+                    weapons = hud.weapons,
+                    activeIndex = hud.activeWeaponIndex,
+                    maxBagSlots = hud.maxBagSlots,
+                    chargeRatio = hud.chargeRatio,
+                    onSelectWeapon = { targetIdx ->
+                        if (hasBlockingModal) return@QuickWeaponSwitchRail
+                        engine.selectWeapon(targetIdx)
+                        hud = engine.snapshotHud(measuredFps)
                     }
-                }
-            }
-
-            // Right-Edge: 3 Vertical Quick Weapon Switcher Frames right below Pause (tightened to stay clear of Attack joystick!)
-            QuickWeaponSwitchRail(
-                weapons = hud.weapons,
-                activeIndex = hud.activeWeaponIndex,
-                onSelectWeapon = { targetIdx ->
-                    if (hasBlockingModal) return@QuickWeaponSwitchRail
-                    engine.selectWeapon(targetIdx)
-                    hud = engine.snapshotHud(measuredFps)
-                },
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = if (controlSettings.controlScale > 1.1f) 46.dp else 52.dp)
-            )
-
-            // Tactical Pixel Minimap (top-right, neatly left of weapon rail below currency pill)
-            PixelTacticalMinimap(
-                engine = engine,
-                frameTick = frameTick,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 60.dp, end = 60.dp)
-            )
-
-            // Giant, unmistakable arcade COMBO display cleanly below the minimap
-            if (hud.comboCount >= 2) {
-                AnimatedComboCounter(
-                    comboCount = hud.comboCount,
-                    comboTimerRatio = hud.comboTimerRatio,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 138.dp, end = 60.dp)
                 )
             }
 
@@ -872,12 +783,14 @@ fun GameplayScreen(
         // --- IN-RUN MODALS ---
         if (showBagModal) {
             BackpackModal(
-                weapons = hud.weapons,
-                activeIndex = hud.activeWeaponIndex,
-                maxBagSlots = hud.maxBagSlots,
-                ownedRelics = hud.relicsOwned,
+                hud = hud,
+                skinId = effectiveSkinId,
                 onSelectWeapon = {
                     engine.selectWeapon(it)
+                    hud = engine.snapshotHud(measuredFps)
+                },
+                onSwapWeaponSlots = { indexA, indexB ->
+                    engine.swapWeaponSlots(indexA, indexB)
                     hud = engine.snapshotHud(measuredFps)
                 },
                 onDropWeapon = {
@@ -1042,21 +955,21 @@ private fun AnimatedComboCounter(
         else -> CyberCyan to "连击!"
     }
     val numberSize = when {
-        comboCount >= 50 -> 66.sp
-        comboCount >= 20 -> 60.sp
-        else -> 54.sp
+        comboCount >= 50 -> 52.sp
+        comboCount >= 20 -> 46.sp
+        else -> 42.sp
     }
 
     Column(
         modifier = modifier
-            .padding(top = 4.dp, end = 6.dp)
+            .padding(top = 2.dp, start = 2.dp)
             .graphicsLayer {
                 scaleX = punchScale.value
                 scaleY = punchScale.value
-                rotationZ = -6f
+                rotationZ = -4f
             }
             .testTag("combat_combo_badge"),
-        horizontalAlignment = Alignment.End
+        horizontalAlignment = Alignment.Start
     ) {
         Row(
             verticalAlignment = Alignment.Bottom,
@@ -1158,17 +1071,63 @@ private fun AnimatedComboCounter(
 }
 
 @Composable
+private fun TopLeftBagButton(
+    weaponCount: Int,
+    maxBagSlots: Int,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bagBmp = remember { PixelSpriteAtlas.hudIcon("bag") }
+    PixelRpgFrame(
+        onClick = if (enabled) onClick else null,
+        tier = RpgTier.SECTION,
+        borderColor = Color(0xFF746B9C),
+        backgroundColor = Color(0xDE131024),
+        cutSize = 5.dp,
+        showRivets = false,
+        modifier = modifier
+            .size(width = 58.dp, height = 72.dp)
+            .testTag("open_forge_button")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Image(
+                bitmap = bagBmp,
+                contentDescription = "背包",
+                filterQuality = FilterQuality.None,
+                modifier = Modifier.size(26.dp)
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "$weaponCount/$maxBagSlots",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (weaponCount >= maxBagSlots) AmberGold else Color(0xFFDDE4F7),
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Black,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 private fun QuickWeaponSwitchRail(
     weapons: List<WeaponInstance>,
     activeIndex: Int,
+    maxBagSlots: Int,
+    chargeRatio: Float,
     onSelectWeapon: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val lockIcon = remember { PixelSpriteAtlas.hudIcon("lock") }
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalAlignment = Alignment.End
     ) {
         for (slotIdx in 0 until 3) {
             val mappedIndex = when {
@@ -1180,6 +1139,19 @@ private fun QuickWeaponSwitchRail(
             val wpn = weapons.getOrNull(mappedIndex)
             val isSelected = mappedIndex >= 0 && mappedIndex == activeIndex
             val extraOverflowCount = if (slotIdx == 2 && weapons.size > 3) weapons.size - 2 else 0
+
+            val slotModifier = if (isSelected && wpn != null) {
+                Modifier
+                    .animateContentSize()
+                    .heightIn(min = 50.dp)
+                    .widthIn(min = 178.dp, max = 236.dp)
+                    .testTag("quick_weapon_slot_$slotIdx")
+            } else {
+                Modifier
+                    .animateContentSize()
+                    .size(44.dp)
+                    .testTag("quick_weapon_slot_$slotIdx")
+            }
 
             PixelRpgFrame(
                 onClick = {
@@ -1196,77 +1168,127 @@ private fun QuickWeaponSwitchRail(
                 tier = RpgTier.SECTION,
                 backgroundColor = when {
                     wpn == null -> Color(0x70101424)
-                    isSelected -> wpn.rarity.color.copy(alpha = 0.28f)
+                    isSelected -> Color(0xE8161124)
                     else -> Color(0xD8121426)
                 },
                 borderColor = when {
-                    wpn == null -> Color(0x665C7A9E)
+                    wpn == null -> Color(0x555C7A9E)
                     isSelected -> wpn.rarity.color
                     else -> wpn.rarity.color.copy(alpha = 0.55f)
                 },
+                accentStripeColor = if (isSelected && wpn != null) wpn.rarity.color else null,
                 cutSize = 4.dp,
                 showRivets = false,
-                modifier = Modifier
-                    .size(50.dp)
-                    .testTag("quick_weapon_slot_$slotIdx")
+                modifier = slotModifier
             ) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (wpn != null) {
-                        val bmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
-                        Image(
-                            bitmap = bmp,
-                            contentDescription = wpn.displayName,
-                            contentScale = ContentScale.Fit,
-                            filterQuality = FilterQuality.None,
-                            modifier = Modifier.fillMaxSize().padding(7.dp)
-                        )
-                        if (wpn.isSignature) {
-                            Row(
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(3.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(Color(0xDD1A1205))
-                                    .padding(horizontal = 3.dp, vertical = 1.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Image(
-                                    bitmap = lockIcon,
-                                    contentDescription = "专属武器",
-                                    filterQuality = FilterQuality.None,
-                                    modifier = Modifier.size(8.dp)
-                                )
-                                Text(
-                                    text = "专",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = AmberGold,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 8.sp
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = "${mappedIndex + 1}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isSelected) Color.White else TextSecondary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp,
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                if (isSelected && wpn != null) {
+                    val bmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
+                    Row(
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                            .testTag("active_weapon_hud_chip"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(wpn.rarity.color.copy(alpha = 0.18f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = wpn.displayName,
+                                contentScale = ContentScale.Fit,
+                                filterQuality = FilterQuality.None,
+                                modifier = Modifier.fillMaxSize().padding(2.dp)
                             )
                         }
-                        if (extraOverflowCount > 1) {
-                            Text(
-                                text = "+${extraOverflowCount - 1}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AmberGold,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 9.sp,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "[${wpn.rarity.label}] ${wpn.displayName}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = wpn.rarity.color,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 128.dp)
+                                )
+                                if (wpn.isSignature) {
+                                    Surface(
+                                        color = AmberGold.copy(alpha = 0.22f),
+                                        border = BorderStroke(0.8.dp, AmberGold.copy(alpha = 0.85f)),
+                                        shape = RoundedCornerShape(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Image(
+                                                bitmap = lockIcon,
+                                                contentDescription = "专属",
+                                                filterQuality = FilterQuality.None,
+                                                modifier = Modifier.size(9.dp)
+                                            )
+                                            Text(
+                                                text = "专属",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = AmberGold,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 8.5.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "${wpn.template.trajectory.label}  攻${wpn.effectiveDamage}  ${weapons.size}/$maxBagSlots",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    maxLines = 1
+                                )
+                                if (extraOverflowCount > 1) {
+                                    Text(
+                                        text = "+${extraOverflowCount - 1}切",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AmberGold,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.sp
+                                    )
+                                }
+                            }
+                            if (wpn.template.trajectory == WeaponTrajectory.CHARGE_BEAM && chargeRatio > 0.02f) {
+                                Spacer(Modifier.height(1.dp))
+                                LinearProgressIndicator(
+                                    progress = { chargeRatio.coerceIn(0f, 1f) },
+                                    color = if (chargeRatio >= 0.92f) AmberGold else CyberCyan,
+                                    trackColor = SpireVoid,
+                                    modifier = Modifier.width(120.dp).height(4.dp).clip(RoundedCornerShape(2.dp))
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // Inactive or empty slot: strictly icon-only (zero text/number clutter)
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (wpn != null) {
+                            val bmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
+                            Image(
+                                bitmap = bmp,
+                                contentDescription = wpn.displayName,
+                                contentScale = ContentScale.Fit,
+                                filterQuality = FilterQuality.None,
+                                modifier = Modifier.fillMaxSize().padding(6.dp)
                             )
                         }
                     }
@@ -1307,269 +1329,6 @@ private fun TopVitalHud(hud: HudSnapshot, skinId: String, modifier: Modifier = M
                 PixelVitalBar(heartIcon, "生命", hud.hp, hud.maxHp, CrimsonMoon)
                 PixelVitalBar(shieldIcon, "护盾", hud.shield, hud.maxShield, AmberGold)
                 PixelVitalBar(energyIcon, "能量", hud.energy, hud.maxEnergy, CyberCyan)
-            }
-        }
-    }
-}
-
-@Composable
-private fun PixelVitalBar(
-    iconBitmap: androidx.compose.ui.graphics.ImageBitmap,
-    iconDescription: String,
-    value: Int,
-    maxVal: Int,
-    color: Color
-) {
-    val ratio = (value.toFloat() / maxVal.coerceAtLeast(1)).coerceIn(0f, 1f)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Image(
-            bitmap = iconBitmap,
-            contentDescription = iconDescription,
-            filterQuality = FilterQuality.None,
-            modifier = Modifier.size(16.dp)
-        )
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(12.dp)
-                .clip(CutCornerShape(2.dp))
-                .background(Color(0xFF07050E))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(ratio)
-                    .height(12.dp)
-                    .clip(CutCornerShape(2.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(color.copy(alpha = 0.98f), color, color.copy(alpha = 0.62f))
-                        )
-                    )
-            )
-            // Top pixel highlight stripe
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(ratio)
-                    .height(3.dp)
-                    .background(Color.White.copy(alpha = 0.36f))
-            )
-            // Crisp quarter-bar arcade ticks
-            Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                repeat(3) {
-                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(Color(0x55080512)))
-                }
-            }
-        }
-        Text(
-            text = "$value/$maxVal",
-            style = MaterialTheme.typography.labelSmall,
-            color = TextPrimary,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.width(50.dp)
-        )
-    }
-}
-
-@Composable
-private fun BackpackModal(
-    weapons: List<WeaponInstance>,
-    activeIndex: Int,
-    maxBagSlots: Int,
-    ownedRelics: List<RoguelikeRelic>,
-    onSelectWeapon: (Int) -> Unit,
-    onDropWeapon: (Int) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(SpireVoid.copy(alpha = 0.84f))
-            .consumeAllPointerEvents(),
-        contentAlignment = Alignment.Center
-    ) {
-        PixelRpgFrame(
-            modifier = Modifier.fillMaxWidth(0.86f).widthIn(max = 680.dp),
-            tier = RpgTier.SECTION,
-            borderColor = CyberCyan.copy(alpha = 0.90f)
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Inventory2, contentDescription = "背包", tint = CyberCyan)
-                        Text(
-                            text = "行囊 (${weapons.size}/$maxBagSlots)",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = CyberCyan,
-                            fontWeight = FontWeight.Bold
-                        )
-                        RpgGameButton(
-                            onClick = { selectedTab = 0 },
-                            containerColor = if (selectedTab == 0) AmberGold else RpgTier.SLOT.bg,
-                            contentColor = if (selectedTab == 0) SpireVoid else TextPrimary,
-                            modifier = Modifier.height(48.dp).testTag("bag_tab_weapons")
-                        ) {
-                            Text("武器行囊", fontWeight = FontWeight.Bold)
-                        }
-                        RpgGameButton(
-                            onClick = { selectedTab = 1 },
-                            containerColor = if (selectedTab == 1) CyberCyan else RpgTier.SLOT.bg,
-                            contentColor = if (selectedTab == 1) SpireVoid else TextPrimary,
-                            modifier = Modifier.height(48.dp).testTag("bag_tab_buffs")
-                        ) {
-                            Text("已获 Buff (${ownedRelics.size})", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                    IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_bag_button")) {
-                        Icon(Icons.Default.Close, contentDescription = "关闭", tint = TextSecondary)
-                    }
-                }
-
-                if (selectedTab == 0) {
-                    Text(
-                        text = "锻造武器与购买秘籍请前往地图中偶遇的「星炉锻造台」或「地牢行商」。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = TextSecondary
-                    )
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth().height(230.dp),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        itemsIndexed(weapons) { idx, wpn ->
-                            val isActive = idx == activeIndex
-                            val wpnBmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
-                            Surface(
-                                color = if (isActive) wpn.rarity.color.copy(alpha = 0.16f) else SpireSurfaceElevated,
-                                border = BorderStroke(
-                                    if (isActive) 1.6.dp else 1.1.dp,
-                                    wpn.rarity.color.copy(alpha = if (isActive) 0.95f else 0.6f)
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSelectWeapon(idx) }
-                                    .testTag("bag_weapon_$idx")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(wpn.rarity.color.copy(alpha = 0.18f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Image(
-                                            bitmap = wpnBmp,
-                                            contentDescription = wpn.displayName,
-                                            contentScale = ContentScale.Fit,
-                                            filterQuality = FilterQuality.None,
-                                            modifier = Modifier.fillMaxSize().padding(3.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "[${wpn.rarity.label}] ${wpn.displayName}${if (isActive) " (装备中)" else ""}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = wpn.rarity.color,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        val affixStr = if (wpn.affixes.isNotEmpty()) "  ${wpn.affixes.joinToString("/") { it.label }}" else ""
-                                        Text(
-                                            text = "${wpn.template.trajectory.label}  攻${wpn.effectiveDamage}  弹${wpn.effectiveProjectileCount}  耗蓝${wpn.effectiveEnergyCost}$affixStr",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = TextSecondary
-                                        )
-                                    }
-                                    if (wpn.isSignature) {
-                                        val lockIcon = remember { PixelSpriteAtlas.hudIcon("lock") }
-                                        Surface(
-                                            color = AmberGold.copy(alpha = 0.18f),
-                                            border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.75f)),
-                                            shape = RoundedCornerShape(6.dp),
-                                            modifier = Modifier.testTag("signature_lock_badge_$idx")
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
-                                            ) {
-                                                Image(
-                                                    bitmap = lockIcon,
-                                                    contentDescription = "专属绑定",
-                                                    filterQuality = FilterQuality.None,
-                                                    modifier = Modifier.size(12.dp)
-                                                )
-                                                Text(
-                                                    text = "专属",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = AmberGold,
-                                                    fontWeight = FontWeight.Black
-                                                )
-                                            }
-                                        }
-                                    } else if (weapons.size > 1) {
-                                        IconButton(
-                                            onClick = { onDropWeapon(idx) },
-                                            modifier = Modifier.testTag("drop_weapon_$idx")
-                                        ) {
-                                            Icon(
-                                                Icons.Default.DeleteOutline,
-                                                contentDescription = "丢弃武器",
-                                                tint = CrimsonMoon.copy(alpha = 0.85f)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    if (ownedRelics.isEmpty()) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().height(210.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("暂未获得增益 Buff，通关每层传送门即可三选一获取！", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxWidth().height(230.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            itemsIndexed(ownedRelics) { idx, relic ->
-                                Surface(
-                                    color = SpireSurfaceElevated,
-                                    border = BorderStroke(1.dp, relic.accentColor.copy(alpha = 0.65f)),
-                                    shape = RoundedCornerShape(9.dp),
-                                    modifier = Modifier.fillMaxWidth().testTag("owned_buff_$idx")
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Surface(color = relic.accentColor.copy(alpha = 0.2f), shape = RoundedCornerShape(5.dp)) {
-                                                Text(relic.category, style = MaterialTheme.typography.labelSmall, color = relic.accentColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                            }
-                                            Text(relic.name, style = MaterialTheme.typography.titleSmall, color = relic.accentColor, fontWeight = FontWeight.Bold)
-                                        }
-                                        Text(relic.desc, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }
