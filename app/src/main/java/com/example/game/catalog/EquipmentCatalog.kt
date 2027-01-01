@@ -11,7 +11,7 @@ import kotlin.math.roundToLong
 import kotlin.random.Random
 
 enum class EquipSlot(val label: String, val primaryLabel: String) {
-    HELMET("战盔", "生命上限"),
+    HELMET("战盔", "血量上限"),
     ARMOR("战甲", "护盾上限"),
     RING("徽戒", "基础攻击"),
     CORE("魂核", "暴击率")
@@ -42,13 +42,13 @@ enum class EquipAffixType(
     ATK_PCT("攻击力", true, 3f, 14f),
     CRIT_RATE("暴击率", true, 2f, 9f),
     CRIT_DMG("暴击伤害", true, 8f, 36f),
-    FIRE_RATE("攻速", true, 3f, 12f),
-    MAX_HP("生命上限", false, 12f, 56f),
+    FIRE_RATE("攻击速度", true, 3f, 12f),
+    MAX_HP("血量上限", false, 12f, 56f),
     MAX_SHIELD("护盾上限", false, 8f, 38f),
-    MOVE_SPEED("移速", true, 2f, 10f),
-    SKILL_CDR("技能急速", true, 3f, 13f),
-    ENERGY_REGEN("回蓝效率", true, 6f, 24f),
-    VAMP_ON_KILL("击杀回血", false, 1f, 5f),
+    MOVE_SPEED("移动速度", true, 2f, 10f),
+    SKILL_CDR("技能冷却缩减", true, 3f, 13f),
+    ENERGY_REGEN("蓝量回复速度", true, 6f, 24f),
+    VAMP_ON_KILL("击杀回复血量", false, 1f, 5f),
     SHARD_BONUS("魂晶掉率", true, 6f, 24f),
     LUCK("极品幸运", true, 3f, 14f);
 

@@ -5,9 +5,16 @@ import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -749,7 +756,6 @@ fun GameplayScreen(
                 QuickWeaponSwitchRail(
                     weapons = hud.weapons,
                     activeIndex = hud.activeWeaponIndex,
-                    maxBagSlots = hud.maxBagSlots,
                     chargeRatio = hud.chargeRatio,
                     onSelectWeapon = { targetIdx ->
                         if (hasBlockingModal) return@QuickWeaponSwitchRail
@@ -960,7 +966,7 @@ private fun AnimatedComboCounter(
 ) {
     val punchScale = remember { Animatable(1f) }
     LaunchedEffect(comboCount) {
-        punchScale.snapTo(1.48f)
+        punchScale.snapTo(if (comboCount >= 100) 1.56f else 1.44f)
         punchScale.animateTo(
             targetValue = 1f,
             animationSpec = spring(
@@ -970,124 +976,211 @@ private fun AnimatedComboCounter(
         )
     }
 
-    val (comboColor, rankLabel) = when {
-        comboCount >= 50 -> Color(0xFFFF1E56) to "超神连斩!!"
-        comboCount >= 25 -> CrimsonMoon to "势不可挡!"
-        comboCount >= 10 -> AmberGold to "手感火热!"
-        else -> CyberCyan to "连击!"
-    }
-    val numberSize = when {
-        comboCount >= 50 -> 52.sp
-        comboCount >= 20 -> 46.sp
-        else -> 42.sp
+    val tier = when {
+        comboCount >= 250 -> 5
+        comboCount >= 100 -> 4
+        comboCount >= 50 -> 3
+        comboCount >= 25 -> 2
+        comboCount >= 10 -> 1
+        else -> 0
     }
 
-    Column(
+    val fxTransition = rememberInfiniteTransition(label = "combo_fx")
+    val phase by fxTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (tier >= 5) 1400 else 2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "combo_phase"
+    )
+    val pulse by fxTransition.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 720, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "combo_pulse"
+    )
+
+    val (primaryColor, gradientColors) = when (tier) {
+        5 -> {
+            val palette = listOf(Color(0xFFFDE047), Color(0xFFFF4D6D), Color(0xFFE879F9), Color(0xFF38BDF8), Color(0xFFFDE047))
+            val shift = (phase * 4f).toInt().coerceIn(0, 3)
+            Color(0xFFFDE047) to listOf(palette[shift], palette[shift + 1], palette[(shift + 2) % palette.size])
+        }
+        4 -> Color(0xFFE879F9) to listOf(Color(0xFFFDE047), Color(0xFFE879F9), Color(0xFF38BDF8))
+        3 -> Color(0xFFFF1E56) to listOf(Color(0xFFFF9EBB), Color(0xFFFF1E56))
+        2 -> CrimsonMoon to listOf(Color(0xFFFFD166), CrimsonMoon)
+        1 -> AmberGold to listOf(Color(0xFFFFF3B0), AmberGold)
+        else -> CyberCyan to listOf(Color(0xFFE0F2FE), CyberCyan)
+    }
+
+    val numberSize = when (tier) {
+        5 -> 64.sp
+        4 -> 60.sp
+        3 -> 55.sp
+        2 -> 50.sp
+        1 -> 46.sp
+        else -> 42.sp
+    }
+    val barHeight = when {
+        tier >= 5 -> 9.dp
+        tier >= 4 -> 8.dp
+        tier >= 3 -> 7.dp
+        else -> 6.dp
+    }
+    val sparkCount = when (tier) {
+        5 -> 12
+        4 -> 8
+        3 -> 6
+        2 -> 4
+        else -> 0
+    }
+
+    Box(
         modifier = modifier
             .padding(top = 2.dp, start = 2.dp)
             .graphicsLayer {
                 scaleX = punchScale.value
                 scaleY = punchScale.value
-                rotationZ = -4f
+                rotationZ = if (tier >= 4) -5f else -4f
             }
-            .testTag("combat_combo_badge"),
-        horizontalAlignment = Alignment.Start
+            .testTag("combat_combo_badge")
     ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            // Crisp dark stroke halo behind giant display numeral for 100% legibility over action
-            Box(contentAlignment = Alignment.Center) {
-                val baseNumberStyle = TextStyle(
-                    fontFamily = ComboDisplayFamily,
-                    fontSize = numberSize,
-                    lineHeight = numberSize,
-                    letterSpacing = 2.sp
-                )
-                val outlineOffsets = listOf(
-                    Pair(-2.5.dp, -2.5.dp),
-                    Pair(2.5.dp, -2.5.dp),
-                    Pair(-2.5.dp, 2.5.dp),
-                    Pair(2.5.dp, 2.5.dp),
-                    Pair(0.dp, 3.dp)
-                )
-                for ((ox, oy) in outlineOffsets) {
-                    Text(
-                        text = "$comboCount",
-                        style = baseNumberStyle,
-                        color = Color(0xFF0A0514),
-                        modifier = Modifier.offset(x = ox, y = oy)
+        // Escalating live aura / rotating starlight rays / orbiting pixel sparks behind high combos
+        if (tier >= 2) {
+            androidx.compose.foundation.Canvas(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = if (tier >= 3) 0.95f else 0.72f }
+            ) {
+                val cx = size.width * 0.36f
+                val cy = size.height * 0.45f
+                if (tier >= 3) {
+                    val auraR = (size.minDimension * (0.72f + tier * 0.14f)) * pulse
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                primaryColor.copy(alpha = if (tier >= 5) 0.42f else 0.30f),
+                                gradientColors.last().copy(alpha = 0.12f),
+                                Color.Transparent
+                            ),
+                            center = Offset(cx, cy),
+                            radius = auraR
+                        ),
+                        radius = auraR,
+                        center = Offset(cx, cy)
                     )
                 }
-                Text(
-                    text = "$comboCount",
-                    style = baseNumberStyle.copy(
-                        shadow = Shadow(
-                            color = comboColor.copy(alpha = 0.85f),
-                            offset = Offset(0f, 0f),
-                            blurRadius = 16f
+                if (tier >= 4) {
+                    val rayCount = if (tier >= 5) 10 else 6
+                    val rot = phase * (2f * kotlin.math.PI.toFloat())
+                    for (i in 0 until rayCount) {
+                        val ang = rot + i * (2f * kotlin.math.PI.toFloat() / rayCount)
+                        val rInner = 16.dp.toPx()
+                        val rOuter = (42.dp.toPx() + tier * 5.dp.toPx()) * pulse
+                        drawLine(
+                            color = gradientColors[i % gradientColors.size].copy(alpha = if (tier >= 5) 0.55f else 0.38f),
+                            start = Offset(cx + kotlin.math.cos(ang) * rInner, cy + kotlin.math.sin(ang) * rInner),
+                            end = Offset(cx + kotlin.math.cos(ang) * rOuter, cy + kotlin.math.sin(ang) * rOuter),
+                            strokeWidth = if (i % 2 == 0) 2.6.dp.toPx() else 1.4.dp.toPx()
                         )
-                    ),
-                    color = comboColor
-                )
-            }
-
-            Column(
-                modifier = Modifier.padding(bottom = 6.dp),
-                horizontalAlignment = Alignment.Start
-            ) {
-                Text(
-                    text = "COMBO",
-                    style = TextStyle(
-                        fontFamily = ComboDisplayFamily,
-                        fontSize = 24.sp,
-                        lineHeight = 24.sp,
-                        letterSpacing = 1.5.sp,
-                        shadow = Shadow(
-                            color = Color.Black,
-                            offset = Offset(2f, 2f),
-                            blurRadius = 4f
-                        )
-                    ),
-                    color = Color.White
-                )
-                Surface(
-                    color = Color(0xE816081F),
-                    border = BorderStroke(1.2.dp, comboColor),
-                    shape = RoundedCornerShape(6.dp)
-                ) {
-                    Text(
-                        text = rankLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = comboColor,
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                    }
+                }
+                for (i in 0 until sparkCount) {
+                    val ang = phase * (2f * kotlin.math.PI.toFloat()) * (if (i % 2 == 0) 1f else -1f) +
+                        i * (2f * kotlin.math.PI.toFloat() / sparkCount)
+                    val rx = (size.width * 0.46f) + (i % 3) * 4.dp.toPx()
+                    val ry = (size.height * 0.48f) + (i % 2) * 5.dp.toPx()
+                    val sx = cx + kotlin.math.cos(ang) * rx
+                    val sy = cy + kotlin.math.sin(ang) * ry
+                    val sz = if (tier >= 5 && i % 2 == 0) 5.dp.toPx() else 3.5.dp.toPx()
+                    drawRect(
+                        color = gradientColors[i % gradientColors.size].copy(alpha = 0.92f),
+                        topLeft = Offset(sx - sz * 0.5f, sy - sz * 0.5f),
+                        size = androidx.compose.ui.geometry.Size(sz, sz)
                     )
                 }
             }
         }
 
-        Spacer(Modifier.height(2.dp))
-        // Live combo decay bar so players can see how much time remains before combo resets
-        Box(
-            modifier = Modifier
-                .width(136.dp)
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color(0xCC0D0718))
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(comboTimerRatio.coerceIn(0f, 1f))
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(comboColor.copy(alpha = 0.7f), comboColor, Color.White)
+        Column(horizontalAlignment = Alignment.Start) {
+            Row(
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    val baseNumberStyle = TextStyle(
+                        fontFamily = ComboDisplayFamily,
+                        fontSize = numberSize,
+                        lineHeight = numberSize,
+                        letterSpacing = 2.sp
+                    )
+                    val outlineOffsets = listOf(
+                        Pair(-2.5.dp, -2.5.dp),
+                        Pair(2.5.dp, -2.5.dp),
+                        Pair(-2.5.dp, 2.5.dp),
+                        Pair(2.5.dp, 2.5.dp),
+                        Pair(0.dp, 3.dp)
+                    )
+                    for ((ox, oy) in outlineOffsets) {
+                        Text(
+                            text = "$comboCount",
+                            style = baseNumberStyle,
+                            color = Color(0xFF0A0514),
+                            modifier = Modifier.offset(x = ox, y = oy)
+                        )
+                    }
+                    Text(
+                        text = "$comboCount",
+                        style = baseNumberStyle.copy(
+                            brush = Brush.verticalGradient(gradientColors),
+                            shadow = Shadow(
+                                color = primaryColor.copy(alpha = 0.92f),
+                                offset = Offset(0f, 0f),
+                                blurRadius = (12f + tier * 5f)
+                            )
                         )
                     )
-            )
+                }
+
+                Text(
+                    text = "COMBO",
+                    style = TextStyle(
+                        fontFamily = ComboDisplayFamily,
+                        fontSize = if (tier >= 4) 26.sp else 24.sp,
+                        lineHeight = if (tier >= 4) 26.sp else 24.sp,
+                        letterSpacing = 1.5.sp,
+                        shadow = Shadow(
+                            color = if (tier >= 3) primaryColor.copy(alpha = 0.85f) else Color.Black,
+                            offset = Offset(1.5f, 1.5f),
+                            blurRadius = if (tier >= 3) 10f else 4f
+                        )
+                    ),
+                    color = if (tier >= 5) Color(0xFFFEF08A) else if (tier >= 4) Color(0xFFF5D0FE) else Color.White,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+
+            Spacer(Modifier.height(2.dp))
+            Box(
+                modifier = Modifier
+                    .width((136 + tier * 6).dp)
+                    .height(barHeight)
+                    .clip(RoundedCornerShape(barHeight / 2))
+                    .background(Color(0xCC0D0718))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(comboTimerRatio.coerceIn(0f, 1f))
+                        .height(barHeight)
+                        .clip(RoundedCornerShape(barHeight / 2))
+                        .background(Brush.horizontalGradient(colors = gradientColors + Color.White))
+                )
+            }
         }
     }
 }
@@ -1140,7 +1233,6 @@ private fun TopLeftBagButton(
 private fun QuickWeaponSwitchRail(
     weapons: List<WeaponInstance>,
     activeIndex: Int,
-    maxBagSlots: Int,
     chargeRatio: Float,
     onSelectWeapon: (Int) -> Unit,
     modifier: Modifier = Modifier
@@ -1160,7 +1252,7 @@ private fun QuickWeaponSwitchRail(
                 Modifier
                     .animateContentSize()
                     .heightIn(min = 50.dp)
-                    .widthIn(min = 178.dp, max = 236.dp)
+                    .widthIn(min = 178.dp, max = 248.dp)
                     .testTag("quick_weapon_slot_$slotIdx")
             } else {
                 Modifier
@@ -1262,10 +1354,10 @@ private fun QuickWeaponSwitchRail(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "${wpn.template.trajectory.label}  攻${wpn.effectiveDamage}  ${weapons.size}/$maxBagSlots",
+                                    text = "${wpn.template.trajectory.label} · 攻击 ${wpn.effectiveDamage}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = TextSecondary,
-                                    maxLines = 1
+                                    maxLines = 2
                                 )
                             }
                             if (wpn.template.trajectory == WeaponTrajectory.CHARGE_BEAM && chargeRatio > 0.02f) {
@@ -1327,9 +1419,9 @@ private fun TopVitalHud(hud: HudSnapshot, skinId: String, modifier: Modifier = M
                 modifier = Modifier.size(56.dp)
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                PixelVitalBar(heartIcon, "生命", hud.hp, hud.maxHp, CrimsonMoon)
+                PixelVitalBar(heartIcon, "血量", hud.hp, hud.maxHp, CrimsonMoon)
                 PixelVitalBar(shieldIcon, "护盾", hud.shield, hud.maxShield, AmberGold)
-                PixelVitalBar(energyIcon, "能量", hud.energy, hud.maxEnergy, CyberCyan)
+                PixelVitalBar(energyIcon, "蓝量", hud.energy, hud.maxEnergy, CyberCyan)
             }
         }
     }
@@ -1512,7 +1604,7 @@ private fun ForgeAnvilModal(
                                         )
                                         val affixStr = if (wpn.affixes.isNotEmpty()) "  ${wpn.affixes.joinToString("/") { it.label }}" else ""
                                         Text(
-                                            text = "${wpn.template.trajectory.label}  攻${wpn.effectiveDamage}  弹${wpn.effectiveProjectileCount}$affixStr",
+                                            text = "${wpn.template.trajectory.label} · 攻击 ${wpn.effectiveDamage} · 弹体 ${wpn.effectiveProjectileCount}$affixStr",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = TextSecondary
                                         )

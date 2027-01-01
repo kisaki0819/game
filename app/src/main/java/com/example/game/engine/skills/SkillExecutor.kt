@@ -284,7 +284,7 @@ object SkillExecutor {
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle + PI.toFloat(), 265f, 0xFFFFB830.toInt(), 0.40f, 0.40f))
                 engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 360f, 0xFFFF2E63.toInt(), 0xFFFFB830.toInt(), SkillFxTheme.BLOOD_MOON, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(17f)
-                engine.showBannerInternal("血月降临！清弹$cleared 生命+$healHp！")
+                engine.showBannerInternal("血月降临！清弹$cleared 血量+$healHp！")
             }
 
             // --- 6 UNIVERSAL SKILL BOOK EXCLUSIVE SKILLS ---
@@ -419,7 +419,7 @@ object SkillExecutor {
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, 0f, 320f, 0xFFFFB830.toInt(), 0.48f, 0.48f))
                 engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 390f, 0xFFFFB830.toInt(), 0xFFFF6B35.toInt(), SkillFxTheme.FIRE_NOVA, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(17f)
-                engine.showBannerInternal("炽凰涅槃！清弹$cleared 生命+$heal！")
+                engine.showBannerInternal("炽凰涅槃！清弹$cleared 血量+$heal！")
             }
 
             "sk_void_cataclysm" -> {
@@ -696,7 +696,7 @@ object SkillExecutor {
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, PI.toFloat(), 280f, 0xFFFFB830.toInt(), 0.46f, 0.46f))
                 engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 420f, 0xFFFF1E56.toInt(), 0xFFFFB830.toInt(), SkillFxTheme.BLOOD_MOON, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(20f)
-                engine.showBannerInternal("永夜血月葬歌！清弹$cleared 生命+$heal 满盾！")
+                engine.showBannerInternal("永夜血月葬歌！清弹$cleared 血量+$heal 满盾！")
             }
         }
     }

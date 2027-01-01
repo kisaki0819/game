@@ -459,7 +459,7 @@ object SkillCatalog {
                 MerchantOfferKind.HEAL_POTION -> InRunShopOffer(
                     id = uid,
                     title = "急救药剂",
-                    desc = "回复 22% 最大生命（35–110）",
+                    desc = "回复 22% 血量上限（35–110）",
                     goldPrice = 220 + floor * 70,
                     accentColor = Color(0xFF2EE59D),
                     healPct = 0.22f,
@@ -468,7 +468,7 @@ object SkillCatalog {
                 MerchantOfferKind.SHIELD_CELL -> InRunShopOffer(
                     id = uid,
                     title = "护盾充能器",
-                    desc = "回复 45% 最大护盾与 35 能量",
+                    desc = "回复 45% 护盾上限与 35 蓝量",
                     goldPrice = 190 + floor * 65,
                     accentColor = Color(0xFF00F0FF),
                     shieldPct = 0.45f,
@@ -488,7 +488,7 @@ object SkillCatalog {
                 else -> InRunShopOffer(
                     id = uid,
                     title = "战地补给箱",
-                    desc = "回复 18% 生命、35% 护盾与 60 蓝量",
+                    desc = "回复 18% 血量、35% 护盾与 60 蓝量",
                     goldPrice = 340 + floor * 105,
                     accentColor = Color(0xFFFFB830),
                     healPct = 0.18f,
@@ -514,7 +514,7 @@ object SkillCatalog {
             return InRunShopOffer(
                 id = "m_wpn_${wpn.uid}_${rng.nextInt(9999)}",
                 title = "$tag[${wpn.rarityDisplayLabel}] ${wpn.displayName}",
-                desc = "${wpn.template.type.label} · 攻${wpn.effectiveDamage} · ${wpn.template.trajectory.label}",
+                desc = "${wpn.template.type.label} · 攻击 ${wpn.effectiveDamage} · ${wpn.template.trajectory.label}",
                 goldPrice = price,
                 accentColor = wpn.rarity.color,
                 kind = MerchantOfferKind.WEAPON_SALE,
@@ -555,7 +555,7 @@ object SkillCatalog {
                 MerchantOfferKind.MAX_HP_TONIC -> InRunShopOffer(
                     id = uid,
                     title = "生命原液",
-                    desc = "本局最大生命 +25 并立即回复 25",
+                    desc = "本局血量上限 +25 并立即回复 25 血量",
                     goldPrice = 310 + floor * 100,
                     accentColor = Color(0xFF2EE59D),
                     kind = kind,

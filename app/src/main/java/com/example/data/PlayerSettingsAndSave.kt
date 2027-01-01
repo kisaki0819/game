@@ -146,6 +146,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     private val claimedAchKey = "claimed_ach_$userId"
     private val petProgressKey = "pet_progress_$userId"
     private val skillProgressKey = "skill_progress_$userId"
+    private val redeemedCodesKey = "redeemed_codes_$userId"
 
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<PlayerControlSettings> = _settings.asStateFlow()
@@ -164,6 +165,21 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
 
     private val _skillProgressState = MutableStateFlow(loadSkillProgress())
     val skillProgressState: StateFlow<SkillProgressState> = _skillProgressState.asStateFlow()
+
+    private val _redeemedCodes = MutableStateFlow(loadRedeemedCodes())
+    val redeemedCodes: StateFlow<Set<String>> = _redeemedCodes.asStateFlow()
+
+    fun markCodeRedeemed(normalizedCode: String) {
+        if (normalizedCode.isBlank()) return
+        val next = _redeemedCodes.value + normalizedCode
+        _redeemedCodes.value = next
+        prefs.edit().putString(redeemedCodesKey, JSONArray(next.toList()).toString()).apply()
+    }
+
+    private fun loadRedeemedCodes(): Set<String> {
+        val raw = prefs.getString(redeemedCodesKey, null) ?: return emptySet()
+        return runCatching { JSONArray(raw).toStringList().toSet() }.getOrDefault(emptySet())
+    }
 
     fun updateSkillProgress(transform: (SkillProgressState) -> SkillProgressState) {
         val next = transform(_skillProgressState.value)

@@ -603,4 +603,73 @@ object HeroCatalog {
         val raw = 90.0 * (lv + 1.0).pow(1.42) * 1.24.pow(lv)
         return ((raw / 10.0).roundToLong() * 10L).coerceAtLeast(90L)
     }
+
+    fun heroRoleLabel(heroId: String): String = when (heroId) {
+        "iceya", "lilith" -> "近战"
+        else -> "远程"
+    }
+
+    fun heroPositioning(heroId: String): String = when (heroId) {
+        "iceya" -> "近战高速 / 冰霜穿透"
+        "lumina" -> "远程倾泻 / 追踪爆破"
+        "nova" -> "远程法术 / 范围控场"
+        "lilith" -> "近战续航 / 护盾反击"
+        else -> "全能战士"
+    }
+
+    fun heroBio(heroId: String): String = when (heroId) {
+        "iceya" -> "来自裂隙边缘的冷冽剑姬，习惯以极致拔刀术撕碎弹幕。擅长高速切入与冰霜减速，在刀锋游走之间瞬间瓦解强敌。"
+        "lumina" -> "隶属尖塔军工部的绯红双枪手，信奉「口径即是真理」。依托超频火力与追踪导弹覆盖战场，擅长持续压制与清场。"
+        "nova" -> "守望古星轨的魔女导师，能够引动紫雷与引力奇点吞噬整片区域。虽然身板纤弱，但拥有冠绝小队的群体毁灭法术。"
+        "lilith" -> "游走于绯月与影幕之间的死神使者，以血月巨镰收割生灵。凭借厚实护盾与强效吸血，在密不透风的弹幕中愈战愈勇。"
+        else -> "踏入未知尖塔的旅人，凭手中兵刃开辟生路。"
+    }
+
+    fun heroSkinDescription(skin: HeroSkin): String = when (skin.id) {
+        "iceya_default" -> "霜蓝织带与轻甲融合的初始剑装，利落飘逸的裙摆专为高频闪斩设计。"
+        "iceya_crimson" -> "猩红鬼面配暗夜修身猎衣，锋芒内敛，为狩猎精英而生。"
+        "iceya_sakura" -> "狐面与樱粉巫女袖摆交织，洋溢东方祭典气息。"
+        "iceya_celestial_sakura" -> "绯樱层叠舞裙与漂浮花环辉映，挥刀间似有落樱旋舞。"
+        "iceya_frost_empress" -> "永冻冰晶皇冠与玄冰长袍加身，举手投足皆带冰晶曼陀罗寒芒。"
+        "lumina_default" -> "绯红礼装搭配黄铜弹链，兼顾战场机动与仪式感。"
+        "lumina_cyber" -> "天蓝战术装甲与全息瞄具，展现冷峻精密的机能美学。"
+        "lumina_gold" -> "黑金镶边战斗女仆装，俏皮利落中藏着惊人火力。"
+        "lumina_starlight_idol" -> "极光渐变舞台歌姬礼裙，全息浮翼随奔跑洒落星光拖尾。"
+        "lumina_solar_seraph" -> "炽阳圣翼与鎏金冠冕交辉，宛如降临炮火之巅的光辉炽天使。"
+        "nova_default" -> "深紫星蝶长袍绣满银色星图，流露沉静优雅的占星师气质。"
+        "nova_frost" -> "清冽雪白冬装与冰晶披肩，如冬夜静谧降雪般轻盈。"
+        "nova_eclipse" -> "蚀月黑紫礼帽与暗金星纹，散发危险而迷人的大魔女威压。"
+        "nova_aurora_saint" -> "极光纱衣缀以冰蓝晶蝶，周身星轨律动生辉。"
+        "nova_celestial_sovereign" -> "十二星宫金环环绕帝袍，执掌浩瀚星穹至高法权。"
+        "lilith_default" -> "暗夜哥特裙裾衬以绯红蝠翼与蕾丝镶边，尽显血月死神的华美与威慑。"
+        "lilith_valkyrie" -> "银白羽甲与鎏金圣纹铸就的炽天使战铠，庄严而凌厉。"
+        "lilith_emerald" -> "幽碧森冷骨纹长裙，沉寂中蕴含致命剧毒寒意。"
+        "lilith_seraph_rose" -> "纯白与柔粉交织的蔷薇礼装，飘洒圣光玫瑰花瓣。"
+        "lilith_crimson_empress" -> "血月蚀环悬于身后，绯红羽翼与王座长裙尽显月神女王气度。"
+        else -> skin.subtitle
+    }
+
+    fun petBio(petId: String): String = when (petId) {
+        "pet_wisp" -> "栖息于星灯之间的灵体妖精，性格温柔粘人。发射追踪星弹辅助清怪，并能大幅扩大战场掉落物的磁吸拾取范围。"
+        "pet_drone" -> "尖塔工坊改制的女仆型浮游自律机娘，反应敏锐精准。以高频激光点射压制目标，并定时展开力场替你格挡敌方弹幕。"
+        "pet_cat" -> "带着几分傲娇气质的哥特猫娘，擅长潜伏于暗影中挥出凌厉猫爪。伴随出战期间可持续为角色提供可观的暴击率加成。"
+        "pet_dragon" -> "体内蕴含炽烈古龙之火的绯红龙娘，斗志高昂。吐出穿透灼炎焚烧整排敌人，并为宿主常驻提升攻击力。"
+        else -> "与你缔结契约的可靠伙伴，在尖塔旅途中并肩作战。"
+    }
+
+    fun petSkinDescription(skin: PetSkin): String = when (skin.id) {
+        "pet_wisp_default" -> "流光溢彩的星灯羽翼，在幽暗回廊中温柔指引前路。"
+        "pet_wisp_sakura" -> "樱粉花瓣编织而成的花仙礼裙，伴随漫天流光花雨。"
+        "pet_wisp_celestial" -> "头戴星冕、周身环绕十二星环的穹顶星灵女王装扮。"
+        "pet_drone_default" -> "清爽天蓝女仆围裙搭配自律浮游炮，精致又可靠。"
+        "pet_drone_idol" -> "全息星芒与粉青霓虹音浪环绕的极光歌姬机型。"
+        "pet_drone_seraph" -> "炽金圣环与洁白圣羽加护，宛如天界降临的守卫机娘。"
+        "pet_cat_default" -> "紫苑蕾丝与蝙蝠发饰点缀的经典哥特猫娘装束。"
+        "pet_cat_witch" -> "戴着尖顶星纹巫师帽、脚踏六芒符文阵的星夜猫娘。"
+        "pet_cat_eclipse" -> "血月新月悬顶、红瓣翩飞的绯月圣女猫姬华服。"
+        "pet_dragon_default" -> "热情洋溢的绯红龙鳞短裙，龙角与火焰翼彰显活力。"
+        "pet_dragon_frost" -> "剔透冰晶雕琢的琉璃龙铠，雪华于身畔晶莹流转。"
+        "pet_dragon_imperial" -> "耀日圣环与炽金龙炎萦绕的神龙圣皇至高礼装。"
+        else -> skin.subtitle
+    }
 }

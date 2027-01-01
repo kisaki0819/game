@@ -1952,6 +1952,37 @@ class GameEngineUnitTest {
             }
         }
     }
+
+    @Test
+    fun `v138 gift code normalization, non-abbreviated stat terms, and hero pet lore hold`() {
+        assertEquals(99_999_999L, com.example.ui.MainViewModel.lookupGiftCodeReward("SPB7-K9X4-M2Q8-V5N3"))
+        assertEquals(99_999_999L, com.example.ui.MainViewModel.lookupGiftCodeReward(" spb7 k9x4-m2q8 v5n3 "))
+        assertNull(com.example.ui.MainViewModel.lookupGiftCodeReward("INVALID-CODE-0000"))
+        assertNull(com.example.ui.MainViewModel.lookupGiftCodeReward(""))
+
+        assertEquals("血量上限", com.example.game.catalog.EquipSlot.HELMET.primaryLabel)
+        assertEquals("血量上限", com.example.game.catalog.EquipAffixType.MAX_HP.label)
+        assertEquals("暴击率", com.example.game.catalog.EquipAffixType.CRIT_RATE.label)
+        assertEquals("暴击伤害", com.example.game.catalog.EquipAffixType.CRIT_DMG.label)
+        assertEquals("攻击速度", com.example.game.catalog.EquipAffixType.FIRE_RATE.label)
+        assertEquals("移动速度", com.example.game.catalog.EquipAffixType.MOVE_SPEED.label)
+        assertEquals("技能冷却缩减", com.example.game.catalog.EquipAffixType.SKILL_CDR.label)
+        assertEquals("蓝量回复速度", com.example.game.catalog.EquipAffixType.ENERGY_REGEN.label)
+
+        for (hero in HeroCatalog.heroes) {
+            assertTrue("${hero.id} bio must not be blank", HeroCatalog.heroBio(hero.id).isNotBlank())
+            assertTrue("${hero.id} positioning must not be blank", HeroCatalog.heroPositioning(hero.id).isNotBlank())
+        }
+        for (skin in HeroCatalog.skins) {
+            assertTrue("${skin.id} skin description must not be blank", HeroCatalog.heroSkinDescription(skin).isNotBlank())
+        }
+        for (pet in HeroCatalog.pets) {
+            assertTrue("${pet.id} bio must not be blank", HeroCatalog.petBio(pet.id).isNotBlank())
+        }
+        for (pSkin in HeroCatalog.petSkins) {
+            assertTrue("${pSkin.id} skin description must not be blank", HeroCatalog.petSkinDescription(pSkin).isNotBlank())
+        }
+    }
 }
 
 

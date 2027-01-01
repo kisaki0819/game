@@ -659,7 +659,7 @@ class RoguelikeEngine(
                 maxHp += offer.bonusMaxHp
                 hp = min(maxHp, hp + offer.bonusMaxHp)
                 spawnBurst(playerX, playerY, offer.accentColor.toArgb(), 16)
-                showBanner("购入「${offer.title}」 最大生命 +${offer.bonusMaxHp}")
+                showBanner("购入「${offer.title}」 血量上限 +${offer.bonusMaxHp}")
             }
             offer.bonusMaxEnergy > 0 -> {
                 maxEnergy += offer.bonusMaxEnergy
@@ -677,7 +677,7 @@ class RoguelikeEngine(
                 val healGain = if (offer.healPct > 0f) (maxHp * offer.healPct).roundToInt().coerceIn(35, 110) else offer.healAmount
                 if (healGain > 0) {
                     hp = min(maxHp, hp + healGain)
-                    parts.add("生命+$healGain")
+                    parts.add("血量+$healGain")
                 }
                 val shieldGain = if (offer.shieldPct > 0f) (maxShield * offer.shieldPct).roundToInt().coerceAtLeast(15) else offer.shieldAmount
                 if (shieldGain > 0) {
@@ -1002,7 +1002,7 @@ class RoguelikeEngine(
                 relicCritBonus += 0.07f
                 relicFireRateBonus += 0.08f
                 runShards += 12
-                showBanner("终端超频：暴击+7% 攻速+8% 魂晶+12")
+                showBanner("终端超频：暴击率+7% 攻击速度+8% 魂晶+12")
             }
             EventOutcomeType.REFORGE_WEAPON -> {
                 val cur = activeWeapon
@@ -3791,7 +3791,7 @@ class RoguelikeEngine(
                     }
                     PickupKind.HEAL -> {
                         hp = min(maxHp, hp + item.amount)
-                        floatingTexts.add(FloatingText(playerX, playerY - 30f, text = "+${item.amount} HP", colorHex = 0xFF2EE59D.toInt(), isCrit = false, life = 0.65f))
+                        floatingTexts.add(FloatingText(playerX, playerY - 30f, text = "+${item.amount} 血量", colorHex = 0xFF2EE59D.toInt(), isCrit = false, life = 0.65f))
                     }
                     PickupKind.SHARD -> {
                         val gained = (item.amount * meta.shardBonusMult).toInt().coerceAtLeast(1)

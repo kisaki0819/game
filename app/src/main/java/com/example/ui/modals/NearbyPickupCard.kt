@@ -328,12 +328,12 @@ private fun WeaponPickupCard(
             ) {
                 WeaponStatCell(label = "攻击", value = dmgText, accent = Color(0xFFFF7A90), modifier = Modifier.weight(1f))
                 WeaponStatCell(
-                    label = "攻速",
+                    label = "攻击速度",
                     value = "${String.format(Locale.US, "%.1f", fireRate)}/秒",
                     accent = EmeraldVital,
                     modifier = Modifier.weight(1f)
                 )
-                WeaponStatCell(label = "耗蓝", value = energyText, accent = CyberCyan, modifier = Modifier.weight(1f))
+                WeaponStatCell(label = "蓝量消耗", value = energyText, accent = CyberCyan, modifier = Modifier.weight(1f))
                 WeaponStatCell(label = "射程", value = "${weapon.template.range.toInt()}", accent = AmberGold, modifier = Modifier.weight(1f))
             }
 

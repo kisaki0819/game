@@ -245,7 +245,7 @@ private fun EquippedSkillBanner(
                     Text(slotLabel, style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.Black)
                 }
                 Text(
-                    text = "CD ${String.format(Locale.US, "%.1f", skill.cooldown)}s",
+                    text = "冷却 ${String.format(Locale.US, "%.1f", skill.cooldown)}s",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary,
                     fontWeight = FontWeight.Bold
@@ -372,7 +372,7 @@ private fun SkillSectionBlock(
                                     )
                                 }
                                 Text(
-                                    text = "${String.format(Locale.US, "%.1f", sk.cooldown)}s",
+                                    text = "冷却 ${String.format(Locale.US, "%.1f", sk.cooldown)}s",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 9.sp,
                                     color = if (unlocked) AmberGold else TextSecondary

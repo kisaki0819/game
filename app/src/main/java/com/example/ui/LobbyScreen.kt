@@ -96,6 +96,7 @@ import com.example.R
 import com.example.data.EquipmentStorageState
 import com.example.data.PetProgressState
 import com.example.data.SavedRunState
+import com.example.data.SkillProgressState
 import com.example.data.UserProfile
 import com.example.game.audio.BgmMode
 import com.example.game.audio.BossBgmPlayer
@@ -106,6 +107,7 @@ import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.PetAbilityType
 import com.example.game.catalog.SkinFxStyle
 import com.example.game.catalog.WeaponCatalog
+import java.util.Locale
 import com.example.game.engine.GameMode
 import com.example.game.render.DisplayRefreshInfo
 import com.example.game.render.PixelSpriteAtlas
@@ -164,6 +166,7 @@ fun LobbyScreen(
     val equipmentState by viewModel.equipmentState.collectAsStateWithLifecycle()
     val petProgressState by viewModel.petProgressState.collectAsStateWithLifecycle()
     val skillProgressState by viewModel.skillProgressState.collectAsStateWithLifecycle()
+    val redeemedCodes by viewModel.redeemedCodes.collectAsStateWithLifecycle()
     val celebrationEvent by viewModel.celebrationEvent.collectAsStateWithLifecycle()
     val claimedAchievementIds by viewModel.claimedAchievementIds.collectAsStateWithLifecycle()
 
@@ -297,6 +300,7 @@ fun LobbyScreen(
                         profile = profile,
                         equipmentState = equipmentState,
                         petProgressState = petProgressState,
+                        skillProgressState = skillProgressState,
                         selectedMode = selectedMode,
                         savedRun = savedRun,
                         claimableAchCount = claimableAchCount,
@@ -408,6 +412,8 @@ fun LobbyScreen(
                                 profile = profile,
                                 displayInfo = displayInfo,
                                 controlSettings = controlSettings,
+                                redeemedCodes = redeemedCodes,
+                                onRedeemGiftCode = { viewModel.redeemGiftCode(it) },
                                 onSelectTargetFps = { fps ->
                                     onApplyFps(fps)
                                     viewModel.updateTargetFps(fps)
@@ -466,6 +472,7 @@ private fun CampHomeScene(
     profile: UserProfile,
     equipmentState: EquipmentStorageState,
     petProgressState: PetProgressState,
+    skillProgressState: SkillProgressState,
     selectedMode: GameMode,
     savedRun: SavedRunState?,
     claimableAchCount: Int,
@@ -484,6 +491,8 @@ private fun CampHomeScene(
     val petLevel = petProgressState.levelOf(pet.id)
     val petSkinId = petProgressState.equippedSkinIdFor(pet.id)
     val petSkin = HeroCatalog.petSkinById(petSkinId)
+    val equippedSkill1 = skillProgressState.equippedSkill1For(hero.id)
+    val equippedSkill2 = skillProgressState.equippedSkill2For(hero.id)
     val signatureWeapon = remember(hero.startingWeaponId) { WeaponCatalog.templateById(hero.startingWeaponId) }
 
     val heroBitmap = remember(hero.id, skin.id) { PixelSpriteAtlas.heroineSprite(hero.id, skin.id) }
@@ -493,6 +502,8 @@ private fun CampHomeScene(
     val heartIcon = remember { PixelSpriteAtlas.hudIcon("heart") }
     val shieldIcon = remember { PixelSpriteAtlas.hudIcon("shield") }
     val lockIcon = remember { PixelSpriteAtlas.hudIcon("lock") }
+    val skill1Icon = remember { PixelSpriteAtlas.hudIcon("btn_skill1") }
+    val skill2Icon = remember { PixelSpriteAtlas.hudIcon("btn_skill2") }
 
     val gearTotals = remember(equipmentState.equippedBySlot, equipmentState.stash) {
         EquipmentCatalog.aggregateTotals(equipmentState.equippedItems())
@@ -505,7 +516,6 @@ private fun CampHomeScene(
     val totalCrit = ((hero.baseCritRate + profile.critLevel * 0.025f + gearTotals.critRatePct / 100f + petBonusCrit) * 100f).toInt()
     val unlockedHeroCount = profile.unlockedHeroIds.size
 
-    // Subtle camp idle bobbing animation for Heroine & floating Pet
     val idleTransition = rememberInfiniteTransition(label = "camp_idle")
     val heroBob by idleTransition.animateFloat(
         initialValue = -3f,
@@ -539,13 +549,15 @@ private fun CampHomeScene(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         val compactStage = maxHeight < 360.dp || maxWidth < 740.dp
-        val stageW = if (compactStage) 196.dp else 248.dp
-        val stageH = if (compactStage) 188.dp else 244.dp
-        val heroImgSize = if (compactStage) 178.dp else 232.dp
-        val petImgSize = if (compactStage) 54.dp else 66.dp
+        val stageW = if (compactStage) 168.dp else 212.dp
+        val stageH = if (compactStage) 180.dp else 230.dp
+        val heroImgSize = if (compactStage) 162.dp else 214.dp
+        val petImgSize = if (compactStage) 48.dp else 60.dp
+        val rightColW = if (compactStage) 248.dp else 284.dp
+
         // 1. TOP-LEFT: Clean Player Crest (Bust Face Portrait + Name + Best Record)
         PixelRpgFrame(
             onClick = { onOpenPanel(LobbyTab.HEROES) },
@@ -565,7 +577,7 @@ private fun CampHomeScene(
                     bitmap = heroBitmap,
                     contentDescription = hero.name,
                     accentColor = skin.accentColor,
-                    modifier = Modifier.size(42.dp)
+                    modifier = Modifier.size(40.dp)
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                     Text(
@@ -586,12 +598,68 @@ private fun CampHomeScene(
             }
         }
 
-        // 2. TOP-RIGHT: Compact Casual BGM Pill + Currency Strip + Claimable Achievement shortcut + Settings
+        // 2. TOP-RIGHT: Active Companion Card + BGM Pill + Achievement Shortcut + Soul Shards + Settings
         Row(
             modifier = Modifier.align(Alignment.TopEnd),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
+            if (!compactStage) {
+                PixelRpgFrame(
+                    onClick = { onOpenPanel(LobbyTab.PETS) },
+                    tier = RpgTier.SECTION,
+                    borderColor = CyberCyan.copy(alpha = 0.78f),
+                    backgroundColor = Color(0xDC0E1526),
+                    cutSize = 4.dp,
+                    showRivets = false,
+                    modifier = Modifier.height(48.dp).testTag("camp_pet_quick_card")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxHeight().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Image(
+                            bitmap = petBitmap,
+                            contentDescription = pet.name,
+                            contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "${pet.name} Lv.$petLevel",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = CyberCyan,
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "★ 出战中",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 8.sp,
+                                    color = EmeraldVital,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                text = HeroCatalog.petPassiveSummary(pet, petLevel),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 8.5.sp,
+                                color = TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
             PixelRpgFrame(
                 onClick = onCycleBgm,
                 tier = RpgTier.CANVAS,
@@ -632,21 +700,22 @@ private fun CampHomeScene(
                     modifier = Modifier.height(48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxHeight().padding(horizontal = 10.dp),
+                        modifier = Modifier.fillMaxHeight().padding(horizontal = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.EmojiEvents,
                             contentDescription = "待领成就",
                             tint = AmberGold,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                         Text(
                             text = "成就+$claimableAchCount",
                             style = MaterialTheme.typography.labelMedium,
                             color = AmberGold,
-                            fontWeight = FontWeight.Black
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1
                         )
                     }
                 }
@@ -661,21 +730,23 @@ private fun CampHomeScene(
                 modifier = Modifier.height(48.dp)
             ) {
                 Row(
-                    modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxHeight().padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     Image(
                         bitmap = shardIcon,
                         contentDescription = "魂晶",
                         filterQuality = FilterQuality.None,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                     Text(
                         text = "${profile.soulShards}",
                         style = MaterialTheme.typography.titleSmall,
                         color = Color(0xFFE4C6FF),
-                        fontWeight = FontWeight.Black
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -701,20 +772,20 @@ private fun CampHomeScene(
             }
         }
 
-        // 3. CENTER-LEFT UNBOXED HEROINE + PET CAMP SHOWCASE (floating cleanly over the camp floor!)
+        // 3. CENTER-LEFT: Unboxed Heroine + Floating Pet + Hero Identity & Complete 2x2 Stats
         Row(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(start = 6.dp, bottom = 22.dp),
+                .padding(start = 2.dp, bottom = 18.dp, end = rightColW + 14.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Left Hero Cycle Arrow
             if (unlockedHeroCount > 1) {
                 Surface(
                     color = Color(0x99120F24),
                     border = BorderStroke(1.dp, SpireBorder),
-                    shape = CircleShape
+                    shape = CircleShape,
+                    modifier = Modifier.size(38.dp)
                 ) {
                     IconButton(
                         onClick = { onCycleHero(-1) },
@@ -725,17 +796,15 @@ private fun CampHomeScene(
                 }
             }
 
-            // Heroine + Hovering Pet Pedestal Stage
             Box(
                 modifier = Modifier.size(width = stageW, height = stageH),
                 contentAlignment = Alignment.Center
             ) {
-                // Glowing runic ground shadow disc
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 6.dp)
-                        .size(width = 186.dp, height = 38.dp)
+                        .size(width = stageW * 0.78f, height = 34.dp)
                         .clip(CircleShape)
                         .background(
                             Brush.radialGradient(
@@ -748,7 +817,6 @@ private fun CampHomeScene(
                         )
                 )
 
-                // Live ambient FX ring/particles for [传说]/[神话] hero skins & evolved pets on Camp Showcase
                 if (skin.fxStyle != SkinFxStyle.NONE || petSkin.fxStyle != SkinFxStyle.NONE || petLevel >= 5) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val hcx = size.width * 0.44f
@@ -772,12 +840,12 @@ private fun CampHomeScene(
                             }
                         }
                         if (petSkin.fxStyle != SkinFxStyle.NONE || petLevel >= 5) {
-                            val pcx = size.width - 37.dp.toPx()
-                            val pcy = 53.dp.toPx() + petBob.dp.toPx()
+                            val pcx = size.width - 34.dp.toPx()
+                            val pcy = 48.dp.toPx() + petBob.dp.toPx()
                             val pCol = if (petSkin.fxStyle != SkinFxStyle.NONE) petSkin.accentColor else pet.accentColor
                             drawCircle(
                                 color = pCol.copy(alpha = 0.42f),
-                                radius = 34.dp.toPx(),
+                                radius = 30.dp.toPx(),
                                 center = Offset(pcx, pcy),
                                 style = Stroke(width = 2f)
                             )
@@ -785,7 +853,6 @@ private fun CampHomeScene(
                     }
                 }
 
-                // Large unboxed Soul-Knight-grade high-res anime heroine showcase
                 Image(
                     bitmap = heroBitmap,
                     contentDescription = hero.name,
@@ -793,10 +860,9 @@ private fun CampHomeScene(
                     filterQuality = FilterQuality.None,
                     modifier = Modifier
                         .size(heroImgSize)
-                        .offset { IntOffset((-12).dp.roundToPx(), heroBob.dp.roundToPx()) }
+                        .offset { IntOffset((-10).dp.roundToPx(), heroBob.dp.roundToPx()) }
                 )
 
-                // Hovering anime-girl companion pet
                 Image(
                     bitmap = petBitmap,
                     contentDescription = pet.name,
@@ -804,18 +870,18 @@ private fun CampHomeScene(
                     filterQuality = FilterQuality.None,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 20.dp, end = 4.dp)
+                        .padding(top = 14.dp, end = 2.dp)
                         .size(petImgSize)
                         .offset { IntOffset(0, petBob.dp.roundToPx()) }
                 )
             }
 
-            // Right Hero Cycle Arrow
             if (unlockedHeroCount > 1) {
                 Surface(
                     color = Color(0x99120F24),
                     border = BorderStroke(1.dp, SpireBorder),
-                    shape = CircleShape
+                    shape = CircleShape,
+                    modifier = Modifier.size(38.dp)
                 ) {
                     IconButton(
                         onClick = { onCycleHero(1) },
@@ -826,23 +892,19 @@ private fun CampHomeScene(
                 }
             }
 
-            // Floating Hero Identity, Exclusive Signature Weapon Badge & Compact Pixel Stats (no boxy card!)
+            // Hero Identity, Signature Weapon & Complete Non-Abbreviated 2x2 Stats
             Column(
-                verticalArrangement = Arrangement.spacedBy(7.dp),
-                modifier = Modifier.width(238.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f, fill = false).padding(start = 4.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     Text(
                         text = hero.name,
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            shadow = Shadow(
-                                color = Color.Black,
-                                offset = Offset(2f, 2f),
-                                blurRadius = 8f
-                            )
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            shadow = Shadow(color = Color.Black, offset = Offset(2f, 2f), blurRadius = 8f)
                         ),
                         color = Color.White,
                         fontWeight = FontWeight.Black,
@@ -858,12 +920,13 @@ private fun CampHomeScene(
                             style = MaterialTheme.typography.labelSmall,
                             color = skin.accentColor,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
 
-                // Signature weapon showcase pill
                 PixelRpgFrame(
                     onClick = { onOpenPanel(LobbyTab.HEROES) },
                     tier = RpgTier.SECTION,
@@ -874,7 +937,7 @@ private fun CampHomeScene(
                     showRivets = false
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -883,7 +946,7 @@ private fun CampHomeScene(
                             contentDescription = signatureWeapon.name,
                             contentScale = ContentScale.Fit,
                             filterQuality = FilterQuality.None,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                         Image(
                             bitmap = lockIcon,
@@ -902,23 +965,18 @@ private fun CampHomeScene(
                     }
                 }
 
-                // Crisp 4-stat compact translucent pills with pixel icons
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    CampStatPill(
-                        iconBitmap = heartIcon,
-                        label = "$totalHp",
-                        color = CrimsonMoon
-                    )
-                    CampStatPill(
-                        iconBitmap = shieldIcon,
-                        label = "$totalShield",
-                        color = AmberGold
-                    )
-                    CampTextStatPill("速", "$totalSpeed", EmeraldVital)
-                    CampTextStatPill("暴", "$totalCrit%", CyberCyan)
+                // 2x2 Complete Non-Abbreviated Stat Pills
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CampStatPill(iconBitmap = heartIcon, prefix = "血量", label = "$totalHp", color = CrimsonMoon)
+                        CampStatPill(iconBitmap = shieldIcon, prefix = "护盾", label = "$totalShield", color = AmberGold)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        CampTextStatPill("移动速度", "$totalSpeed", EmeraldVital)
+                        CampTextStatPill("暴击率", "$totalCrit%", CyberCyan)
+                    }
                 }
 
-                // Companion subtle caption
                 Text(
                     text = "伙伴 ${pet.name} Lv.$petLevel  ${HeroCatalog.petPassiveSummary(pet, petLevel)}",
                     style = MaterialTheme.typography.labelSmall.copy(
@@ -926,18 +984,19 @@ private fun CampHomeScene(
                     ),
                     color = Color(0xFFD6F7E7),
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
         }
 
-        // 4. BOTTOM-LEFT: Commercial Game Function Dock (scrollable on narrow landscape widths)
+        // 4. BOTTOM-LEFT: Commercial Game Function Dock
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
+                .padding(end = rightColW + 12.dp)
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CampDockTabs.forEach { tab ->
@@ -950,10 +1009,10 @@ private fun CampHomeScene(
                     cutSize = 5.dp,
                     showRivets = false,
                     modifier = Modifier
-                        .height(54.dp)
+                        .height(52.dp)
                         .testTag("lobby_tab_${tab.name.lowercase()}")
                 ) {
-                    Box(modifier = Modifier.fillMaxHeight().padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -986,58 +1045,44 @@ private fun CampHomeScene(
             }
         }
 
-        // 5. BOTTOM-RIGHT: Mode Switch + Optional Resume Run + Bold Primary Play Button
+        // 5. RIGHT TACTICAL COLUMN (Image 1 Layout): Skill 1 Card + Ultimate Card + Mode Switch + Resume/Launch
         Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .width(256.dp),
+                .width(rightColW)
+                .padding(bottom = 0.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),
             horizontalAlignment = Alignment.End
         ) {
-            if (savedRun != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RpgGameButton(
-                        onClick = { onResumeRun(savedRun) },
-                        containerColor = EmeraldVital,
-                        contentColor = SpireVoid,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("resume_saved_run_button")
-                    ) {
-                        Icon(Icons.Default.Restore, contentDescription = "继续存档", modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "继续 F${savedRun.floor} (${savedRun.ownedRelicIds.size}增益)",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Black,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Surface(
-                        color = Color(0xDC120F22),
-                        border = BorderStroke(1.2.dp, CrimsonMoon.copy(alpha = 0.75f)),
-                        shape = RoundedCornerShape(10.dp)
-                    ) {
-                        IconButton(
-                            onClick = onDiscardSave,
-                            modifier = Modifier.testTag("discard_saved_run_button")
-                        ) {
-                            Icon(
-                                Icons.Default.DeleteOutline,
-                                contentDescription = "删除存档",
-                                tint = CrimsonMoon
-                            )
-                        }
-                    }
-                }
-            }
+            // Skill Slot 1 Card
+            CampSkillPreviewCard(
+                slotLabel = "技能槽 1 · 主动",
+                skillName = equippedSkill1.name,
+                skillDesc = equippedSkill1.desc,
+                tagLabel = if (equippedSkill1.isBookExclusive) "秘籍" else "本命",
+                cooldownSec = equippedSkill1.cooldown,
+                energyCost = equippedSkill1.energyCost,
+                accent = CyberCyan,
+                iconBmp = skill1Icon,
+                onClick = { onOpenPanel(LobbyTab.SKILLS) },
+                modifier = Modifier.fillMaxWidth().testTag("camp_skill1_card")
+            )
 
+            // Ultimate Slot 2 Card
+            CampSkillPreviewCard(
+                slotLabel = "奥义槽 2 · 终极",
+                skillName = equippedSkill2.name,
+                skillDesc = equippedSkill2.desc,
+                tagLabel = if (equippedSkill2.isBookExclusive) "秘籍" else "本命",
+                cooldownSec = equippedSkill2.cooldown,
+                energyCost = equippedSkill2.energyCost,
+                accent = AmberGold,
+                iconBmp = skill2Icon,
+                onClick = { onOpenPanel(LobbyTab.SKILLS) },
+                modifier = Modifier.fillMaxWidth().testTag("camp_skill2_card")
+            )
+
+            // Mode Switch Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -1048,7 +1093,7 @@ private fun CampHomeScene(
                     accent = CrimsonMoon,
                     tag = "mode_endless",
                     onClick = { onSelectMode(GameMode.ENDLESS) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).height(40.dp)
                 )
                 ModeChip(
                     label = "尖塔闯关",
@@ -1056,29 +1101,173 @@ private fun CampHomeScene(
                     accent = CyberCyan,
                     tag = "mode_campaign",
                     onClick = { onSelectMode(GameMode.CAMPAIGN) },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).height(40.dp)
                 )
             }
 
-            RpgGameButton(
-                onClick = onLaunch,
-                containerColor = CrimsonMoon,
-                contentColor = Color.White,
-                borderColor = Color(0xFFFFA8BE),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag("start_game_button")
+            // Resume / Launch Row
+            if (savedRun != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = Color(0xDC1C0F1C),
+                        border = BorderStroke(1.2.dp, CrimsonMoon.copy(alpha = 0.85f)),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        IconButton(
+                            onClick = onDiscardSave,
+                            modifier = Modifier.fillMaxSize().testTag("discard_saved_run_button")
+                        ) {
+                            Icon(
+                                Icons.Default.DeleteOutline,
+                                contentDescription = "删除存档",
+                                tint = CrimsonMoon
+                            )
+                        }
+                    }
+                    RpgGameButton(
+                        onClick = { onResumeRun(savedRun) },
+                        containerColor = EmeraldVital,
+                        contentColor = SpireVoid,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("resume_saved_run_button")
+                    ) {
+                        Icon(Icons.Default.Restore, contentDescription = "继续存档", modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "继续 F${savedRun.floor} (${savedRun.ownedRelicIds.size}增益)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            } else {
+                RpgGameButton(
+                    onClick = onLaunch,
+                    containerColor = CrimsonMoon,
+                    contentColor = Color.White,
+                    borderColor = Color(0xFFFFA8BE),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("start_game_button")
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = "出发", modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (selectedMode == GameMode.ENDLESS) "进入深渊" else "出发闯关",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CampSkillPreviewCard(
+    slotLabel: String,
+    skillName: String,
+    skillDesc: String,
+    tagLabel: String,
+    cooldownSec: Float,
+    energyCost: Int,
+    accent: Color,
+    iconBmp: androidx.compose.ui.graphics.ImageBitmap,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    PixelRpgFrame(
+        onClick = onClick,
+        tier = RpgTier.SECTION,
+        borderColor = accent.copy(alpha = 0.85f),
+        accentStripeColor = accent,
+        backgroundColor = Color(0xE0110F24),
+        cutSize = 5.dp,
+        showRivets = false,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = "出发", modifier = Modifier.size(24.dp))
-                Spacer(Modifier.width(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Image(
+                        bitmap = iconBmp,
+                        contentDescription = slotLabel,
+                        filterQuality = FilterQuality.None,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = slotLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = accent,
+                        fontWeight = FontWeight.Black
+                    )
+                }
                 Text(
-                    text = if (selectedMode == GameMode.ENDLESS) "进入深渊" else "出发闯关",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 1.sp
+                    text = "冷却 ${String.format(Locale.US, "%.1f", cooldownSec)}s · 蓝量 $energyCost",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontSize = 9.sp,
+                    color = TextSecondary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
             }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = skillName,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Color.White,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Surface(
+                    color = accent.copy(alpha = 0.20f),
+                    border = BorderStroke(0.8.dp, accent.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(4.dp)
+                ) {
+                    Text(
+                        text = tagLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 8.5.sp,
+                        color = accent,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 0.5.dp)
+                    )
+                }
+            }
+            Text(
+                text = skillDesc,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 9.5.sp,
+                lineHeight = 13.sp,
+                color = TextPrimary.copy(alpha = 0.85f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -1192,7 +1381,9 @@ private fun CampSubScreenOverlay(
                             text = "${profile.soulShards}",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color(0xFFE4C6FF),
-                            fontWeight = FontWeight.Black
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -1217,6 +1408,7 @@ private fun CampSubScreenOverlay(
 @Composable
 private fun CampStatPill(
     iconBitmap: androidx.compose.ui.graphics.ImageBitmap,
+    prefix: String = "",
     label: String,
     color: Color
 ) {
@@ -1234,10 +1426,18 @@ private fun CampStatPill(
         ) {
             Image(
                 bitmap = iconBitmap,
-                contentDescription = label,
+                contentDescription = if (prefix.isNotEmpty()) prefix else label,
                 filterQuality = FilterQuality.None,
                 modifier = Modifier.size(13.dp)
             )
+            if (prefix.isNotEmpty()) {
+                Text(
+                    text = prefix,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextSecondary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,

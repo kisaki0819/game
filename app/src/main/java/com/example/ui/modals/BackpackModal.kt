@@ -597,7 +597,7 @@ private fun HeroDossierColumn(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "攻$petDmg",
+                                text = "攻击 $petDmg",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontSize = 8.5.sp,
                                 color = AmberGold,
@@ -628,9 +628,9 @@ private fun HeroDossierColumn(
 
             // 3 Shared Pixel Vital Bars
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                PixelVitalBar(heartIcon, "生命", hud.hp, hud.maxHp, CrimsonMoon, valueWidth = 46.dp)
+                PixelVitalBar(heartIcon, "血量", hud.hp, hud.maxHp, CrimsonMoon, valueWidth = 46.dp)
                 PixelVitalBar(shieldIcon, "护盾", hud.shield, hud.maxShield, AmberGold, valueWidth = 46.dp)
-                PixelVitalBar(energyIcon, "能量", hud.energy, hud.maxEnergy, CyberCyan, valueWidth = 46.dp)
+                PixelVitalBar(energyIcon, "蓝量", hud.energy, hud.maxEnergy, CyberCyan, valueWidth = 46.dp)
             }
 
             // Compact Live Combat Telemetry Chips (2×2)
@@ -645,12 +645,12 @@ private fun HeroDossierColumn(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        DossierStatChip("攻击", "${(hud.atkMultiplier * 100f).roundToInt()}%", AmberGold)
-                        DossierStatChip("暴击", "${(hud.critRate * 100f).roundToInt()}%", CrimsonMoon)
+                        DossierStatChip("攻击力", "${(hud.atkMultiplier * 100f).roundToInt()}%", AmberGold)
+                        DossierStatChip("暴击率", "${(hud.critRate * 100f).roundToInt()}%", CrimsonMoon)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        DossierStatChip("攻速", "${(hud.fireRateMult * 100f).roundToInt()}%", CyberCyan)
-                        DossierStatChip("移速", "${(hud.moveSpeedMult * 100f).roundToInt()}%", EmeraldVital)
+                        DossierStatChip("攻击速度", "${(hud.fireRateMult * 100f).roundToInt()}%", CyberCyan)
+                        DossierStatChip("移动速度", "${(hud.moveSpeedMult * 100f).roundToInt()}%", EmeraldVital)
                     }
                 }
             }
@@ -1214,14 +1214,14 @@ private fun WeaponDetailInspectorPane(
                         ) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 InspectorStatPair("单发攻击", "${weapon.effectiveDamage}", AmberGold, Modifier.weight(1f))
-                                InspectorStatPair("预估秒伤", "$estDps", CrimsonMoon, Modifier.weight(1f))
+                                InspectorStatPair("预估每秒伤害", "$estDps", CrimsonMoon, Modifier.weight(1f))
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                InspectorStatPair("攻速频率", String.format(Locale.US, "%.2f/s", 1f / weapon.effectiveFireInterval.coerceAtLeast(0.05f)), CyberCyan, Modifier.weight(1f))
+                                InspectorStatPair("攻击频率", String.format(Locale.US, "%.2f/s", 1f / weapon.effectiveFireInterval.coerceAtLeast(0.05f)), CyberCyan, Modifier.weight(1f))
                                 InspectorStatPair("单发弹体", "${weapon.effectiveProjectileCount}", EmeraldVital, Modifier.weight(1f))
                             }
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                InspectorStatPair("能量消耗", "${weapon.effectiveEnergyCost}", Color(0xFF7DD3FC), Modifier.weight(1f))
+                                InspectorStatPair("蓝量消耗", "${weapon.effectiveEnergyCost}", Color(0xFF7DD3FC), Modifier.weight(1f))
                                 InspectorStatPair("有效射程", "${weapon.template.range.roundToInt()}", TextPrimary, Modifier.weight(1f))
                             }
                         }
@@ -1391,12 +1391,16 @@ private fun BuffTabPane(hud: HudSnapshot, modifier: Modifier = Modifier) {
             ActiveSkillSummaryCard("技能", hud.equippedSkill1, CyberCyan, hud.skillCooldownTotal, Modifier.weight(1f))
             ActiveSkillSummaryCard("奥义", hud.equippedSkill2, AmberGold, hud.skill2CooldownTotal, Modifier.weight(1f))
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            BonusSummaryPill("攻", "${(hud.atkMultiplier * 100f).roundToInt()}%", AmberGold, Modifier.weight(1f))
-            BonusSummaryPill("暴", "${(hud.critRate * 100f).roundToInt()}%", CrimsonMoon, Modifier.weight(1f))
-            BonusSummaryPill("爆伤", "${(hud.critDamageMult * 100f).roundToInt()}%", Color(0xFFFF8C42), Modifier.weight(1f))
-            BonusSummaryPill("CD减", "${(hud.skillCdrReduction * 100f).roundToInt()}%", ArcaneViolet, Modifier.weight(1f))
-            BonusSummaryPill("移速", "${(hud.moveSpeedMult * 100f).roundToInt()}%", EmeraldVital, Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BonusSummaryPill("攻击力", "${(hud.atkMultiplier * 100f).roundToInt()}%", AmberGold, Modifier.weight(1f))
+                BonusSummaryPill("暴击率", "${(hud.critRate * 100f).roundToInt()}%", CrimsonMoon, Modifier.weight(1f))
+                BonusSummaryPill("暴击伤害", "${(hud.critDamageMult * 100f).roundToInt()}%", Color(0xFFFF8C42), Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                BonusSummaryPill("技能冷却缩减", "${(hud.skillCdrReduction * 100f).roundToInt()}%", ArcaneViolet, Modifier.weight(1f))
+                BonusSummaryPill("移动速度", "${(hud.moveSpeedMult * 100f).roundToInt()}%", EmeraldVital, Modifier.weight(1f))
+            }
         }
 
         if (groupedRelics.isEmpty()) {

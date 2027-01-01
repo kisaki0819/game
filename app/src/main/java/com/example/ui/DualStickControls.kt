@@ -3,18 +3,22 @@ package com.example.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,9 +31,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -703,32 +710,73 @@ private fun ActionRoundButton(
     modifier: Modifier = Modifier
 ) {
     val iconBmp = remember(iconKey) { PixelSpriteAtlas.hudIcon(iconKey) }
-    PixelRpgFrame(
-        onClick = if (enabled) onClick else null,
-        tier = RpgTier.SECTION,
-        backgroundColor = if (cooldownText == null) Color(0xE2161229) else Color(0xD8100D1E),
-        borderColor = if (cooldownText == null) accent.copy(alpha = 0.92f) else Color(0xFF55506A),
-        cutSize = 8.dp,
-        showRivets = false,
+    val ready = cooldownText == null
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = CircleShape,
+        color = if (ready) Color(0xE8161229) else Color(0xDA100D1E),
+        border = BorderStroke(
+            width = if (ready) 2.2.dp else 1.8.dp,
+            color = if (ready) accent.copy(alpha = 0.94f) else Color(0xFF55506A)
+        ),
         modifier = modifier
             .size(size)
             .testTag(tag)
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
-        ) {
-            if (cooldownText != null) {
-                Text(cooldownText, style = MaterialTheme.typography.labelLarge, color = TextPrimary, fontWeight = FontWeight.Bold)
-            } else {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val r = this.size.minDimension * 0.5f
+                if (ready) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(accent.copy(alpha = 0.22f), Color.Transparent),
+                            center = Offset(r, r),
+                            radius = r
+                        ),
+                        radius = (r - 2.dp.toPx()).coerceAtLeast(1f),
+                        center = Offset(r, r)
+                    )
+                }
+                drawCircle(
+                    color = accent.copy(alpha = if (ready) 0.28f else 0.12f),
+                    radius = (r - 4.dp.toPx()).coerceAtLeast(1f),
+                    center = Offset(r, r),
+                    style = Stroke(width = 1.2.dp.toPx())
+                )
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
                 Image(
                     bitmap = iconBmp,
                     contentDescription = label,
                     filterQuality = FilterQuality.None,
-                    modifier = Modifier.size(20.dp)
+                    alpha = if (ready) 1f else 0.34f,
+                    modifier = Modifier.size(19.dp)
                 )
-                Text(label, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1, fontWeight = FontWeight.Bold)
+                if (ready) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+            if (cooldownText != null) {
+                Text(
+                    cooldownText,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        shadow = Shadow(color = Color.Black, offset = Offset(0f, 1f), blurRadius = 4f)
+                    ),
+                    color = AmberGold,
+                    fontWeight = FontWeight.Black
+                )
             }
         }
     }
@@ -755,90 +803,143 @@ private fun SkillRingButton(
     val canCast = ready && hasEnoughEnergy
     val progress = if (cooldownTotal > 0f) (1f - cooldownRemaining / cooldownTotal).coerceIn(0f, 1f) else 1f
     val iconBmp = remember(iconKey) { PixelSpriteAtlas.hudIcon(iconKey) }
-    val activeAccent = if (canCast) accent else if (ready) Color(0xFF475569) else ArcaneViolet.copy(alpha = 0.45f)
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = CutCornerShape(percent = 28),
-        color = if (canCast) Color(0xE8181230) else Color(0xDA100D1E),
-        border = BorderStroke(
-            width = if (isUltimate && canCast) 3.dp else 2.2.dp,
-            color = activeAccent
-        ),
+    val activeAccent = if (canCast) accent else if (ready) Color(0xFF64748B) else ArcaneViolet.copy(alpha = 0.55f)
+
+    // Unclipped outer Box ensures the floating mana cost pill is NEVER clipped by CircleShape
+    Box(
         modifier = modifier
-            .size(size)
-            .testTag(tag)
+            .size(size + 10.dp)
+            .testTag(tag),
+        contentAlignment = Alignment.Center
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(size)) {
-                val r = this.size.minDimension * 0.5f
-                drawCircle(
-                    color = Color(0xFF07050E).copy(alpha = 0.55f),
-                    radius = r - 5.dp.toPx(),
-                    center = Offset(r, r),
-                    style = Stroke(width = 2.6.dp.toPx())
-                )
-                if (canCast) {
-                    drawCircle(
-                        color = accent.copy(alpha = if (isUltimate) 0.24f else 0.14f),
-                        radius = r - 7.dp.toPx(),
-                        center = Offset(r, r)
+        Surface(
+            onClick = onClick,
+            enabled = enabled,
+            shape = CircleShape,
+            color = if (canCast) Color(0xEC181230) else Color(0xDC0E0B1A),
+            border = BorderStroke(
+                width = if (isUltimate && canCast) 3.dp else 2.2.dp,
+                color = activeAccent
+            ),
+            modifier = Modifier.size(size)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val r = this.size.minDimension * 0.5f
+                    val center = Offset(r, r)
+                    if (canCast) {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    accent.copy(alpha = if (isUltimate) 0.34f else 0.22f),
+                                    Color.Transparent
+                                ),
+                                center = center,
+                                radius = r
+                            ),
+                            radius = (r - 2.dp.toPx()).coerceAtLeast(1f),
+                            center = center
+                        )
+                    } else if (!ready) {
+                        // Subtle radial dark sweep showing remaining cooldown pie
+                        drawArc(
+                            color = Color(0x8A06040D),
+                            startAngle = -90f + 360f * progress,
+                            sweepAngle = (360f * (1f - progress)).coerceAtLeast(0f),
+                            useCenter = true,
+                            topLeft = Offset.Zero,
+                            size = this.size
+                        )
+                    }
+                    // Cooldown track & progress ring flush inside the circular rim
+                    val arcInset = 3.2.dp.toPx()
+                    val arcDim = (this.size.minDimension - arcInset * 2f).coerceAtLeast(1f)
+                    drawArc(
+                        color = Color(0x6607050E),
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(arcInset, arcInset),
+                        size = androidx.compose.ui.geometry.Size(arcDim, arcDim),
+                        style = Stroke(width = 3.2.dp.toPx())
+                    )
+                    drawArc(
+                        color = if (hasEnoughEnergy) accent else Color(0xFF64748B),
+                        startAngle = -90f,
+                        sweepAngle = 360f * progress,
+                        useCenter = false,
+                        topLeft = Offset(arcInset, arcInset),
+                        size = androidx.compose.ui.geometry.Size(arcDim, arcDim),
+                        style = Stroke(width = if (isUltimate) 3.2.dp.toPx() else 2.6.dp.toPx())
                     )
                 }
-                val arcInset = 5.dp.toPx()
-                drawArc(
-                    color = if (hasEnoughEnergy) accent else Color(0xFF64748B),
-                    startAngle = -90f,
-                    sweepAngle = 360f * progress,
-                    useCenter = false,
-                    topLeft = Offset(arcInset, arcInset),
-                    size = androidx.compose.ui.geometry.Size(
-                        (this.size.width - arcInset * 2f).coerceAtLeast(1f),
-                        (this.size.height - arcInset * 2f).coerceAtLeast(1f)
-                    ),
-                    style = Stroke(width = 3.8f)
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (ready) {
+
+                // Pixel skill icon stays visible underneath cooldown countdown (dimmed while cooling down/OOM)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
                     Image(
                         bitmap = iconBmp,
                         contentDescription = skillName,
                         filterQuality = FilterQuality.None,
-                        alpha = if (hasEnoughEnergy) 1f else 0.45f,
-                        modifier = Modifier.size(if (isUltimate) 22.dp else 20.dp)
+                        alpha = if (canCast) 1f else 0.34f,
+                        modifier = Modifier.size(if (isUltimate) 23.dp else 21.dp)
                     )
-                    Text(
-                        shortLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontSize = 9.5.sp,
-                        color = if (hasEnoughEnergy) TextPrimary else Color(0xFF94A3B8),
-                        fontWeight = FontWeight.Black
-                    )
-                } else {
+                    if (ready) {
+                        Text(
+                            shortLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
+                            lineHeight = 10.sp,
+                            color = if (hasEnoughEnergy) TextPrimary else Color(0xFF94A3B8),
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                if (!ready) {
                     Text(
                         text = String.format(Locale.US, "%.1f", cooldownRemaining),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            shadow = Shadow(color = Color.Black, offset = Offset(0f, 1.5f), blurRadius = 5f)
+                        ),
                         color = AmberGold,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Black
                     )
                 }
             }
-            if (energyCost > 0) {
-                Surface(
-                    color = if (hasEnoughEnergy) Color(0xDD082F49) else Color(0xDD4C0519),
-                    border = BorderStroke(0.8.dp, if (hasEnoughEnergy) CyberCyan else CrimsonMoon),
-                    shape = CutCornerShape(3.dp),
-                    modifier = Modifier.align(Alignment.TopEnd).padding(2.dp)
+        }
+
+        // Unclipped floating mana cost pill anchored cleanly at top-right rim
+        if (energyCost > 0) {
+            Surface(
+                color = if (hasEnoughEnergy) Color(0xF2082640) else Color(0xF24C0519),
+                border = BorderStroke(1.dp, if (hasEnoughEnergy) CyberCyan else CrimsonMoon),
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 1.dp, end = 1.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.5.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(4.5.dp)
+                            .rotate(45f)
+                            .background(if (hasEnoughEnergy) CyberCyan else CrimsonMoon)
+                    )
                     Text(
                         text = "$energyCost",
                         style = MaterialTheme.typography.labelSmall,
-                        fontSize = 7.5.sp,
-                        lineHeight = 8.5.sp,
-                        color = if (hasEnoughEnergy) Color(0xFF7DD3FC) else Color(0xFFFDA4AF),
-                        fontWeight = FontWeight.Black,
-                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                        color = if (hasEnoughEnergy) Color(0xFFBAE6FD) else Color(0xFFFDA4AF),
+                        fontWeight = FontWeight.Black
                     )
                 }
             }

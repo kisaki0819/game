@@ -4,7 +4,15 @@ import android.content.Intent
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -12,9 +20,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,7 +32,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -62,15 +75,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import com.example.BuildConfig
 import com.example.data.CoopRoom
 import com.example.data.LanRoomBeacon
@@ -104,146 +125,289 @@ fun HeroAndSkinPanel(
 ) {
     val context = LocalContext.current
     remember(context) { PixelSpriteAtlas.init(context) }
-    val selectedHero = HeroCatalog.heroById(profile.selectedHeroId)
-    val skins = HeroCatalog.skinsForHero(selectedHero.id)
 
-    LazyColumn(
+    var inspectingHeroId by remember(profile.selectedHeroId) { mutableStateOf(profile.selectedHeroId) }
+    val inspectingHero = HeroCatalog.heroById(inspectingHeroId)
+    val heroUnlocked = inspectingHero.id in profile.unlockedHeroIds
+    val heroSelected = inspectingHero.id == profile.selectedHeroId
+    val skins = remember(inspectingHero.id) { HeroCatalog.skinsForHero(inspectingHero.id) }
+    var previewSkinId by remember(inspectingHero.id, profile.selectedSkinId) {
+        mutableStateOf(
+            if (heroSelected) profile.selectedSkinId
+            else HeroCatalog.defaultSkinForHero(inspectingHero.id).id
+        )
+    }
+    val previewSkin = remember(previewSkinId, inspectingHero.id) {
+        val candidate = HeroCatalog.skinById(previewSkinId)
+        if (candidate.heroId == inspectingHero.id) candidate else HeroCatalog.defaultSkinForHero(inspectingHero.id)
+    }
+    val previewOwned = previewSkin.id in profile.unlockedSkinIds
+    val previewEquipped = previewSkin.id == profile.selectedSkinId
+    val previewHasFx = previewSkin.fxStyle != SkinFxStyle.NONE
+    val previewBmp = remember(previewSkin.id) { PixelSpriteAtlas.skinSprite(previewSkin.id) }
+
+    val animTransition = rememberInfiniteTransition(label = "hero_wardrobe_fx")
+    val bob by animTransition.animateFloat(
+        initialValue = -3f,
+        targetValue = 3f,
+        animationSpec = infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "bob"
+    )
+    val orbit by animTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(6500, easing = LinearEasing), RepeatMode.Restart),
+        label = "orbit"
+    )
+
+    // Image 2 Layout: Left (Hero list + Wardrobe vertical columns) | Right (Full-body showcase + Dossier & Outfit Lore)
+    Row(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+        // Left + Middle framed container
+        PixelRpgFrame(
+            tier = RpgTier.CANVAS,
+            borderColor = Color(0xFF4F4478),
+            cutSize = 5.dp,
+            showRivets = false,
+            modifier = Modifier.weight(0.46f).fillMaxHeight()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Col 1: 4 Heroes vertical list
+                LazyColumn(
+                    modifier = Modifier.weight(0.49f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Text("出战角色", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.width(8.dp))
-                    Row(
-                        modifier = Modifier.weight(1f, fill = false),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PixelRpgFrame(
-                            tier = RpgTier.CANVAS,
-                            borderColor = CyberCyan.copy(alpha = 0.65f),
-                            accentStripeColor = CyberCyan,
-                            cutSize = 3.dp,
-                            showRivets = false,
-                            modifier = Modifier.weight(1f, fill = false)
-                        ) {
-                            Text(
-                                text = "技能一 ${selectedHero.skillName}：${selectedHero.skillDesc}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CyberCyan,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                    items(HeroCatalog.heroes, key = { it.id }) { hero ->
+                        val unlocked = hero.id in profile.unlockedHeroIds
+                        val isActive = hero.id == profile.selectedHeroId
+                        val isInspecting = hero.id == inspectingHero.id
+                        val displaySkinId = if (isActive) profile.selectedSkinId else HeroCatalog.defaultSkinForHero(hero.id).id
+                        val heroBitmap = remember(hero.id, displaySkinId) {
+                            PixelSpriteAtlas.heroineSprite(hero.id, displaySkinId)
                         }
+                        val roleTag = HeroCatalog.heroRoleLabel(hero.id)
                         PixelRpgFrame(
-                            tier = RpgTier.CANVAS,
-                            borderColor = AmberGold.copy(alpha = 0.72f),
-                            accentStripeColor = AmberGold,
-                            cutSize = 3.dp,
-                            showRivets = false
-                        ) {
-                            Text(
-                                text = "奥义 ${selectedHero.skill2Name}（${selectedHero.skill2Cooldown.toInt()}s）",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AmberGold,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(7.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                items(HeroCatalog.heroes, key = { it.id }) { hero ->
-                    val unlocked = hero.id in profile.unlockedHeroIds
-                    val isSelected = hero.id == profile.selectedHeroId
-                    val displaySkinId = if (isSelected) profile.selectedSkinId else HeroCatalog.defaultSkinForHero(hero.id).id
-                    val heroBitmap = remember(hero.id, displaySkinId) {
-                        PixelSpriteAtlas.heroineSprite(hero.id, displaySkinId)
-                    }
-                    PixelRpgFrame(
-                        onClick = { onSelectHero(hero.id) },
-                        tier = RpgTier.SLOT,
-                        backgroundColor = if (isSelected) hero.accentColor.copy(alpha = 0.22f) else RpgTier.SLOT.bg,
-                        borderColor = if (isSelected) hero.accentColor else Color(0xFF4C4172),
-                        accentStripeColor = if (isSelected) hero.accentColor else null,
-                        cutSize = 5.dp,
-                        showRivets = isSelected,
-                        modifier = Modifier.width(184.dp).testTag("hero_card_${hero.id}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        Brush.radialGradient(
-                                            listOf(hero.accentColor.copy(alpha = 0.36f), Color(0xFF141028), SpireVoid)
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    bitmap = heroBitmap,
-                                    contentDescription = hero.name,
-                                    contentScale = ContentScale.Fit,
-                                    filterQuality = FilterQuality.None,
-                                    modifier = Modifier.fillMaxSize().padding(2.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = hero.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = hero.accentColor,
-                                        fontWeight = FontWeight.Black
-                                    )
-                                    if (!unlocked) {
-                                        Icon(Icons.Default.Lock, contentDescription = "未解锁", tint = AmberGold, modifier = Modifier.size(14.dp))
-                                    }
+                            onClick = {
+                                inspectingHeroId = hero.id
+                                if (unlocked) {
+                                    onSelectHero(hero.id)
                                 }
-                                val roleTag = if (hero.id == "iceya" || hero.id == "lilith") "近战" else "远程"
-                                Surface(
-                                    color = hero.accentColor.copy(alpha = 0.14f),
-                                    shape = RoundedCornerShape(4.dp)
+                            },
+                            tier = RpgTier.SLOT,
+                            backgroundColor = when {
+                                isInspecting -> hero.accentColor.copy(alpha = 0.24f)
+                                isActive -> hero.accentColor.copy(alpha = 0.14f)
+                                else -> RpgTier.SLOT.bg
+                            },
+                            borderColor = when {
+                                isInspecting -> hero.accentColor
+                                isActive -> hero.accentColor.copy(alpha = 0.72f)
+                                else -> Color(0xFF4C4172)
+                            },
+                            accentStripeColor = if (isInspecting || isActive) hero.accentColor else null,
+                            cutSize = 4.dp,
+                            showRivets = isInspecting,
+                            modifier = Modifier.fillMaxWidth().testTag("hero_card_${hero.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Brush.radialGradient(listOf(hero.accentColor.copy(alpha = 0.34f), SpireVoid))),
+                                    contentAlignment = Alignment.Center
                                 ) {
+                                    Image(
+                                        bitmap = heroBitmap,
+                                        contentDescription = hero.name,
+                                        contentScale = ContentScale.Fit,
+                                        filterQuality = FilterQuality.None,
+                                        modifier = Modifier.fillMaxSize().padding(1.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = hero.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = hero.accentColor,
+                                            fontWeight = FontWeight.Black,
+                                            maxLines = 1
+                                        )
+                                        if (!unlocked) {
+                                            Icon(Icons.Default.Lock, contentDescription = "未解锁", tint = AmberGold, modifier = Modifier.size(12.dp))
+                                        }
+                                    }
                                     Text(
                                         text = "${hero.title} · $roleTag",
                                         style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 8.5.sp,
                                         color = TextSecondary,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = when {
+                                            isActive -> "★ 出战中"
+                                            unlocked -> "切换"
+                                            else -> "${hero.unlockCostShards} 魂晶"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 9.sp,
+                                        color = if (unlocked) EmeraldVital else AmberGold,
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
-                                Text(
-                                    text = when {
-                                        isSelected -> "★ 出战中"
-                                        unlocked -> "切换"
-                                        else -> "${hero.unlockCostShards} 魂晶"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (unlocked) EmeraldVital else AmberGold,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            }
+                        }
+                    }
+                }
+
+                // Col 2: Inspecting Hero's Wardrobe vertical column
+                Column(
+                    modifier = Modifier.weight(0.51f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "${inspectingHero.name}的衣橱",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = CyberCyan,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        items(skins, key = { it.id }) { skin ->
+                            val owned = skin.id in profile.unlockedSkinIds
+                            val equipped = skin.id == profile.selectedSkinId
+                            val isPreview = skin.id == previewSkin.id
+                            val hasFx = skin.fxStyle != SkinFxStyle.NONE
+                            val sprite = remember(skin.id) { PixelSpriteAtlas.skinSprite(skin.id) }
+                            PixelRpgFrame(
+                                onClick = {
+                                    previewSkinId = skin.id
+                                    if (heroUnlocked && owned && !equipped) {
+                                        onSelectSkin(skin.id)
+                                    }
+                                },
+                                tier = RpgTier.SLOT,
+                                backgroundColor = when {
+                                    isPreview -> skin.accentColor.copy(alpha = 0.22f)
+                                    equipped -> skin.accentColor.copy(alpha = 0.14f)
+                                    else -> RpgTier.SLOT.bg
+                                },
+                                borderColor = when {
+                                    isPreview -> skin.accentColor
+                                    hasFx -> skin.quality.color.copy(alpha = 0.85f)
+                                    else -> Color(0xFF4D4274)
+                                },
+                                accentStripeColor = skin.quality.color,
+                                cutSize = 4.dp,
+                                showRivets = isPreview || hasFx,
+                                modifier = Modifier.fillMaxWidth().testTag("skin_card_${skin.id}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(7.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(82.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(
+                                                Brush.radialGradient(
+                                                    listOf(
+                                                        skin.quality.color.copy(alpha = if (hasFx) 0.34f else 0.20f),
+                                                        Color(0xFF141028),
+                                                        SpireVoid
+                                                    )
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            bitmap = sprite,
+                                            contentDescription = skin.name,
+                                            contentScale = ContentScale.Fit,
+                                            filterQuality = FilterQuality.None,
+                                            modifier = Modifier.fillMaxSize().padding(3.dp)
+                                        )
+                                        Surface(
+                                            color = Color(0xDD0C081A),
+                                            border = BorderStroke(0.8.dp, skin.quality.color.copy(alpha = 0.85f)),
+                                            shape = RoundedCornerShape(4.dp),
+                                            modifier = Modifier.align(Alignment.TopStart).padding(3.dp)
+                                        ) {
+                                            Text(
+                                                text = skin.quality.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 8.sp,
+                                                color = skin.quality.color,
+                                                fontWeight = FontWeight.Black,
+                                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = skin.displayName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = skin.quality.color,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (hasFx) "✦ ${skin.fxStyle.label}" else skin.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 8.5.sp,
+                                        color = if (hasFx) skin.quality.color else TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Surface(
+                                        onClick = {
+                                            previewSkinId = skin.id
+                                            if (heroUnlocked) {
+                                                onSelectSkin(skin.id)
+                                            }
+                                        },
+                                        color = if (equipped) EmeraldVital.copy(alpha = 0.22f) else SpireVoid,
+                                        border = BorderStroke(0.9.dp, if (owned) EmeraldVital.copy(alpha = 0.72f) else AmberGold.copy(alpha = 0.75f)),
+                                        shape = RoundedCornerShape(5.dp)
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                equipped -> "穿戴中"
+                                                !heroUnlocked -> "需先解锁角色"
+                                                owned -> "换上"
+                                                else -> "${skin.costShards} 魂晶"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 9.sp,
+                                            color = if (!heroUnlocked) TextSecondary else if (owned) EmeraldVital else AmberGold,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -251,127 +415,206 @@ fun HeroAndSkinPanel(
             }
         }
 
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        // Col 3: Large Full-Body Showcase Stage + Scrollable Hero & Outfit Lore Dossier
+        PixelRpgFrame(
+            tier = RpgTier.CANVAS,
+            borderColor = previewSkin.accentColor.copy(alpha = 0.85f),
+            accentStripeColor = inspectingHero.accentColor,
+            cutSize = 5.dp,
+            showRivets = true,
+            modifier = Modifier.weight(0.54f).fillMaxHeight()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                previewSkin.accentColor.copy(alpha = 0.22f),
+                                Color(0xFF100C20),
+                                SpireVoid
+                            )
+                        )
+                    )
             ) {
-                Text(
-                    text = "${selectedHero.name}的衣橱",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CyberCyan,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(skins, key = { it.id }) { skin ->
-                    val owned = skin.id in profile.unlockedSkinIds
-                    val equipped = skin.id == profile.selectedSkinId
-                    val hasFx = skin.fxStyle != SkinFxStyle.NONE
-                    val sprite = remember(skin.id) { PixelSpriteAtlas.skinSprite(skin.id) }
-                    PixelRpgFrame(
-                        onClick = { onSelectSkin(skin.id) },
-                        tier = RpgTier.SLOT,
-                        backgroundColor = if (equipped) skin.accentColor.copy(alpha = 0.20f) else RpgTier.SLOT.bg,
-                        borderColor = if (equipped) skin.accentColor else if (hasFx) skin.quality.color.copy(alpha = 0.88f) else Color(0xFF4D4274),
-                        accentStripeColor = skin.quality.color,
-                        cutSize = 5.dp,
-                        showRivets = equipped || hasFx,
-                        modifier = Modifier.width(164.dp).testTag("skin_card_${skin.id}")
+                Row(
+                    modifier = Modifier.fillMaxSize().padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Stage Showcase
+                    Box(
+                        modifier = Modifier.weight(0.47f).fillMaxHeight(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            modifier = Modifier.padding(9.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(120.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        Brush.radialGradient(
-                                            listOf(
-                                                skin.quality.color.copy(alpha = if (hasFx) 0.34f else 0.22f),
-                                                Color(0xFF16112A),
-                                                SpireVoid
-                                            )
-                                        )
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    bitmap = sprite,
-                                    contentDescription = skin.name,
-                                    contentScale = ContentScale.Fit,
-                                    filterQuality = FilterQuality.None,
-                                    modifier = Modifier.fillMaxSize().padding(3.dp)
-                                )
-                                Surface(
-                                    color = Color(0xDD0C081A),
-                                    border = BorderStroke(1.dp, skin.quality.color.copy(alpha = 0.85f)),
-                                    shape = RoundedCornerShape(4.dp),
-                                    modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
-                                ) {
-                                    Text(
-                                        text = skin.quality.label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = skin.quality.color,
-                                        fontWeight = FontWeight.Black,
-                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val cx = size.width * 0.5f
+                            val cy = size.height * 0.82f
+                            drawOval(
+                                color = previewSkin.accentColor.copy(alpha = 0.28f),
+                                topLeft = Offset(cx - size.width * 0.36f, cy - 18.dp.toPx()),
+                                size = androidx.compose.ui.geometry.Size(size.width * 0.72f, 32.dp.toPx()),
+                                style = Stroke(width = 2.dp.toPx())
+                            )
+                            drawOval(
+                                color = previewSkin.quality.color.copy(alpha = 0.16f),
+                                topLeft = Offset(cx - size.width * 0.26f, cy - 12.dp.toPx()),
+                                size = androidx.compose.ui.geometry.Size(size.width * 0.52f, 22.dp.toPx())
+                            )
+                            if (previewHasFx) {
+                                val fxCy = size.height * 0.48f + bob.dp.toPx()
+                                for (i in 0 until 6) {
+                                    val ang = orbit + i * (PI.toFloat() / 3f)
+                                    drawCircle(
+                                        color = previewSkin.quality.color.copy(alpha = 0.82f),
+                                        radius = if (i % 2 == 0) 4f else 2.5f,
+                                        center = Offset(cx + cos(ang) * size.width * 0.38f, fxCy + sin(ang) * size.height * 0.20f)
                                     )
                                 }
                             }
+                        }
+                        Image(
+                            bitmap = previewBmp,
+                            contentDescription = previewSkin.displayName,
+                            contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier
+                                .fillMaxWidth(0.95f)
+                                .fillMaxHeight(0.88f)
+                                .offset { IntOffset(0, bob.dp.roundToPx()) }
+                        )
+                    }
+
+                    // Lore & Controls Dossier
+                    Column(
+                        modifier = Modifier
+                            .weight(0.53f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = skin.displayName,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = skin.quality.color,
-                                fontWeight = FontWeight.Black,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = inspectingHero.name,
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    shadow = Shadow(color = Color.Black, offset = Offset(1f, 1f), blurRadius = 6f)
+                                ),
+                                color = Color.White,
+                                fontWeight = FontWeight.Black
                             )
-                            Surface(
-                                color = if (hasFx) skin.quality.color.copy(alpha = 0.16f) else SpireVoid.copy(alpha = 0.65f),
-                                shape = RoundedCornerShape(5.dp)
-                            ) {
-                                Text(
-                                    text = if (hasFx) "✦ ${skin.fxStyle.label}" else skin.fxStyle.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (hasFx) skin.quality.color else TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                )
-                            }
                             Text(
-                                text = skin.subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = "${inspectingHero.title} · ${HeroCatalog.heroRoleLabel(inspectingHero.id)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = inspectingHero.accentColor,
+                                fontWeight = FontWeight.Bold
                             )
-                            Surface(
-                                color = if (equipped) EmeraldVital.copy(alpha = 0.2f) else SpireVoid,
-                                border = BorderStroke(1.dp, if (owned) EmeraldVital.copy(alpha = 0.7f) else AmberGold.copy(alpha = 0.7f)),
-                                shape = RoundedCornerShape(6.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = when {
-                                        equipped -> "穿戴中"
-                                        owned -> "换上"
-                                        else -> "${skin.costShards} 魂晶"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (owned) EmeraldVital else AmberGold,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-                                )
+                                if (heroSelected) {
+                                    Text("★ 出战中", style = MaterialTheme.typography.labelMedium, color = EmeraldVital, fontWeight = FontWeight.Black)
+                                } else {
+                                    RpgGameButton(
+                                        onClick = { onSelectHero(inspectingHero.id) },
+                                        containerColor = if (heroUnlocked) EmeraldVital else AmberGold,
+                                        contentColor = SpireVoid,
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Text(
+                                            text = if (heroUnlocked) "切换出战" else "解锁 (${inspectingHero.unlockCostShards} 魂晶)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black
+                                        )
+                                    }
+                                }
                             }
                         }
+
+                        // Highlighted Skin Action Card
+                        Surface(
+                            color = Color(0xCC161229),
+                            border = BorderStroke(1.dp, previewSkin.quality.color.copy(alpha = 0.72f)),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = previewSkin.displayName,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = previewSkin.quality.color,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = previewSkin.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 9.sp,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                RpgGameButton(
+                                    onClick = { if (heroUnlocked) onSelectSkin(previewSkin.id) },
+                                    enabled = heroUnlocked && !previewEquipped,
+                                    containerColor = if (previewEquipped) RpgTier.SLOT.bg else if (previewOwned) EmeraldVital else AmberGold,
+                                    contentColor = if (previewEquipped) EmeraldVital else SpireVoid,
+                                    modifier = Modifier.height(34.dp)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            previewEquipped -> "穿戴中"
+                                            !heroUnlocked -> "未解锁角色"
+                                            previewOwned -> "换上"
+                                            else -> "${previewSkin.costShards} 魂晶"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("【角色介绍】", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Black)
+                            Text(
+                                text = HeroCatalog.heroBio(inspectingHero.id),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                                color = TextPrimary.copy(alpha = 0.88f)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("【装扮介绍】", style = MaterialTheme.typography.labelMedium, color = CyberCyan, fontWeight = FontWeight.Black)
+                            Text(
+                                text = HeroCatalog.heroSkinDescription(previewSkin),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                                color = TextPrimary.copy(alpha = 0.86f)
+                            )
+                        }
+                        Text(
+                            text = "定位：${HeroCatalog.heroPositioning(inspectingHero.id)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "基础属性：血量 ${inspectingHero.baseHp} · 护盾 ${inspectingHero.baseShield} · 蓝量 ${inspectingHero.baseEnergy}\n移动速度 ${inspectingHero.moveSpeed.toInt()} · 暴击率 ${(inspectingHero.baseCritRate * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.5.sp,
+                            lineHeight = 14.sp,
+                            color = CyberCyan.copy(alpha = 0.92f)
+                        )
                     }
                 }
             }
@@ -516,239 +759,507 @@ fun PetSanctuaryPanel(
 ) {
     val context = LocalContext.current
     remember(context) { PixelSpriteAtlas.init(context) }
-    val selectedPet = HeroCatalog.petById(profile.selectedPetId)
-    val selectedPetUnlocked = selectedPet.id in profile.unlockedPetIds
-    val selectedPetLv = petProgress.levelOf(selectedPet.id)
+
+    var inspectingPetId by remember(profile.selectedPetId) { mutableStateOf(profile.selectedPetId) }
+    val inspectingPet = HeroCatalog.petById(inspectingPetId)
+    val petUnlocked = inspectingPet.id in profile.unlockedPetIds
+    val petActive = inspectingPet.id == profile.selectedPetId
+    val selectedPetLv = petProgress.levelOf(inspectingPet.id)
     val selectedPetMax = PetProgressState.MAX_PET_LEVEL
     val upgradeCost = HeroCatalog.petUpgradeCost(selectedPetLv)
-    val petSkins = HeroCatalog.petSkinsForPet(selectedPet.id)
-    val equippedPetSkinId = petProgress.equippedSkinIdFor(selectedPet.id)
+    val petSkins = remember(inspectingPet.id) { HeroCatalog.petSkinsForPet(inspectingPet.id) }
+    val equippedPetSkinId = petProgress.equippedSkinIdFor(inspectingPet.id)
 
-    LazyColumn(
+    var previewPetSkinId by remember(inspectingPet.id, equippedPetSkinId) {
+        mutableStateOf(equippedPetSkinId)
+    }
+    val previewPetSkin = remember(previewPetSkinId, inspectingPet.id) {
+        val candidate = HeroCatalog.petSkinById(previewPetSkinId)
+        if (candidate.petId == inspectingPet.id) candidate else HeroCatalog.defaultPetSkinFor(inspectingPet.id)
+    }
+    val previewSkinUnlocked = petProgress.isSkinUnlocked(previewPetSkin)
+    val previewSkinEquipped = previewPetSkin.id == equippedPetSkinId
+    val previewHasFx = previewPetSkin.fxStyle != SkinFxStyle.NONE
+    val previewBmp = remember(previewPetSkin.id) { PixelSpriteAtlas.petSkinSprite(previewPetSkin.id) }
+
+    val animTransition = rememberInfiniteTransition(label = "pet_sanctuary_fx")
+    val petBob by animTransition.animateFloat(
+        initialValue = -4f,
+        targetValue = 4f,
+        animationSpec = infiniteRepeatable(tween(1350, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "pet_bob"
+    )
+    val orbit by animTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(6000, easing = LinearEasing), RepeatMode.Restart),
+        label = "pet_orbit"
+    )
+
+    // Image 4 Layout: Col 1 (Contracted Pets) | Col 2 (Exclusive Skins) | Col 3 (Showcase + Lore + Full-Width Bottom Growth Bar)
+    Row(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        // Col 1: Contracted Pets vertical list
+        PixelRpgFrame(
+            tier = RpgTier.CANVAS,
+            borderColor = Color(0xFF4F4478),
+            cutSize = 5.dp,
+            showRivets = false,
+            modifier = Modifier.weight(0.24f).fillMaxHeight()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("契约伙伴", style = MaterialTheme.typography.titleMedium, color = EmeraldVital, fontWeight = FontWeight.Bold)
-                Text("可培养升级至 Lv.$selectedPetMax · 专属皮肤含动态光环", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-            }
-            Spacer(Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                items(HeroCatalog.pets, key = { it.id }) { pet ->
-                    val owned = pet.id in profile.unlockedPetIds
-                    val active = pet.id == profile.selectedPetId
-                    val lv = petProgress.levelOf(pet.id)
-                    val curSkinId = petProgress.equippedSkinIdFor(pet.id)
-                    val sprite = remember(pet.id, curSkinId) { PixelSpriteAtlas.petSprite(pet, curSkinId) }
-                    PixelRpgFrame(
-                        onClick = { onSelectPet(pet.id) },
-                        tier = RpgTier.SLOT,
-                        backgroundColor = if (active) pet.accentColor.copy(alpha = 0.20f) else RpgTier.SLOT.bg,
-                        borderColor = if (active) pet.accentColor else Color(0xFF4C4172),
-                        accentStripeColor = if (active) pet.accentColor else null,
-                        cutSize = 5.dp,
-                        showRivets = active,
-                        modifier = Modifier.width(198.dp).testTag("pet_card_${pet.id}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(64.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Brush.radialGradient(listOf(pet.accentColor.copy(alpha = 0.30f), SpireVoid))),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    bitmap = sprite,
-                                    contentDescription = pet.name,
-                                    contentScale = ContentScale.Fit,
-                                    filterQuality = FilterQuality.None,
-                                    modifier = Modifier.fillMaxSize().padding(2.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(pet.name, style = MaterialTheme.typography.titleSmall, color = pet.accentColor, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    Text("Lv.$lv", style = MaterialTheme.typography.labelSmall, color = AmberGold, fontWeight = FontWeight.Bold)
-                                }
-                                Text(HeroCatalog.petPassiveSummary(pet, lv), style = MaterialTheme.typography.labelSmall, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    text = when {
-                                        active -> "★ 出战中"
-                                        owned -> "切换携带"
-                                        else -> "${pet.unlockCostShards} 魂晶"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (owned) EmeraldVital else AmberGold,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Pet Growth / Leveling Panel
-        item {
-            val curDmg = HeroCatalog.petScaledDamage(selectedPet, selectedPetLv)
-            val nextDmg = HeroCatalog.petScaledDamage(selectedPet, (selectedPetLv + 1).coerceAtMost(selectedPetMax))
-            val curCd = String.format(java.util.Locale.US, "%.2f", HeroCatalog.petScaledFireInterval(selectedPet, selectedPetLv))
-            val nextCd = String.format(java.util.Locale.US, "%.2f", HeroCatalog.petScaledFireInterval(selectedPet, (selectedPetLv + 1).coerceAtMost(selectedPetMax)))
-            Surface(
-                color = selectedPet.accentColor.copy(alpha = 0.12f),
-                border = BorderStroke(1.5.dp, selectedPet.accentColor.copy(alpha = 0.72f)),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Text("契约伙伴", style = MaterialTheme.typography.titleSmall, color = EmeraldVital, fontWeight = FontWeight.Black)
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("伙伴养成 · ${selectedPet.name}", style = MaterialTheme.typography.titleMedium, color = selectedPet.accentColor, fontWeight = FontWeight.Bold)
-                            Text("Lv.$selectedPetLv / $selectedPetMax", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Bold)
-                        }
-                        Text(
-                            text = if (selectedPetLv < selectedPetMax) {
-                                "攻击 $curDmg → $nextDmg  ·  间隔 ${curCd}s → ${nextCd}s  ·  ${HeroCatalog.petPassiveSummary(selectedPet, selectedPetLv + 1)}"
-                            } else {
-                                "已满级 · 攻击 $curDmg  ·  间隔 ${curCd}s  ·  ${HeroCatalog.petPassiveSummary(selectedPet, selectedPetLv)}"
+                    items(HeroCatalog.pets, key = { it.id }) { pet ->
+                        val owned = pet.id in profile.unlockedPetIds
+                        val active = pet.id == profile.selectedPetId
+                        val isInspecting = pet.id == inspectingPet.id
+                        val lv = petProgress.levelOf(pet.id)
+                        val curSkinId = petProgress.equippedSkinIdFor(pet.id)
+                        val sprite = remember(pet.id, curSkinId) { PixelSpriteAtlas.petSprite(pet, curSkinId) }
+                        PixelRpgFrame(
+                            onClick = {
+                                inspectingPetId = pet.id
+                                if (owned) onSelectPet(pet.id)
                             },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                        LinearProgressIndicator(
-                            progress = { ((selectedPetLv - 1).toFloat() / (selectedPetMax - 1).toFloat()).coerceIn(0f, 1f) },
-                            color = selectedPet.accentColor,
-                            trackColor = SpireVoid,
-                            modifier = Modifier.fillMaxWidth(0.78f).height(5.dp).clip(RoundedCornerShape(3.dp))
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    RpgGameButton(
-                        onClick = { onUpgradePet(selectedPet.id) },
-                        enabled = selectedPetUnlocked && selectedPetLv < selectedPetMax && profile.soulShards >= upgradeCost,
-                        containerColor = EmeraldVital,
-                        contentColor = SpireVoid,
-                        modifier = Modifier.height(48.dp).testTag("upgrade_pet_button")
-                    ) {
-                        Icon(Icons.Default.Upgrade, contentDescription = "进阶培养", modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = when {
-                                !selectedPetUnlocked -> "未契约"
-                                selectedPetLv >= selectedPetMax -> "已满级"
-                                else -> "培养 $upgradeCost"
-                            },
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        }
-
-        // Exclusive Pet Wardrobe
-        item {
-            Text("${selectedPet.name}的专属皮肤", style = MaterialTheme.typography.titleMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(petSkins, key = { it.id }) { pSkin ->
-                    val unlocked = petProgress.isSkinUnlocked(pSkin)
-                    val equipped = pSkin.id == equippedPetSkinId
-                    val hasFx = pSkin.fxStyle != SkinFxStyle.NONE
-                    val sprite = remember(pSkin.id) { PixelSpriteAtlas.petSkinSprite(pSkin.id) }
-                    PixelRpgFrame(
-                        onClick = { onSelectPetSkin(pSkin.id) },
-                        tier = RpgTier.SLOT,
-                        backgroundColor = if (equipped) pSkin.accentColor.copy(alpha = 0.20f) else RpgTier.SLOT.bg,
-                        borderColor = if (equipped) pSkin.accentColor else if (hasFx) pSkin.quality.color.copy(alpha = 0.85f) else Color(0xFF4D4274),
-                        accentStripeColor = pSkin.quality.color,
-                        cutSize = 5.dp,
-                        showRivets = equipped || hasFx,
-                        modifier = Modifier.width(168.dp).testTag("pet_skin_card_${pSkin.id}")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(9.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            tier = RpgTier.SLOT,
+                            backgroundColor = if (isInspecting) pet.accentColor.copy(alpha = 0.22f) else RpgTier.SLOT.bg,
+                            borderColor = if (isInspecting) pet.accentColor else if (active) pet.accentColor.copy(alpha = 0.7f) else Color(0xFF4C4172),
+                            accentStripeColor = if (isInspecting || active) pet.accentColor else null,
+                            cutSize = 4.dp,
+                            showRivets = isInspecting,
+                            modifier = Modifier.fillMaxWidth().testTag("pet_card_${pet.id}")
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(98.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Brush.radialGradient(listOf(pSkin.quality.color.copy(alpha = 0.30f), Color(0xFF141028), SpireVoid))),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.padding(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Image(
-                                    bitmap = sprite,
-                                    contentDescription = pSkin.name,
-                                    contentScale = ContentScale.Fit,
-                                    filterQuality = FilterQuality.None,
-                                    modifier = Modifier.fillMaxSize().padding(3.dp)
-                                )
-                                Surface(
-                                    color = Color(0xDD0C081A),
-                                    border = BorderStroke(1.dp, pSkin.quality.color.copy(alpha = 0.85f)),
-                                    shape = RoundedCornerShape(4.dp),
-                                    modifier = Modifier.align(Alignment.TopStart).padding(3.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Brush.radialGradient(listOf(pet.accentColor.copy(alpha = 0.30f), SpireVoid))),
+                                    contentAlignment = Alignment.Center
                                 ) {
+                                    Image(
+                                        bitmap = sprite,
+                                        contentDescription = pet.name,
+                                        contentScale = ContentScale.Fit,
+                                        filterQuality = FilterQuality.None,
+                                        modifier = Modifier.fillMaxSize().padding(2.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(pet.name, style = MaterialTheme.typography.labelLarge, color = pet.accentColor, fontWeight = FontWeight.Black, maxLines = 1)
+                                        Text("Lv.$lv", style = MaterialTheme.typography.labelSmall, fontSize = 8.5.sp, color = AmberGold, fontWeight = FontWeight.Bold)
+                                    }
                                     Text(
-                                        text = pSkin.quality.label,
+                                        HeroCatalog.petPassiveSummary(pet, lv),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = pSkin.quality.color,
-                                        fontWeight = FontWeight.Black,
-                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        fontSize = 8.5.sp,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = when {
+                                            active -> "★ 出战中"
+                                            owned -> "切换携带"
+                                            else -> "${pet.unlockCostShards} 魂晶"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 9.sp,
+                                        color = if (owned) EmeraldVital else AmberGold,
+                                        fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
-                            Text(
-                                text = pSkin.displayName,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = pSkin.quality.color,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Surface(
-                                color = if (hasFx) pSkin.quality.color.copy(alpha = 0.16f) else SpireVoid.copy(alpha = 0.65f),
-                                shape = RoundedCornerShape(5.dp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Col 2: Exclusive Pet Skins vertical column
+        PixelRpgFrame(
+            tier = RpgTier.CANVAS,
+            borderColor = Color(0xFF4F4478),
+            cutSize = 5.dp,
+            showRivets = false,
+            modifier = Modifier.weight(0.22f).fillMaxHeight()
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    "${inspectingPet.name}的专属皮肤",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = CyberCyan,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    items(petSkins, key = { it.id }) { pSkin ->
+                        val unlocked = petProgress.isSkinUnlocked(pSkin)
+                        val equipped = pSkin.id == equippedPetSkinId
+                        val isPreview = pSkin.id == previewPetSkin.id
+                        val hasFx = pSkin.fxStyle != SkinFxStyle.NONE
+                        val sprite = remember(pSkin.id) { PixelSpriteAtlas.petSkinSprite(pSkin.id) }
+                        PixelRpgFrame(
+                            onClick = {
+                                previewPetSkinId = pSkin.id
+                                if (petUnlocked && unlocked && !equipped) {
+                                    onSelectPetSkin(pSkin.id)
+                                }
+                            },
+                            tier = RpgTier.SLOT,
+                            backgroundColor = if (isPreview) pSkin.accentColor.copy(alpha = 0.22f) else RpgTier.SLOT.bg,
+                            borderColor = if (isPreview) pSkin.accentColor else if (hasFx) pSkin.quality.color.copy(alpha = 0.85f) else Color(0xFF4D4274),
+                            accentStripeColor = pSkin.quality.color,
+                            cutSize = 4.dp,
+                            showRivets = isPreview || hasFx,
+                            modifier = Modifier.fillMaxWidth().testTag("pet_skin_card_${pSkin.id}")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(7.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(74.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Brush.radialGradient(listOf(pSkin.quality.color.copy(alpha = 0.30f), Color(0xFF141028), SpireVoid))),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Image(
+                                        bitmap = sprite,
+                                        contentDescription = pSkin.name,
+                                        contentScale = ContentScale.Fit,
+                                        filterQuality = FilterQuality.None,
+                                        modifier = Modifier.fillMaxSize().padding(3.dp)
+                                    )
+                                    Surface(
+                                        color = Color(0xDD0C081A),
+                                        border = BorderStroke(0.8.dp, pSkin.quality.color.copy(alpha = 0.85f)),
+                                        shape = RoundedCornerShape(4.dp),
+                                        modifier = Modifier.align(Alignment.TopStart).padding(3.dp)
+                                    ) {
+                                        Text(
+                                            text = pSkin.quality.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 8.sp,
+                                            color = pSkin.quality.color,
+                                            fontWeight = FontWeight.Black,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = pSkin.displayName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = pSkin.quality.color,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Text(
                                     text = if (hasFx) "✦ ${pSkin.fxStyle.label}" else pSkin.fxStyle.label,
                                     style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 8.5.sp,
                                     color = if (hasFx) pSkin.quality.color else TextSecondary,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
-                            }
-                            Surface(
-                                color = if (equipped) EmeraldVital.copy(alpha = 0.2f) else SpireVoid,
-                                border = BorderStroke(1.dp, if (unlocked) EmeraldVital.copy(alpha = 0.7f) else AmberGold.copy(alpha = 0.7f)),
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = when {
-                                        equipped -> "穿戴中"
-                                        unlocked -> "换上"
-                                        else -> "${pSkin.costShards} 魂晶"
+                                Surface(
+                                    onClick = {
+                                        previewPetSkinId = pSkin.id
+                                        if (petUnlocked) onSelectPetSkin(pSkin.id)
                                     },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (unlocked) EmeraldVital else AmberGold,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                                    color = if (equipped) EmeraldVital.copy(alpha = 0.22f) else SpireVoid,
+                                    border = BorderStroke(0.9.dp, if (unlocked) EmeraldVital.copy(alpha = 0.72f) else AmberGold.copy(alpha = 0.72f)),
+                                    shape = RoundedCornerShape(5.dp)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            equipped -> "穿戴中"
+                                            !petUnlocked -> "需先契约"
+                                            unlocked -> "换上"
+                                            else -> "${pSkin.costShards} 魂晶"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 9.sp,
+                                        color = if (!petUnlocked) TextSecondary else if (unlocked) EmeraldVital else AmberGold,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Col 3: Large Showcase Stage + Lore + Bottom Full-Width Growth Bar
+        PixelRpgFrame(
+            tier = RpgTier.CANVAS,
+            borderColor = previewPetSkin.accentColor.copy(alpha = 0.85f),
+            accentStripeColor = inspectingPet.accentColor,
+            cutSize = 5.dp,
+            showRivets = true,
+            modifier = Modifier.weight(0.54f).fillMaxHeight()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(previewPetSkin.accentColor.copy(alpha = 0.20f), Color(0xFF100C20), SpireVoid)
+                        )
+                    )
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Pet Magic Circle Pedestal
+                    Box(
+                        modifier = Modifier.weight(0.46f).fillMaxHeight(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val cx = size.width * 0.5f
+                            val cy = size.height * 0.78f
+                            drawOval(
+                                color = previewPetSkin.accentColor.copy(alpha = 0.40f),
+                                topLeft = Offset(cx - size.width * 0.36f, cy - 16.dp.toPx()),
+                                size = androidx.compose.ui.geometry.Size(size.width * 0.72f, 30.dp.toPx()),
+                                style = Stroke(width = 2.2.dp.toPx())
+                            )
+                            drawOval(
+                                color = previewPetSkin.quality.color.copy(alpha = 0.20f),
+                                topLeft = Offset(cx - size.width * 0.26f, cy - 11.dp.toPx()),
+                                size = androidx.compose.ui.geometry.Size(size.width * 0.52f, 20.dp.toPx())
+                            )
+                            val fxCy = size.height * 0.45f + petBob.dp.toPx()
+                            val count = if (previewHasFx || selectedPetLv >= 5) 8 else 4
+                            for (i in 0 until count) {
+                                val ang = orbit + i * (2f * PI.toFloat() / count)
+                                drawCircle(
+                                    color = previewPetSkin.accentColor.copy(alpha = 0.80f),
+                                    radius = if (i % 2 == 0) 3.8f else 2.2f,
+                                    center = Offset(cx + cos(ang) * size.width * 0.36f, fxCy + sin(ang) * size.height * 0.22f)
                                 )
                             }
+                        }
+                        Image(
+                            bitmap = previewBmp,
+                            contentDescription = previewPetSkin.displayName,
+                            contentScale = ContentScale.Fit,
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier
+                                .fillMaxWidth(0.84f)
+                                .fillMaxHeight(0.76f)
+                                .offset { IntOffset(0, petBob.dp.roundToPx()) }
+                        )
+                    }
+
+                    // Pet & Skin Lore Dossier
+                    Column(
+                        modifier = Modifier
+                            .weight(0.54f)
+                            .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = inspectingPet.name,
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    shadow = Shadow(color = Color.Black, offset = Offset(1f, 1f), blurRadius = 6f)
+                                ),
+                                color = Color.White,
+                                fontWeight = FontWeight.Black
+                            )
+                            Text(
+                                text = "契约伙伴 · ${inspectingPet.title}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = inspectingPet.accentColor,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (petActive) {
+                                    Text("★ 出战中", style = MaterialTheme.typography.labelMedium, color = EmeraldVital, fontWeight = FontWeight.Black)
+                                } else {
+                                    RpgGameButton(
+                                        onClick = { onSelectPet(inspectingPet.id) },
+                                        containerColor = if (petUnlocked) EmeraldVital else AmberGold,
+                                        contentColor = SpireVoid,
+                                        modifier = Modifier.height(34.dp)
+                                    ) {
+                                        Text(
+                                            text = if (petUnlocked) "切换携带" else "契约 (${inspectingPet.unlockCostShards} 魂晶)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Black
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Surface(
+                            color = Color(0xCC161229),
+                            border = BorderStroke(1.dp, previewPetSkin.quality.color.copy(alpha = 0.72f)),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = previewPetSkin.displayName,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = previewPetSkin.quality.color,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = previewPetSkin.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 9.sp,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                RpgGameButton(
+                                    onClick = { if (petUnlocked) onSelectPetSkin(previewPetSkin.id) },
+                                    enabled = petUnlocked && !previewSkinEquipped,
+                                    containerColor = if (previewSkinEquipped) RpgTier.SLOT.bg else if (previewSkinUnlocked) EmeraldVital else AmberGold,
+                                    contentColor = if (previewSkinEquipped) EmeraldVital else SpireVoid,
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            previewSkinEquipped -> "穿戴中"
+                                            !petUnlocked -> "未契约"
+                                            previewSkinUnlocked -> "换上"
+                                            else -> "${previewPetSkin.costShards} 魂晶"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Black
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("【伙伴介绍】", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Black)
+                            Text(
+                                text = HeroCatalog.petBio(inspectingPet.id),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                                color = TextPrimary.copy(alpha = 0.88f)
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("【皮肤介绍】", style = MaterialTheme.typography.labelMedium, color = CyberCyan, fontWeight = FontWeight.Black)
+                            Text(
+                                text = HeroCatalog.petSkinDescription(previewPetSkin),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                                color = TextPrimary.copy(alpha = 0.86f)
+                            )
+                        }
+                    }
+                }
+
+                // Bottom Full-Width Pet Growth Bar (Image 4 Style)
+                val curDmg = HeroCatalog.petScaledDamage(inspectingPet, selectedPetLv)
+                val nextDmg = HeroCatalog.petScaledDamage(inspectingPet, (selectedPetLv + 1).coerceAtMost(selectedPetMax))
+                val curCd = String.format(java.util.Locale.US, "%.2f", HeroCatalog.petScaledFireInterval(inspectingPet, selectedPetLv))
+                val nextCd = String.format(java.util.Locale.US, "%.2f", HeroCatalog.petScaledFireInterval(inspectingPet, (selectedPetLv + 1).coerceAtMost(selectedPetMax)))
+                PixelRpgFrame(
+                    tier = RpgTier.SECTION,
+                    borderColor = inspectingPet.accentColor.copy(alpha = 0.85f),
+                    backgroundColor = inspectingPet.accentColor.copy(alpha = 0.14f),
+                    cutSize = 5.dp,
+                    showRivets = false,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("伙伴养成 · ${inspectingPet.name}", style = MaterialTheme.typography.titleSmall, color = inspectingPet.accentColor, fontWeight = FontWeight.Black)
+                                Text("Lv.$selectedPetLv / $selectedPetMax", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                            }
+                            Text(
+                                text = if (selectedPetLv < selectedPetMax) {
+                                    "攻击 $curDmg → $nextDmg · 攻击间隔 ${curCd}s → ${nextCd}s · ${HeroCatalog.petPassiveSummary(inspectingPet, selectedPetLv + 1)}"
+                                } else {
+                                    "已满级 · 攻击 $curDmg · 攻击间隔 ${curCd}s · ${HeroCatalog.petPassiveSummary(inspectingPet, selectedPetLv)}"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.5.sp,
+                                lineHeight = 13.sp,
+                                color = TextPrimary.copy(alpha = 0.9f),
+                                maxLines = 2
+                            )
+                            LinearProgressIndicator(
+                                progress = { ((selectedPetLv - 1).toFloat() / (selectedPetMax - 1).toFloat()).coerceIn(0f, 1f) },
+                                color = inspectingPet.accentColor,
+                                trackColor = SpireVoid,
+                                modifier = Modifier.fillMaxWidth(0.9f).height(5.dp).clip(RoundedCornerShape(3.dp))
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        RpgGameButton(
+                            onClick = { onUpgradePet(inspectingPet.id) },
+                            enabled = petUnlocked && selectedPetLv < selectedPetMax && profile.soulShards >= upgradeCost,
+                            containerColor = EmeraldVital,
+                            contentColor = SpireVoid,
+                            modifier = Modifier.height(48.dp).testTag("upgrade_pet_button")
+                        ) {
+                            Icon(Icons.Default.Upgrade, contentDescription = "进阶培养", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = when {
+                                    !petUnlocked -> "未契约"
+                                    selectedPetLv >= selectedPetMax -> "已满级"
+                                    else -> "培养 $upgradeCost"
+                                },
+                                fontWeight = FontWeight.Black
+                            )
                         }
                     }
                 }
@@ -1226,6 +1737,8 @@ fun SettingsPanel(
     profile: UserProfile,
     displayInfo: DisplayRefreshInfo,
     controlSettings: PlayerControlSettings,
+    redeemedCodes: Set<String> = emptySet(),
+    onRedeemGiftCode: (String) -> Unit = {},
     onSelectTargetFps: (Int) -> Unit,
     onUpdateControlSettings: ((PlayerControlSettings) -> PlayerControlSettings) -> Unit,
     onOpenKeybindEditor: () -> Unit,
@@ -1236,6 +1749,8 @@ fun SettingsPanel(
 ) {
     val context = LocalContext.current
     var nameDraft by remember(profile.displayName) { mutableStateOf(profile.displayName) }
+    var giftCodeDraft by remember { mutableStateOf("") }
+    val masterCodeRedeemed = MainViewModel.MASTER_SHARD_GIFT_CODE_NORMALIZED in redeemedCodes
     val fpsChoices = listOf(60, 120, 144, 240)
 
     // Zero-permission SAF multi-audio picker (100% Google Play & Creator Program compliant)
@@ -1267,6 +1782,76 @@ fun SettingsPanel(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // 0. Gift / Redeem Code Card (top of Settings for instant visibility)
+        item {
+            Surface(
+                color = SpireSurfaceElevated,
+                border = BorderStroke(1.2.dp, AmberGold.copy(alpha = 0.78f)),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Default.CardGiftcard, contentDescription = "礼包兑换码", tint = AmberGold)
+                            Text("礼包兑换码", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
+                        }
+                        if (masterCodeRedeemed) {
+                            Surface(
+                                color = EmeraldVital.copy(alpha = 0.20f),
+                                border = BorderStroke(1.dp, EmeraldVital.copy(alpha = 0.75f)),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "✓ 已兑换",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldVital,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = "输入官方或专属礼包兑换码，兑换奖励将直接发放到当前存档。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = giftCodeDraft,
+                            onValueChange = { if (it.length <= 32) giftCodeDraft = it },
+                            placeholder = { Text("请输入兑换码") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("redeem_code_input")
+                        )
+                        RpgGameButton(
+                            onClick = {
+                                val entered = giftCodeDraft
+                                giftCodeDraft = ""
+                                onRedeemGiftCode(entered)
+                            },
+                            containerColor = AmberGold,
+                            contentColor = SpireVoid,
+                            modifier = Modifier.height(50.dp).testTag("redeem_code_button")
+                        ) {
+                            Icon(Icons.Default.CardGiftcard, contentDescription = "兑换", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("兑换", fontWeight = FontWeight.Black)
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Audio Volume & Haptics Card
         item {
             Surface(

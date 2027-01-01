@@ -176,6 +176,9 @@ object PixelSpriteAtlas {
     fun chestSprite(opened: Boolean): ImageBitmap =
         loadDrawable(if (opened) R.drawable.sprite_prop_chest_open else R.drawable.sprite_prop_chest_closed)
 
+    fun shrineSprite(): ImageBitmap =
+        loadDrawable(R.drawable.sprite_prop_shrine)
+
     fun merchantSprite(variant: Int): ImageBitmap {
         val resId = when (variant.mod(3)) {
             1 -> R.drawable.sprite_npc_merchant_2

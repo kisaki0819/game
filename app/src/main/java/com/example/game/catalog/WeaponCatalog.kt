@@ -44,7 +44,7 @@ enum class WeaponTrajectory(val label: String, val shortHint: String, val releas
 }
 
 enum class WeaponAffix(val label: String, val shortDesc: String, val color: Color) {
-    VAMPIRIC("吸血", "暴击回复2生命", Color(0xFFFF4D6D)),
+    VAMPIRIC("吸血", "暴击回复 2 点血量", Color(0xFFFF4D6D)),
     FURY("暴怒", "暴击率+10%", Color(0xFFFFB830)),
     PIERCING("穿透", "子弹穿透目标", Color(0xFF00F0FF)),
     FROSTBITE("冰霜", "命中减速35%", Color(0xFF67E8F9)),

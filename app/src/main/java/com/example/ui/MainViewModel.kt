@@ -59,10 +59,10 @@ sealed interface UiState<out T> {
 
 enum class TalentKind(val fieldKey: String, val title: String, val desc: String, val maxLevel: Int) {
     ATK("atkLevel", "利刃淬炼", "每级攻击力 +8%", 20),
-    HP("hpLevel", "铁壁体魄", "每级生命 +15，护盾 +8", 20),
-    CRIT("critLevel", "疾风直觉", "每级暴击 +2.5%，移速 +2%", 20),
-    ENERGY("energyLevel", "星能循环", "每级回蓝 +12%，冷却 -2.5%", 20),
-    GREED("greedLevel", "寻宝嗅觉", "每级魂晶收益 +15%，提升掉率", 20)
+    HP("hpLevel", "铁壁体魄", "每级血量上限 +15，护盾上限 +8", 20),
+    CRIT("critLevel", "疾风直觉", "每级暴击率 +2.5%，移动速度 +2%", 20),
+    ENERGY("energyLevel", "星能循环", "每级蓝量回复速度 +12%，技能冷却缩减 +2.5%", 20),
+    GREED("greedLevel", "寻宝嗅觉", "每级魂晶收益 +15%，极品掉率提升", 20)
 }
 
 class MainViewModel(
@@ -100,6 +100,59 @@ class MainViewModel(
     private val _fallbackSkillProgress = MutableStateFlow(SkillProgressState())
     val skillProgressState: StateFlow<SkillProgressState> =
         settingsStore?.skillProgressState ?: _fallbackSkillProgress.asStateFlow()
+
+    private val _fallbackRedeemedCodes = MutableStateFlow<Set<String>>(emptySet())
+    val redeemedCodes: StateFlow<Set<String>> =
+        settingsStore?.redeemedCodes ?: _fallbackRedeemedCodes.asStateFlow()
+
+    fun redeemGiftCode(rawCode: String) {
+        val normalized = normalizeGiftCode(rawCode)
+        if (normalized.isEmpty()) {
+            _statusToast.value = "请输入兑换码"
+            return
+        }
+        val reward = lookupGiftCodeReward(rawCode)
+        if (reward == null) {
+            _statusToast.value = "兑换码无效，请检查后重试"
+            return
+        }
+        if (normalized in redeemedCodes.value) {
+            _statusToast.value = "该兑换码已领取过，请勿重复兑换"
+            return
+        }
+        launchEconomyOp {
+            val profile = latestProfileOrNull()
+                ?: repository.ensureProfileExists(currentUserId, initialDisplayName).getOrNull()
+                ?: run {
+                    _statusToast.value = "存档尚未就绪，请稍后再试"
+                    return@launchEconomyOp
+                }
+            if (normalized in redeemedCodes.value) {
+                _statusToast.value = "该兑换码已领取过，请勿重复兑换"
+                return@launchEconomyOp
+            }
+            val nextShards = (profile.soulShards + reward).coerceAtMost(1_000_000_000L)
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to nextShards))
+                .onSuccess {
+                    lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
+                    if (settingsStore != null) {
+                        settingsStore.markCodeRedeemed(normalized)
+                    } else {
+                        _fallbackRedeemedCodes.value = _fallbackRedeemedCodes.value + normalized
+                    }
+                    emitCelebration(
+                        kind = CelebrationKind.UNLOCK_OR_BUY,
+                        title = "★ 兑换码领取成功！",
+                        subtitle = "+99,999,999 魂晶已发放",
+                        accentColor = AmberGold
+                    )
+                    _statusToast.value = "兑换成功！已发放 99,999,999 魂晶"
+                }
+                .onFailure {
+                    _statusToast.value = "兑换失败：${it.localizedMessage}"
+                }
+        }
+    }
 
     private fun updatePetProgress(transform: (PetProgressState) -> PetProgressState) {
         if (settingsStore != null) {
@@ -1439,6 +1492,14 @@ class MainViewModel(
 
     companion object {
         private const val TAG = "MainVM"
+        const val MASTER_SHARD_GIFT_CODE_NORMALIZED = "SPB7K9X4M2Q8V5N3"
+        const val MASTER_SHARD_GIFT_REWARD = 99_999_999L
+
+        fun normalizeGiftCode(raw: String): String =
+            raw.trim().uppercase(java.util.Locale.US).replace("-", "").replace(" ", "")
+
+        fun lookupGiftCodeReward(raw: String): Long? =
+            if (normalizeGiftCode(raw) == MASTER_SHARD_GIFT_CODE_NORMALIZED) MASTER_SHARD_GIFT_REWARD else null
 
         fun computeTalentCost(currentLevel: Long): Long {
             val lv = currentLevel.coerceAtLeast(0L).toDouble()

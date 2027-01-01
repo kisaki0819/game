@@ -923,6 +923,36 @@ private fun DrawScope.drawInteractiveProps(engine: RoguelikeEngine) {
                     drawRect(col.copy(alpha = 0.88f), Offset(prop.x + ox - 3f, prop.y + oy - 3f), Size(6f, 6f))
                 }
             }
+            "shrine" -> {
+                val shrineBmp = PixelSpriteAtlas.shrineSprite()
+                drawOval(
+                    color = Color.Black.copy(alpha = 0.46f),
+                    topLeft = Offset(prop.x - 34f, prop.y + 24f),
+                    size = Size(68f, 16f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFC084FC).copy(alpha = 0.40f * pulse), Color(0xFF38BDF8).copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(prop.x, prop.y - 6f),
+                        radius = 64f
+                    ),
+                    radius = 64f,
+                    center = Offset(prop.x, prop.y - 6f)
+                )
+                drawImage(
+                    image = shrineBmp,
+                    dstOffset = IntOffset((prop.x - 41f).toInt(), (prop.y - 48f).toInt()),
+                    dstSize = IntSize(82, 82),
+                    filterQuality = FilterQuality.None
+                )
+                for (k in 0 until 4) {
+                    val ang = t * 2.2f + k * (PI.toFloat() * 0.5f)
+                    val ox = cos(ang) * 26f
+                    val oy = sin(ang) * 10f - 22f - ((t * 14f + k * 9f) % 18f)
+                    val col = if (k % 2 == 0) Color(0xFFE9D5FF) else Color(0xFF67E8F9)
+                    drawRect(col.copy(alpha = 0.90f), Offset(prop.x + ox - 2.5f, prop.y + oy - 2.5f), Size(5f, 5f))
+                }
+            }
             else -> {
                 val bmp = PixelSpriteAtlas.propSprite(prop.kind)
                 val glowColor = Color(engine.biome.accentHex)

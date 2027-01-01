@@ -16,8 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Checkroom
@@ -117,93 +121,100 @@ fun EquipmentPanel(
             }
 
             val statParts = buildList {
-                if (totals.atkPct > 0f) add("攻+${totals.atkPct.toInt()}%")
-                if (totals.bonusHp > 0) add("血+${totals.bonusHp}")
-                if (totals.bonusShield > 0) add("盾+${totals.bonusShield}")
-                if (totals.critRatePct > 0f) add("暴+${totals.critRatePct.toInt()}%")
-                if (totals.critDmgPct > 0f) add("爆伤+${totals.critDmgPct.toInt()}%")
-                if (totals.fireRatePct > 0f) add("攻速+${totals.fireRatePct.toInt()}%")
+                if (totals.atkPct > 0f) add("攻击 +${totals.atkPct.toInt()}%")
+                if (totals.bonusHp > 0) add("血量 +${totals.bonusHp}")
+                if (totals.bonusShield > 0) add("护盾 +${totals.bonusShield}")
+                if (totals.critRatePct > 0f) add("暴击率 +${totals.critRatePct.toInt()}%")
+                if (totals.critDmgPct > 0f) add("暴击伤害 +${totals.critDmgPct.toInt()}%")
+                if (totals.fireRatePct > 0f) add("攻击速度 +${totals.fireRatePct.toInt()}%")
             }
             Surface(
                 color = SpireVoid.copy(alpha = 0.85f),
                 border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.45f)),
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.weight(1f, fill = false).padding(start = 10.dp)
             ) {
                 Text(
-                    text = if (statParts.isEmpty()) "暂未穿戴装备" else "装备加成  ${statParts.joinToString("  ")}",
+                    text = if (statParts.isEmpty()) "暂未穿戴装备" else "装备加成  ${statParts.joinToString(" · ")}",
                     style = MaterialTheme.typography.labelSmall,
+                    fontSize = 10.sp,
+                    lineHeight = 13.sp,
                     color = CyberCyan,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
         }
 
         if (subTab == 0) {
-            // Left: 4 Equipped Slots + Stash list | Right: Selected Item Inspector & Affix Reforge
-            Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Image 3 Layout: Col 1 (4 vertical equipped slots) | Col 2 (2-column stash grid) | Col 3 (Inspector + 2x2 big buttons)
+            Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                // Col 1: 4 Vertical Equipped Slots
                 Column(
-                    modifier = Modifier.weight(1.12f).fillMaxHeight(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.width(136.dp).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    // 4 Gear Slots Row with Pixel Equipment Icons
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        EquipSlot.entries.forEach { slot ->
-                            val eq = equipmentState.equippedForSlot(slot)
-                            val isSelected = eq != null && eq.uid == selectedItem?.uid
-                            val iconRarity = eq?.rarity ?: EquipRarity.RARE
-                            val slotBmp = remember(slot, iconRarity) { PixelSpriteAtlas.equipSlotIcon(slot, iconRarity) }
-                            PixelRpgFrame(
-                                onClick = { if (eq != null) selectedUid = eq.uid },
-                                tier = RpgTier.SLOT,
-                                backgroundColor = if (isSelected) ArcaneViolet.copy(alpha = 0.28f) else RpgTier.CANVAS.bg,
-                                borderColor = eq?.rarity?.color ?: SpireBorder,
-                                cutSize = 4.dp,
-                                showRivets = false,
-                                modifier = Modifier.weight(1f).height(64.dp).testTag("equip_slot_${slot.name.lowercase()}")
+                    EquipSlot.entries.forEach { slot ->
+                        val eq = equipmentState.equippedForSlot(slot)
+                        val isSelected = eq != null && eq.uid == selectedItem?.uid
+                        val iconRarity = eq?.rarity ?: EquipRarity.RARE
+                        val slotBmp = remember(slot, iconRarity) { PixelSpriteAtlas.equipSlotIcon(slot, iconRarity) }
+                        PixelRpgFrame(
+                            onClick = { if (eq != null) selectedUid = eq.uid },
+                            tier = RpgTier.SLOT,
+                            backgroundColor = if (isSelected) ArcaneViolet.copy(alpha = 0.28f) else RpgTier.CANVAS.bg,
+                            borderColor = eq?.rarity?.color ?: SpireBorder,
+                            accentStripeColor = eq?.rarity?.color,
+                            cutSize = 4.dp,
+                            showRivets = false,
+                            modifier = Modifier.fillMaxWidth().weight(1f).testTag("equip_slot_${slot.name.lowercase()}")
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 7.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .background((eq?.rarity?.color ?: Color(0xFF475569)).copy(alpha = 0.16f)),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .background((eq?.rarity?.color ?: Color(0xFF475569)).copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Image(
-                                            bitmap = slotBmp,
-                                            contentDescription = slot.label,
-                                            contentScale = ContentScale.Fit,
-                                            filterQuality = FilterQuality.None,
-                                            alpha = if (eq != null) 1f else 0.35f,
-                                            modifier = Modifier.fillMaxSize().padding(2.dp)
-                                        )
-                                    }
-                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                                        Text(
-                                            text = slot.label,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = eq?.rarity?.color ?: TextSecondary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = eq?.displayName ?: "空槽",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (eq != null) TextPrimary else TextSecondary.copy(alpha = 0.6f),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                    Image(
+                                        bitmap = slotBmp,
+                                        contentDescription = slot.label,
+                                        contentScale = ContentScale.Fit,
+                                        filterQuality = FilterQuality.None,
+                                        alpha = if (eq != null) 1f else 0.35f,
+                                        modifier = Modifier.fillMaxSize().padding(2.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                                    Text(
+                                        text = slot.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = eq?.rarity?.color ?: TextSecondary,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = eq?.displayName ?: "空槽",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 9.5.sp,
+                                        color = if (eq != null) TextPrimary else TextSecondary.copy(alpha = 0.6f),
+                                        maxLines = 2,
+                                        lineHeight = 12.sp,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
                     }
+                }
 
-                    // Stash List
+                // Col 2: 2-Column Equipment Stash Grid
+                Box(modifier = Modifier.weight(1.06f).fillMaxHeight()) {
                     if (equipmentState.stash.isEmpty()) {
                         Surface(
                             color = SpireVoid.copy(alpha = 0.72f),
@@ -240,17 +251,19 @@ fun EquipmentPanel(
                             }
                         }
                     } else {
-                        LazyColumn(
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
                             modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            items(equipmentState.stash, key = { it.uid }) { item ->
+                            gridItems(equipmentState.stash, key = { it.uid }) { item ->
                                 val isEquipped = equipmentState.equippedBySlot[item.slot] == item.uid
                                 val isSelected = item.uid == selectedItem?.uid
                                 val itemBmp = remember(item.slot, item.rarity) { PixelSpriteAtlas.equipSlotIcon(item.slot, item.rarity) }
                                 PixelRpgFrame(
                                     tier = RpgTier.SLOT,
-                                    backgroundColor = if (isSelected) item.rarity.color.copy(alpha = 0.18f) else RpgTier.SLOT.bg,
+                                    backgroundColor = if (isSelected) item.rarity.color.copy(alpha = 0.22f) else RpgTier.SLOT.bg,
                                     borderColor = if (isSelected) item.rarity.color else item.rarity.color.copy(alpha = 0.55f),
                                     accentStripeColor = item.rarity.color,
                                     cutSize = 4.dp,
@@ -260,77 +273,82 @@ fun EquipmentPanel(
                                         .fillMaxWidth()
                                         .testTag("stash_item_${item.uid}")
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 7.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Column(
+                                        modifier = Modifier.padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(42.dp)
-                                                .background(item.rarity.color.copy(alpha = 0.16f)),
-                                            contentAlignment = Alignment.Center
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.Top
                                         ) {
-                                            Image(
-                                                bitmap = itemBmp,
-                                                contentDescription = item.slot.label,
-                                                contentScale = ContentScale.Fit,
-                                                filterQuality = FilterQuality.None,
-                                                modifier = Modifier.fillMaxSize().padding(3.dp)
-                                            )
-                                        }
-                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                verticalAlignment = Alignment.CenterVertically
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(44.dp)
+                                                    .background(item.rarity.color.copy(alpha = 0.16f)),
+                                                contentAlignment = Alignment.Center
                                             ) {
-                                                Text(
-                                                    text = "[${item.rarity.label}] ${item.displayName}",
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = item.rarity.color,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                Image(
+                                                    bitmap = itemBmp,
+                                                    contentDescription = item.slot.label,
+                                                    contentScale = ContentScale.Fit,
+                                                    filterQuality = FilterQuality.None,
+                                                    modifier = Modifier.fillMaxSize().padding(3.dp)
                                                 )
-                                                Surface(
-                                                    color = SpireVoid,
-                                                    shape = RoundedCornerShape(4.dp)
-                                                ) {
-                                                    Text(
-                                                        text = item.slot.label,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = TextSecondary,
-                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                                    )
-                                                }
+                                            }
+                                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(
+                                                    text = "评分 ${item.powerScore()}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontSize = 9.5.sp,
+                                                    color = AmberGold,
+                                                    fontWeight = FontWeight.Black
+                                                )
                                                 if (isEquipped) {
                                                     Surface(
-                                                        color = EmeraldVital.copy(alpha = 0.22f),
-                                                        shape = RoundedCornerShape(4.dp)
+                                                        color = EmeraldVital.copy(alpha = 0.24f),
+                                                        shape = RoundedCornerShape(3.dp)
                                                     ) {
                                                         Text(
                                                             text = "穿戴中",
                                                             style = MaterialTheme.typography.labelSmall,
+                                                            fontSize = 8.5.sp,
                                                             color = EmeraldVital,
-                                                            fontWeight = FontWeight.Bold,
-                                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                            fontWeight = FontWeight.Black,
+                                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
                                                         )
                                                     }
                                                 }
                                             }
+                                        }
+                                        Text(
+                                            text = "[${item.rarity.label}] ${item.displayName}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = item.rarity.color,
+                                            fontWeight = FontWeight.Black,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Surface(
+                                            color = SpireVoid,
+                                            shape = RoundedCornerShape(4.dp)
+                                        ) {
                                             Text(
-                                                text = "${item.primaryDisplayText()}  ${item.affixes.joinToString(" / ") { "T${it.tier}${it.type.label}" }}",
+                                                text = item.slot.label,
                                                 style = MaterialTheme.typography.labelSmall,
+                                                fontSize = 8.5.sp,
                                                 color = TextSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                             )
                                         }
                                         Text(
-                                            text = "评分 ${item.powerScore()}",
+                                            text = "${item.primaryDisplayText()}  ${item.affixes.joinToString(" · ") { "T${it.tier}${it.type.label}" }}",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = AmberGold,
-                                            fontWeight = FontWeight.Bold
+                                            fontSize = 9.sp,
+                                            lineHeight = 12.sp,
+                                            color = TextSecondary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -339,13 +357,13 @@ fun EquipmentPanel(
                     }
                 }
 
-                // Right Column: Selected Equipment Inspector & Affix Reforging Workbench
+                // Col 3: Selected Equipment Inspector & 2x2 Action Grid
                 PixelRpgFrame(
                     tier = RpgTier.CANVAS,
                     borderColor = selectedItem?.rarity?.color ?: SpireBorder,
                     accentStripeColor = selectedItem?.rarity?.color,
                     cutSize = 5.dp,
-                    modifier = Modifier.weight(0.95f).fillMaxHeight()
+                    modifier = Modifier.weight(1.02f).fillMaxHeight()
                 ) {
                     if (selectedItem == null) {
                         Box(modifier = Modifier.fillMaxSize().padding(14.dp), contentAlignment = Alignment.Center) {
