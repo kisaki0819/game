@@ -539,12 +539,9 @@ fun PixelVitalBar(
     }
 }
 
-/** Consumes all pointer events on full-screen modal scrims so touches never leak to controls beneath. */
-fun Modifier.consumeAllPointerEvents(): Modifier = pointerInput(Unit) {
-    awaitPointerEventScope {
-        while (true) {
-            val event = awaitPointerEvent()
-            event.changes.forEach { it.consume() }
-        }
-    }
-}
+/**
+ * Blocks pointer events on full-screen modal/overlay scrims from passing through to sibling
+ * controls rendered beneath (e.g. gameplay joysticks/HUD or camp background), without consuming
+ * child pointer changes so nested scrollables, sliders, and drag gestures work reliably.
+ */
+fun Modifier.consumeAllPointerEvents(): Modifier = pointerInput(Unit) {}
