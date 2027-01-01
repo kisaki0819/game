@@ -623,9 +623,9 @@ object SkillCatalog {
                 InRunShopOffer(
                     id = "m_relic_${relic.id}_${rng.nextInt(9999)}",
                     title = "【增益】${relic.name}",
-                    desc = "${relic.category} · ${relic.description}",
+                    desc = "${relic.category} · ${relic.desc}",
                     goldPrice = 460 + floor * 150,
-                    accentColor = relic.color,
+                    accentColor = relic.accentColor,
                     kind = MerchantOfferKind.RELIC_BUFF,
                     relic = relic
                 )

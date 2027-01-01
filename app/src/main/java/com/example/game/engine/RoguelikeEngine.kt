@@ -636,8 +636,8 @@ class RoguelikeEngine(
                 val r = offer.relic
                 ownedRelics.add(r)
                 applyRelicModifier(r, grantInstantHeal = true)
-                spawnBurst(playerX, playerY, r.color.toArgb(), 18)
-                showBanner("购入增益「${r.name}」 · ${r.description}")
+                spawnBurst(playerX, playerY, r.accentColor.toArgb(), 18)
+                showBanner("购入增益「${r.name}」 · ${r.desc}")
             }
             offer.enchantPlus > 0 -> {
                 val cur = activeWeapon
