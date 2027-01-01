@@ -56,18 +56,18 @@ import kotlin.math.hypot
 /** Single source of truth for combat control sizes and base anchor offsets (shared with KeybindEditorModal). */
 object CombatControlLayoutMetrics {
     const val MOVE_SIZE_DP = 126f
-    const val AIM_SIZE_DP = 104f
-    const val ULT_SIZE_DP = 60f
-    const val SKILL_SIZE_DP = 56f
+    const val AIM_SIZE_DP = 100f
+    const val ULT_SIZE_DP = 58f
+    const val SKILL_SIZE_DP = 54f
     const val DASH_SIZE_DP = 50f
 
-    const val AIM_BASE_X_DP = 8f
+    const val AIM_BASE_X_DP = 6f
     const val AIM_BASE_Y_DP = 0f
-    const val ULT_BASE_X_DP = 62f
-    const val ULT_BASE_Y_DP = -104f
-    const val SKILL_BASE_X_DP = 126f
-    const val SKILL_BASE_Y_DP = -60f
-    const val DASH_BASE_X_DP = 132f
+    const val ULT_BASE_X_DP = 76f
+    const val ULT_BASE_Y_DP = -114f
+    const val SKILL_BASE_X_DP = 136f
+    const val SKILL_BASE_Y_DP = -64f
+    const val DASH_BASE_X_DP = 138f
     const val DASH_BASE_Y_DP = -2f
 }
 

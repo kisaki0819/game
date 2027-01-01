@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -114,6 +115,7 @@ import kotlinx.coroutines.delay
 
 enum class LobbyTab(val label: String, val icon: ImageVector) {
     HEROES("角色", Icons.Default.Face),
+    SKILLS("技能", Icons.AutoMirrored.Filled.MenuBook),
     EQUIPMENT("装备", Icons.Default.Shield),
     TALENTS("天赋", Icons.Default.AutoAwesome),
     PETS("伙伴", Icons.Default.Pets),
@@ -124,6 +126,7 @@ enum class LobbyTab(val label: String, val icon: ImageVector) {
 
 private val CampDockTabs = listOf(
     LobbyTab.HEROES,
+    LobbyTab.SKILLS,
     LobbyTab.EQUIPMENT,
     LobbyTab.TALENTS,
     LobbyTab.PETS,
@@ -153,6 +156,7 @@ fun LobbyScreen(
     val savedRun by viewModel.savedRun.collectAsStateWithLifecycle()
     val equipmentState by viewModel.equipmentState.collectAsStateWithLifecycle()
     val petProgressState by viewModel.petProgressState.collectAsStateWithLifecycle()
+    val skillProgressState by viewModel.skillProgressState.collectAsStateWithLifecycle()
     val celebrationEvent by viewModel.celebrationEvent.collectAsStateWithLifecycle()
     val claimedAchievementIds by viewModel.claimedAchievementIds.collectAsStateWithLifecycle()
 
@@ -296,6 +300,11 @@ fun LobbyScreen(
                                 profile = profile,
                                 onSelectHero = { viewModel.selectOrUnlockHero(it) },
                                 onSelectSkin = { viewModel.selectOrUnlockSkin(it) }
+                            )
+                            LobbyTab.SKILLS -> SkillLoadoutPanel(
+                                profile = profile,
+                                skillProgress = skillProgressState,
+                                onEquipSkill = { heroId, skillId -> viewModel.equipHeroSkill(heroId, skillId) }
                             )
                             LobbyTab.EQUIPMENT -> EquipmentPanel(
                                 profile = profile,

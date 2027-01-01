@@ -364,6 +364,25 @@ class ExampleRobolectricTest {
             assertTrue("HUD icon $key should be >=8px", bmp.width >= 8 && bmp.height >= 8)
         }
     }
+
+    @Test
+    fun `skill progress state persists unlocked books and slot-typed hero loadouts across restarts`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = com.example.data.LocalSettingsAndSaveStore(context, "skill_commander")
+        store.updateSkillProgress { cur ->
+            cur.copy(
+                unlockedSkillIds = setOf("sk_thunder_emperor", "sk_iceya_absolute_zero"),
+                equippedSkill1ByHero = mapOf("iceya" to "sk_thunder_emperor"),
+                equippedSkill2ByHero = mapOf("iceya" to "sk_iceya_absolute_zero")
+            )
+        }
+        val reloaded = com.example.data.LocalSettingsAndSaveStore(context, "skill_commander")
+        val sp = reloaded.skillProgressState.value
+        assertEquals("sk_thunder_emperor", sp.equippedSkill1For("iceya").id)
+        assertEquals("sk_iceya_absolute_zero", sp.equippedSkill2For("iceya").id)
+        // Other hero must NOT inherit Iceya's exclusive ultimate
+        assertEquals("sk_blood_moon", sp.equippedSkill2For("lilith").id)
+    }
 }
 
 

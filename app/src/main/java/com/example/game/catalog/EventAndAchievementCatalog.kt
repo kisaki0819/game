@@ -174,7 +174,7 @@ object EventAndAchievementCatalog {
             tag = "献祭",
             narrative = "石台上刻着一行斑驳的小字：「想要好家伙？拿点血来换，别小气。」",
             options = listOf(
-                EventOption("[割破掌心] 失去 25% 生命", "随机掉落一把橙色传说武器", Color(0xFFFF2E63), EventOutcomeType.SACRIFICE_FOR_LEGENDARY),
+                EventOption("[割破掌心] 失去 30% 当前生命", "按当前层数概率换取随机武器", Color(0xFFFF2E63), EventOutcomeType.SACRIFICE_FOR_LEGENDARY),
                 EventOption("[拜一拜就走]", "回血 +25、金币 +80、魂晶 +10", Color(0xFFFFB830), EventOutcomeType.GAIN_GOLD_AND_SHARDS)
             )
         ),
@@ -192,14 +192,29 @@ object EventAndAchievementCatalog {
             id = "evt_cursed_vault",
             title = "上锁的暗金棺椁",
             tag = "高危",
-            narrative = "缝隙里透出刺眼的橙光，但里面明显有东西在挠棺材板。",
+            narrative = "缝隙里透出刺眼的微光，但里面明显有东西在挠棺材板。",
             options = listOf(
-                EventOption("[一脚踹开]", "掉落传说武器 + 18 魂晶，惊动 2 名精英怪", Color(0xFFFF2E63), EventOutcomeType.CURSED_TREASURE),
+                EventOption("[一脚踹开]", "按层数概率掉落武器 + 魂晶，惊动 2 名精英怪", Color(0xFFFF2E63), EventOutcomeType.CURSED_TREASURE),
                 EventOption("[接下悬赏]", "召唤悬赏精英，击败赚双倍积分与武器", Color(0xFF00F0FF), EventOutcomeType.SPAWN_ELITE_BOUNTY),
                 EventOption("[稳妥离开]", "攻击 +8%、生命上限 +12", Color(0xFF2EE59D), EventOutcomeType.BUY_RELIC_BOOST)
             )
         )
     )
+
+    fun describeEventWeaponOdds(floor: Int, isCursedVault: Boolean): String = if (!isCursedVault) {
+        when {
+            floor <= 2 -> "当前F$floor 概率：普通60% / 精良36% / 史诗4% / 传说0%"
+            floor <= 4 -> "当前F$floor 概率：普通20% / 精良58% / 史诗20% / 传说2%"
+            floor <= 6 -> "当前F$floor 概率：精良35% / 史诗55% / 传说10%"
+            else -> "当前F$floor 概率：精良10% / 史诗62% / 传说28%"
+        }
+    } else {
+        when {
+            floor <= 2 -> "当前F$floor 概率：普通55% / 精良40% / 史诗5% / 传说0%"
+            floor <= 5 -> "当前F$floor 概率：普通15% / 精良53% / 史诗27% / 传说5%"
+            else -> "当前F$floor 概率：精良20% / 史诗55% / 传说25%"
+        }
+    }
 
     /**
      * 20 balanced, tactical Roguelike buffs across 4 archetypes (攻击 / 生存 / 机动 / 元素).

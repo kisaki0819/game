@@ -16,6 +16,7 @@ import com.example.data.PetProgressState
 import com.example.data.PlayerControlSettings
 import com.example.data.RemotePeerPacket
 import com.example.data.SavedRunState
+import com.example.data.SkillProgressState
 import com.example.data.UserProfile
 import com.example.data.addDroppedEquipmentToStorage
 import com.example.game.catalog.EquipRarity
@@ -24,6 +25,8 @@ import com.example.game.catalog.EquipmentCatalog
 import com.example.game.catalog.EquipmentItem
 import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
+import com.example.game.catalog.SkillCatalog
+import com.example.game.catalog.SkillSlotType
 import com.example.game.engine.GameMode
 import com.example.game.engine.MetaBonuses
 import com.example.game.engine.RemoteTeammateRender
@@ -94,12 +97,61 @@ class MainViewModel(
     val petProgressState: StateFlow<PetProgressState> =
         settingsStore?.petProgressState ?: _fallbackPetProgress.asStateFlow()
 
+    private val _fallbackSkillProgress = MutableStateFlow(SkillProgressState())
+    val skillProgressState: StateFlow<SkillProgressState> =
+        settingsStore?.skillProgressState ?: _fallbackSkillProgress.asStateFlow()
+
     private fun updatePetProgress(transform: (PetProgressState) -> PetProgressState) {
         if (settingsStore != null) {
             settingsStore.updatePetProgress(transform)
         } else {
             _fallbackPetProgress.value = transform(_fallbackPetProgress.value)
         }
+    }
+
+    private fun updateSkillProgress(transform: (SkillProgressState) -> SkillProgressState) {
+        if (settingsStore != null) {
+            settingsStore.updateSkillProgress(transform)
+        } else {
+            _fallbackSkillProgress.value = transform(_fallbackSkillProgress.value)
+        }
+    }
+
+    /** Permanently unlocks a discovered Skill Book. Returns true if newly unlocked, false if duplicate. */
+    fun unlockSkillBook(skillId: String): Boolean {
+        val spec = SkillCatalog.allSkills.firstOrNull { it.id == skillId } ?: return false
+        if (!spec.isBookExclusive) return false
+        val already = skillId in skillProgressState.value.unlockedSkillIds
+        if (already) return false
+        updateSkillProgress { cur -> cur.copy(unlockedSkillIds = cur.unlockedSkillIds + skillId) }
+        emitCelebration(
+            kind = CelebrationKind.UNLOCK_OR_BUY,
+            title = "★ 永久解锁技能书！",
+            subtitle = "[${spec.rarity.label}] 《${spec.name}》",
+            accentColor = spec.rarity.color
+        )
+        return true
+    }
+
+    /** Equips an unlocked skill into its matching slot type (ACTIVE -> Slot 1, ULTIMATE -> Slot 2). */
+    fun equipHeroSkill(heroId: String, skillId: String) {
+        val spec = SkillCatalog.allSkills.firstOrNull { it.id == skillId } ?: return
+        if (!skillProgressState.value.isUnlocked(spec)) {
+            _statusToast.value = "尚未解锁《${spec.name}》技能书"
+            return
+        }
+        if (!SkillCatalog.canHeroEquip(spec, heroId)) {
+            _statusToast.value = "《${spec.name}》为其他角色专属"
+            return
+        }
+        updateSkillProgress { cur ->
+            if (spec.slotType == SkillSlotType.ULTIMATE) {
+                cur.copy(equippedSkill2ByHero = cur.equippedSkill2ByHero + (heroId to spec.id))
+            } else {
+                cur.copy(equippedSkill1ByHero = cur.equippedSkill1ByHero + (heroId to spec.id))
+            }
+        }
+        _statusToast.value = "已装配 ${spec.slotType.label}：《${spec.name}》"
     }
 
     private val _statusToast = MutableStateFlow<String?>(null)

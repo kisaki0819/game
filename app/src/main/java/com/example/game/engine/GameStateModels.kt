@@ -337,7 +337,11 @@ data class EnemyEntity(
     var hitSquashTimer: Float = 0f,
     var specialTimer: Float = 1.8f,
     var dashBurstTimer: Float = 0f,
-    var strafeSign: Float = 1f
+    var strafeSign: Float = 1f,
+    var stuckTimer: Float = 0f,
+    var lastNavX: Float = x,
+    var lastNavY: Float = y,
+    var navSign: Float = 1f
 )
 
 data class PetRuntime(
@@ -365,11 +369,13 @@ data class RemoteTeammateRender(
 
 data class InteractiveProp(
     val id: String,
-    val kind: String, // "chest", "shrine", "anvil", "portal"
+    val kind: String, // "chest", "shrine", "anvil", "merchant", "portal"
     val label: String,
     val x: Float,
     val y: Float,
-    var used: Boolean = false
+    var used: Boolean = false,
+    var remainingUses: Int = -1,
+    val maxUses: Int = -1
 )
 
 data class RunSummary(
@@ -409,7 +415,7 @@ data class HudSnapshot(
     val skill2CooldownRemaining: Float = 0f,
     val skill2CooldownTotal: Float = 9.5f,
     val dashCooldownRemaining: Float = 0f,
-    val dashCooldownTotal: Float = 2.8f,
+    val dashCooldownTotal: Float = 4.2f,
     val bossName: String? = null,
     val bossHp: Int = 0,
     val bossMaxHp: Int = 1,
@@ -443,7 +449,10 @@ data class HudSnapshot(
     val skillCdrReduction: Float = 0f,
     val petSpec: PetSpec = HeroCatalog.pets.first(),
     val petLevel: Int = 1,
-    val petSkinId: String = ""
+    val petSkinId: String = "",
+    val merchantRefreshRemaining: Int = 3,
+    val anvilUsesRemaining: Int = 0,
+    val anvilUsesMax: Int = 0
 )
 
 data class OffscreenWorldTarget(

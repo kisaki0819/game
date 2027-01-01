@@ -21,8 +21,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Icon
@@ -38,7 +38,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.InRunShopOffer
+import com.example.game.catalog.SkillCatalog
+import com.example.game.catalog.SkillSlotType
 import com.example.game.catalog.SkillSpec
 import com.example.ui.PixelRpgFrame
 import com.example.ui.RpgGameButton
@@ -54,18 +57,25 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 
 /**
- * Modal shown when the player picks up a dropped Skill Book or buys one from the in-run merchant.
- * Lets the player learn the rare skill and choose whether to replace Skill 1 or Ultimate (Skill 2).
+ * Modal shown when discovering or purchasing a rare Skill Book.
+ * Books unlock permanently for the out-of-run Skill Library and equip strictly by slot type
+ * (ACTIVE -> Slot 1, ULTIMATE -> Slot 2) when compatible with the current hero.
  */
 @Composable
 fun SkillBookLearnModal(
     newSkill: SkillSpec,
     currentSkill1: SkillSpec,
     currentSkill2: SkillSpec,
+    currentHeroId: String = "",
+    newlyUnlocked: Boolean = true,
     onReplaceSlot1: () -> Unit,
     onReplaceSlot2: () -> Unit,
     onDiscard: () -> Unit
 ) {
+    val compatible = currentHeroId.isBlank() || SkillCatalog.canHeroEquip(newSkill, currentHeroId)
+    val isUltimate = newSkill.slotType == SkillSlotType.ULTIMATE
+    val ownerHeroName = newSkill.heroId?.let { HeroCatalog.heroById(it).name }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -94,16 +104,20 @@ fun SkillBookLearnModal(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.MenuBook, contentDescription = "稀有技能书", tint = newSkill.rarity.color, modifier = Modifier.size(24.dp))
+                        Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = "稀有技能书", tint = newSkill.rarity.color, modifier = Modifier.size(24.dp))
                         Column {
                             Text(
-                                text = "发现稀世技能书！",
+                                text = if (newlyUnlocked) "★ 已永久解锁稀世技能书！" else "已拥有此秘籍 · 已返还魂晶",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = newSkill.rarity.color,
                                 fontWeight = FontWeight.Black
                             )
                             Text(
-                                text = "选择学习并替换当前任意技能槽位",
+                                text = when {
+                                    !compatible && ownerHeroName != null -> "此为【${ownerHeroName}专属】，可在营地「技能」中为该角色装配"
+                                    isUltimate -> "定位为【奥义】，仅可装配至奥义槽位（或收入技能库）"
+                                    else -> "定位为【主动技能】，仅可装配至技能槽 1（或收入技能库）"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
@@ -115,7 +129,7 @@ fun SkillBookLearnModal(
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
-                            text = newSkill.rarity.label,
+                            text = "${newSkill.rarity.label}·${newSkill.slotType.label}",
                             style = MaterialTheme.typography.labelMedium,
                             color = newSkill.rarity.color,
                             fontWeight = FontWeight.Bold,
@@ -138,7 +152,7 @@ fun SkillBookLearnModal(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = newSkill.name,
+                                text = if (ownerHeroName != null) "[$ownerHeroName] ${newSkill.name}" else "[通用] ${newSkill.name}",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = newSkill.accentColor,
                                 fontWeight = FontWeight.Black
@@ -164,50 +178,54 @@ fun SkillBookLearnModal(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CurrentSkillSlotCard(
-                        slotTitle = "当前技能一",
+                        slotTitle = "当前技能槽 1（主动）",
                         skill = currentSkill1,
-                        accent = CyberCyan,
+                        accent = if (compatible && !isUltimate) CyberCyan else SpireBorder,
                         modifier = Modifier.weight(1f)
                     )
                     CurrentSkillSlotCard(
-                        slotTitle = "当前奥义(技能二)",
+                        slotTitle = "当前奥义槽 2（终极）",
                         skill = currentSkill2,
-                        accent = AmberGold,
+                        accent = if (compatible && isUltimate) AmberGold else SpireBorder,
                         modifier = Modifier.weight(1f)
                     )
                 }
 
-                // Action buttons (>= 48.dp touch targets)
+                // Slot-typed action buttons (>= 48.dp touch targets)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    RpgGameButton(
-                        onClick = onReplaceSlot1,
-                        containerColor = CyberCyan,
-                        contentColor = SpireVoid,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("learn_replace_skill1_button")
-                    ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = "替换技能一", modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("替换 技能一", fontWeight = FontWeight.Bold)
+                    if (compatible && !isUltimate) {
+                        RpgGameButton(
+                            onClick = onReplaceSlot1,
+                            containerColor = CyberCyan,
+                            contentColor = SpireVoid,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("learn_replace_skill1_button")
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = "装备至技能槽1", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("立即装备到 技能槽1", fontWeight = FontWeight.Bold)
+                        }
                     }
-                    RpgGameButton(
-                        onClick = onReplaceSlot2,
-                        containerColor = AmberGold,
-                        contentColor = SpireVoid,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("learn_replace_skill2_button")
-                    ) {
-                        Icon(Icons.Default.Whatshot, contentDescription = "替换奥义", modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("替换 奥义", fontWeight = FontWeight.Bold)
+                    if (compatible && isUltimate) {
+                        RpgGameButton(
+                            onClick = onReplaceSlot2,
+                            containerColor = AmberGold,
+                            contentColor = SpireVoid,
+                            modifier = Modifier.weight(1f).height(48.dp).testTag("learn_replace_skill2_button")
+                        ) {
+                            Icon(Icons.Default.Whatshot, contentDescription = "装备至奥义槽2", modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("立即装备到 奥义槽2", fontWeight = FontWeight.Bold)
+                        }
                     }
                     OutlinedButton(
                         onClick = onDiscard,
                         border = BorderStroke(1.dp, SpireBorder),
                         modifier = Modifier.height(48.dp).testTag("discard_skill_book_button")
                     ) {
-                        Text("放弃", color = TextSecondary)
+                        Text(if (compatible) "仅收入技能库 (+30G)" else "收入技能库", color = TextPrimary)
                     }
                 }
             }
@@ -224,7 +242,7 @@ private fun CurrentSkillSlotCard(
 ) {
     Surface(
         color = SpireSurfaceElevated,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
         shape = RoundedCornerShape(10.dp),
         modifier = modifier
     ) {
@@ -250,12 +268,14 @@ private fun CurrentSkillSlotCard(
 }
 
 /**
- * In-run Gold Shop section where players can spend Gold to buy supplies or refresh for an ultra-rare Skill Book.
+ * Rebalanced in-run Gold Shop pane with capped refreshes (max 3 per floor) and F3+ ultra-rare Skill Books.
  */
 @Composable
 fun InRunMerchantShopPane(
     gold: Int,
     refreshCost: Int,
+    refreshesRemaining: Int = 3,
+    maxRefreshes: Int = 3,
     offers: List<InRunShopOffer>,
     onBuyOffer: (String) -> Unit,
     onRefreshShop: () -> Unit
@@ -274,12 +294,12 @@ fun InRunMerchantShopPane(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "金币 $gold G   秘籍刷新率 9%",
+                    text = "金币 $gold G · 秘籍 0.75%(F3+) · 剩余刷新 $refreshesRemaining/$maxRefreshes 次",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary
                 )
             }
-            val canRefresh = gold >= refreshCost
+            val canRefresh = refreshesRemaining > 0 && gold >= refreshCost
             OutlinedButton(
                 onClick = onRefreshShop,
                 enabled = canRefresh,
@@ -294,7 +314,7 @@ fun InRunMerchantShopPane(
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
-                    "刷新 (${refreshCost}G)",
+                    text = if (refreshesRemaining <= 0) "已达上限" else "刷新 (${refreshCost}G)",
                     color = if (canRefresh) CyberCyan else TextSecondary,
                     fontWeight = FontWeight.Bold
                 )

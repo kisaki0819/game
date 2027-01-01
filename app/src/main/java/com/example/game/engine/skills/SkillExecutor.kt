@@ -17,8 +17,10 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Modular active skill execution engine for all 14 skills (8 boosted hero signature skills +
- * 6 ultra-rare Skill Book exclusive skills), cleanly decoupled from RoguelikeEngine core loops.
+ * Modular active skill execution engine for all 22 skills:
+ * - 8 hero signature skills (4 actives + 4 buffed high-impact ultimates)
+ * - 6 universal Skill Book exclusive skills
+ * - 8 hero-exclusive Skill Book exclusive skills (1 legendary active + 1 mythic ultimate per hero)
  */
 object SkillExecutor {
 
@@ -35,7 +37,20 @@ object SkillExecutor {
             }
         }
 
+        fun clearEnemyBullets(radius: Float = Float.MAX_VALUE): Int {
+            return if (radius == Float.MAX_VALUE) {
+                val n = engine.projectiles.count { !it.fromPlayer }
+                engine.projectiles.removeAll { !it.fromPlayer }
+                n
+            } else {
+                val n = engine.projectiles.count { !it.fromPlayer && hypot(it.x - engine.playerX, it.y - engine.playerY) <= radius }
+                engine.projectiles.removeAll { !it.fromPlayer && hypot(it.x - engine.playerX, it.y - engine.playerY) <= radius }
+                n
+            }
+        }
+
         when (skill.id) {
+            // --- 4 DEFAULT ACTIVES ---
             "sk_phantom_slash" -> {
                 setActive(0.55f)
                 engine.invulnTimer = max(engine.invulnTimer, 0.72f)
@@ -60,37 +75,6 @@ object SkillExecutor {
                 engine.showBannerInternal("幻影闪斩 五重瞬杀！")
             }
 
-            "sk_sword_domain" -> {
-                setActive(4.0f)
-                engine.invulnTimer = max(engine.invulnTimer, 0.55f)
-                val dmg = (128 * atkMult).toInt()
-                for (k in 0 until 12) {
-                    val angle = engine.playerAimAngle + k * (PI.toFloat() * 2f / 12f)
-                    engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, angle, 185f, glow, 0.36f, 0.36f))
-                    engine.projectiles.add(
-                        Projectile(
-                            x = engine.playerX + cos(angle) * 24f,
-                            y = engine.playerY + sin(angle) * 24f,
-                            vx = cos(angle) * 900f,
-                            vy = sin(angle) * 900f,
-                            radius = 16f,
-                            damage = dmg,
-                            fromPlayer = true,
-                            colorHex = glow,
-                            life = 0.72f,
-                            piercing = true,
-                            frost = true,
-                            crit = true
-                        )
-                    )
-                }
-                engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 215f, (dmg * 0.85f).toInt(), glow, true)
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, glow, 26)
-                engine.addImpactShakeInternal(14f)
-                engine.triggerScreenFlashInternal(glow, 0.18f)
-                engine.showBannerInternal("剑域裁决 疾风爆发！")
-            }
-
             "sk_bullet_storm" -> {
                 setActive(5.5f)
                 val dmg = (56 * atkMult).toInt()
@@ -108,36 +92,6 @@ object SkillExecutor {
                 engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF4D6D.toInt(), 22)
                 engine.addImpactShakeInternal(8f)
                 engine.showBannerInternal("火力倾泻 12连追踪导弹！")
-            }
-
-            "sk_orbital_barrage" -> {
-                setActive(1.8f)
-                val dmg = (142 * atkMult).toInt()
-                val spreads = floatArrayOf(-0.42f, -0.21f, 0f, 0.21f, 0.42f)
-                val dists = floatArrayOf(190f, 235f, 275f, 235f, 190f)
-                for (i in spreads.indices) {
-                    val ang = engine.playerAimAngle + spreads[i]
-                    val tx = (engine.playerX + cos(ang) * dists[i]).coerceIn(engine.wallThickness + 28f, engine.worldWidth - engine.wallThickness - 28f)
-                    val ty = (engine.playerY + sin(ang) * dists[i]).coerceIn(engine.wallThickness + 28f, engine.worldHeight - engine.wallThickness - 28f)
-                    engine.projectiles.add(
-                        Projectile(
-                            x = engine.playerX, y = engine.playerY,
-                            vx = (tx - engine.playerX) / 0.54f,
-                            vy = (ty - engine.playerY) / 0.54f,
-                            radius = 15f, damage = dmg, fromPlayer = true,
-                            colorHex = 0xFFFF6B35.toInt(), life = 0.54f, maxLife = 0.54f,
-                            ignite = true, crit = true,
-                            motionKind = ProjectileMotionKind.LOB_ARC,
-                            startX = engine.playerX, startY = engine.playerY,
-                            targetX = tx, targetY = ty,
-                            explosionRadius = 142f
-                        )
-                    )
-                }
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF6B35.toInt(), 24)
-                engine.addImpactShakeInternal(12f, -cos(engine.playerAimAngle) * 9f, -sin(engine.playerAimAngle) * 9f)
-                engine.triggerScreenFlashInternal(0xFFFF6B35.toInt(), 0.16f)
-                engine.showBannerInternal("轨道炮轰 五连空袭！")
             }
 
             "sk_starfall_thunder" -> {
@@ -160,44 +114,10 @@ object SkillExecutor {
                 engine.showBannerInternal(if (hitCount > 0) "星陨雷狱 雷击 $hitCount 敌！" else "星陨雷狱！")
             }
 
-            "sk_blackhole_singularity" -> {
-                setActive(2.2f)
-                val cx = (engine.playerX + cos(engine.playerAimAngle) * 195f).coerceIn(engine.wallThickness + 44f, engine.worldWidth - engine.wallThickness - 44f)
-                val cy = (engine.playerY + sin(engine.playerAimAngle) * 195f).coerceIn(engine.wallThickness + 44f, engine.worldHeight - engine.wallThickness - 44f)
-                val dmg = (148 * atkMult).toInt()
-                var pulled = 0
-                for (enemy in engine.enemies.toList()) {
-                    if (enemy.hp <= 0) continue
-                    val dx = cx - enemy.x
-                    val dy = cy - enemy.y
-                    val dist = hypot(dx, dy)
-                    if (dist <= 350f) {
-                        if (!enemy.isBoss && dist > 18f) {
-                            val nx = (enemy.x + dx * 0.74f).coerceIn(engine.wallThickness + 24f, engine.worldWidth - engine.wallThickness - 24f)
-                            val ny = (enemy.y + dy * 0.74f).coerceIn(engine.wallThickness + 24f, engine.worldHeight - engine.wallThickness - 24f)
-                            if (!engine.collidesObstacleInternal(nx, ny, enemy.radius)) {
-                                enemy.x = nx
-                                enemy.y = ny
-                            }
-                        }
-                        engine.applyDamageToEnemyInternal(enemy, dmg, isCrit = true, frost = true, ignite = false, vampiric = false, hitAngle = atan2(enemy.y - cy, enemy.x - cx), knockForce = 90f, accentColorHex = 0xFFB366FF.toInt())
-                        engine.lightningBolts.add(LightningBoltFx(cx, cy, enemy.x, enemy.y, 0xFFE879F9.toInt(), 0.44f))
-                        pulled++
-                    }
-                }
-                engine.slashArcs.add(SlashArc(cx, cy, 0f, 220f, 0xFFB366FF.toInt(), 0.44f, 0.44f))
-                engine.slashArcs.add(SlashArc(cx, cy, PI.toFloat(), 150f, 0xFF00F0FF.toInt(), 0.38f, 0.38f))
-                engine.spawnBurstInternal(cx, cy, 0xFFB366FF.toInt(), 30)
-                engine.addImpactShakeInternal(15f)
-                engine.triggerScreenFlashInternal(0xFFB366FF.toInt(), 0.22f)
-                engine.showBannerInternal(if (pulled > 0) "黑洞奇点 坍缩 $pulled 敌！" else "黑洞奇点！")
-            }
-
             "sk_crimson_aegis" -> {
                 setActive(5.0f)
                 engine.shield = min(engine.maxShield, engine.shield + (engine.maxShield * 0.70f).toInt())
-                val removedBullets = engine.projectiles.count { !it.fromPlayer && hypot(it.x - engine.playerX, it.y - engine.playerY) < 320f }
-                engine.projectiles.removeAll { !it.fromPlayer && hypot(it.x - engine.playerX, it.y - engine.playerY) < 320f }
+                val removedBullets = clearEnemyBullets(320f)
                 val dmg = (84 * atkMult).toInt()
                 engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 245f, dmg, 0xFFFF2E63.toInt(), true)
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, 0f, 245f, 0xFFFF2E63.toInt(), 0.34f, 0.34f))
@@ -206,42 +126,162 @@ object SkillExecutor {
                 engine.showBannerInternal("猩红庇护 震碎 $removedBullets 弹幕！")
             }
 
-            "sk_blood_moon" -> {
-                setActive(3.0f)
-                val dmg = (132 * atkMult).toInt()
-                var hits = 0
-                for (enemy in engine.enemies.toList()) {
-                    if (enemy.hp <= 0) continue
-                    if (hypot(enemy.x - engine.playerX, enemy.y - engine.playerY) <= 295f) {
-                        val hitAngle = atan2(enemy.y - engine.playerY, enemy.x - engine.playerX)
-                        engine.applyDamageToEnemyInternal(enemy, dmg, isCrit = true, frost = false, ignite = true, vampiric = true, hitAngle = hitAngle, knockForce = 300f, accentColorHex = 0xFFFF2E63.toInt())
-                        hits++
-                    }
+            // --- 4 BUFFED DEFAULT ULTIMATES (22-24s CD, High Impact) ---
+            "sk_sword_domain" -> {
+                setActive(5.0f)
+                engine.invulnTimer = max(engine.invulnTimer, 0.90f)
+                val cleared = clearEnemyBullets(360f)
+                val dmg = (192 * atkMult).toInt()
+                for (k in 0 until 18) {
+                    val angle = engine.playerAimAngle + k * (PI.toFloat() * 2f / 18f)
+                    engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, angle, 245f, glow, 0.44f, 0.44f))
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX + cos(angle) * 26f,
+                            y = engine.playerY + sin(angle) * 26f,
+                            vx = cos(angle) * 940f,
+                            vy = sin(angle) * 940f,
+                            radius = 18f,
+                            damage = dmg,
+                            fromPlayer = true,
+                            colorHex = glow,
+                            life = 0.85f,
+                            piercing = true,
+                            frost = true,
+                            crit = true
+                        )
+                    )
                 }
-                for (k in 0 until 8) {
-                    val a = engine.playerAimAngle + k * (PI.toFloat() * 2f / 8f)
+                engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 290f, (dmg * 1.15f).toInt(), glow, true)
+                engine.spawnBurstInternal(engine.playerX, engine.playerY, glow, 36)
+                engine.addImpactShakeInternal(17f)
+                engine.triggerScreenFlashInternal(glow, 0.24f)
+                engine.showBannerInternal("剑域裁决！18剑灭阵 清弹$cleared！")
+            }
+
+            "sk_orbital_barrage" -> {
+                setActive(2.8f)
+                val dmg = (210 * atkMult).toInt()
+                val spreads = floatArrayOf(-0.64f, -0.48f, -0.32f, -0.16f, 0f, 0.16f, 0.32f, 0.48f, 0.64f)
+                val dists = floatArrayOf(180f, 230f, 280f, 215f, 305f, 215f, 280f, 230f, 180f)
+                for (i in spreads.indices) {
+                    val ang = engine.playerAimAngle + spreads[i]
+                    val tx = (engine.playerX + cos(ang) * dists[i]).coerceIn(engine.wallThickness + 28f, engine.worldWidth - engine.wallThickness - 28f)
+                    val ty = (engine.playerY + sin(ang) * dists[i]).coerceIn(engine.wallThickness + 28f, engine.worldHeight - engine.wallThickness - 28f)
                     engine.projectiles.add(
                         Projectile(
                             x = engine.playerX, y = engine.playerY,
-                            vx = cos(a) * 680f, vy = sin(a) * 680f,
-                            radius = 17f, damage = (dmg * 0.72f).toInt(), fromPlayer = true,
-                            colorHex = 0xFFFF2E63.toInt(), life = 0.58f,
+                            vx = (tx - engine.playerX) / 0.50f,
+                            vy = (ty - engine.playerY) / 0.50f,
+                            radius = 17f, damage = dmg, fromPlayer = true,
+                            colorHex = 0xFFFF6B35.toInt(), life = 0.50f, maxLife = 0.50f,
+                            ignite = true, crit = true,
+                            motionKind = ProjectileMotionKind.LOB_ARC,
+                            startX = engine.playerX, startY = engine.playerY,
+                            targetX = tx, targetY = ty,
+                            explosionRadius = 175f
+                        )
+                    )
+                }
+                for (k in 0 until 8) {
+                    val a = k * (PI.toFloat() * 2f / 8f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX, y = engine.playerY,
+                            vx = cos(a) * 650f, vy = sin(a) * 650f,
+                            radius = 11f, damage = (dmg * 0.58f).toInt(), fromPlayer = true,
+                            colorHex = 0xFFFFD166.toInt(), life = 1.25f, homing = true, ignite = true, crit = true
+                        )
+                    )
+                }
+                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF6B35.toInt(), 34)
+                engine.addImpactShakeInternal(16f, -cos(engine.playerAimAngle) * 12f, -sin(engine.playerAimAngle) * 12f)
+                engine.triggerScreenFlashInternal(0xFFFF6B35.toInt(), 0.24f)
+                engine.showBannerInternal("轨道炮轰！九连核爆空袭！")
+            }
+
+            "sk_blackhole_singularity" -> {
+                setActive(2.8f)
+                val cx = (engine.playerX + cos(engine.playerAimAngle) * 205f).coerceIn(engine.wallThickness + 44f, engine.worldWidth - engine.wallThickness - 44f)
+                val cy = (engine.playerY + sin(engine.playerAimAngle) * 205f).coerceIn(engine.wallThickness + 44f, engine.worldHeight - engine.wallThickness - 44f)
+                val dmg = (228 * atkMult).toInt()
+                var pulled = 0
+                for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
+                    val dx = cx - enemy.x
+                    val dy = cy - enemy.y
+                    val dist = hypot(dx, dy)
+                    if (dist <= 440f) {
+                        if (!enemy.isBoss && dist > 18f) {
+                            val nx = (enemy.x + dx * 0.80f).coerceIn(engine.wallThickness + 24f, engine.worldWidth - engine.wallThickness - 24f)
+                            val ny = (enemy.y + dy * 0.80f).coerceIn(engine.wallThickness + 24f, engine.worldHeight - engine.wallThickness - 24f)
+                            if (!engine.collidesObstacleInternal(nx, ny, enemy.radius)) {
+                                enemy.x = nx
+                                enemy.y = ny
+                            }
+                        }
+                        engine.applyDamageToEnemyInternal(enemy, dmg, isCrit = true, frost = true, ignite = false, vampiric = false, hitAngle = atan2(enemy.y - cy, enemy.x - cx), knockForce = 110f, accentColorHex = 0xFFB366FF.toInt())
+                        engine.lightningBolts.add(LightningBoltFx(cx, cy, enemy.x, enemy.y, 0xFFE879F9.toInt(), 0.52f))
+                        pulled++
+                    }
+                }
+                for (k in 0 until 12) {
+                    val a = k * (PI.toFloat() * 2f / 12f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = cx, y = cy,
+                            vx = cos(a) * 760f, vy = sin(a) * 760f,
+                            radius = 15f, damage = (dmg * 0.65f).toInt(), fromPlayer = true,
+                            colorHex = 0xFFE879F9.toInt(), life = 0.72f, piercing = true, frost = true, crit = true
+                        )
+                    )
+                }
+                engine.slashArcs.add(SlashArc(cx, cy, 0f, 270f, 0xFFB366FF.toInt(), 0.50f, 0.50f))
+                engine.slashArcs.add(SlashArc(cx, cy, PI.toFloat(), 195f, 0xFF00F0FF.toInt(), 0.44f, 0.44f))
+                engine.spawnBurstInternal(cx, cy, 0xFFB366FF.toInt(), 38)
+                engine.addImpactShakeInternal(18f)
+                engine.triggerScreenFlashInternal(0xFFB366FF.toInt(), 0.26f)
+                engine.showBannerInternal(if (pulled > 0) "黑洞奇点！引力坍缩 $pulled 敌！" else "黑洞奇点！")
+            }
+
+            "sk_blood_moon" -> {
+                setActive(4.0f)
+                val cleared = clearEnemyBullets(420f)
+                val dmg = (205 * atkMult).toInt()
+                var hits = 0
+                for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
+                    if (hypot(enemy.x - engine.playerX, enemy.y - engine.playerY) <= 370f) {
+                        val hitAngle = atan2(enemy.y - engine.playerY, enemy.x - engine.playerX)
+                        engine.applyDamageToEnemyInternal(enemy, dmg, isCrit = true, frost = false, ignite = true, vampiric = true, hitAngle = hitAngle, knockForce = 330f, accentColorHex = 0xFFFF2E63.toInt())
+                        hits++
+                    }
+                }
+                for (k in 0 until 16) {
+                    val a = engine.playerAimAngle + k * (PI.toFloat() * 2f / 16f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX, y = engine.playerY,
+                            vx = cos(a) * 740f, vy = sin(a) * 740f,
+                            radius = 19f, damage = (dmg * 0.78f).toInt(), fromPlayer = true,
+                            colorHex = 0xFFFF2E63.toInt(), life = 0.72f,
                             piercing = true, ignite = true, vampiric = true, crit = true
                         )
                     )
                 }
-                val healHp = min(engine.maxHp - engine.hp, 18 + hits * 10)
+                val healHp = min(engine.maxHp - engine.hp, 32 + hits * 14)
                 if (healHp > 0) engine.hp += healHp
-                engine.energy = min(engine.maxEnergy, engine.energy + 36 + hits * 12)
-                engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle, 280f, 0xFFFF2E63.toInt(), 0.40f, 0.40f))
-                engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle + PI.toFloat(), 215f, 0xFFFFB830.toInt(), 0.36f, 0.36f))
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF2E63.toInt(), 28)
-                engine.addImpactShakeInternal(14f)
-                engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.22f)
-                engine.showBannerInternal(if (hits > 0) "血月降临 汲取生命 +$healHp！" else "血月降临！")
+                engine.shield = min(engine.maxShield, engine.shield + (engine.maxShield * 0.50f).toInt())
+                engine.energy = min(engine.maxEnergy, engine.energy + 55 + hits * 14)
+                engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle, 340f, 0xFFFF2E63.toInt(), 0.46f, 0.46f))
+                engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle + PI.toFloat(), 265f, 0xFFFFB830.toInt(), 0.40f, 0.40f))
+                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF2E63.toInt(), 36)
+                engine.addImpactShakeInternal(17f)
+                engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.26f)
+                engine.showBannerInternal("血月降临！清弹$cleared 生命+$healHp！")
             }
 
-            // --- 6 ULTRA-RARE SKILL BOOK EXCLUSIVE SKILLS ---
+            // --- 6 UNIVERSAL SKILL BOOK EXCLUSIVE SKILLS ---
             "sk_astral_blades" -> {
                 setActive(2.2f)
                 val dmg = (92 * atkMult).toInt()
@@ -331,8 +371,7 @@ object SkillExecutor {
                 setActive(3.2f)
                 engine.invulnTimer = max(engine.invulnTimer, 1.1f)
                 engine.shield = engine.maxShield
-                val cleared = engine.projectiles.count { !it.fromPlayer }
-                engine.projectiles.removeAll { !it.fromPlayer }
+                val cleared = clearEnemyBullets()
                 val dmg = (165 * atkMult).toInt()
                 for (enemy in engine.enemies.toList()) {
                     if (enemy.hp <= 0) continue
@@ -352,73 +391,304 @@ object SkillExecutor {
             }
 
             "sk_phoenix_nova" -> {
-                setActive(3.5f)
-                val heal = (engine.maxHp * 0.35f).toInt().coerceAtLeast(25)
+                setActive(4.2f)
+                val cleared = clearEnemyBullets()
+                val heal = (engine.maxHp * 0.45f).toInt().coerceAtLeast(35)
                 engine.hp = min(engine.maxHp, engine.hp + heal)
-                val dmg = (135 * atkMult).toInt()
-                for (k in 0 until 16) {
-                    val a = k * (PI.toFloat() * 2f / 16f)
+                val dmg = (210 * atkMult).toInt()
+                for (k in 0 until 24) {
+                    val a = k * (PI.toFloat() * 2f / 24f)
                     engine.projectiles.add(
                         Projectile(
                             x = engine.playerX, y = engine.playerY,
-                            vx = cos(a) * 690f, vy = sin(a) * 690f,
-                            radius = 14f, damage = dmg, fromPlayer = true,
-                            colorHex = 0xFFFFB830.toInt(), life = 0.85f,
+                            vx = cos(a) * 740f, vy = sin(a) * 740f,
+                            radius = 16f, damage = dmg, fromPlayer = true,
+                            colorHex = 0xFFFFB830.toInt(), life = 1.0f,
                             piercing = k % 2 == 0, homing = k % 2 == 1, ignite = true, crit = true
                         )
                     )
                 }
-                engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 270f, dmg, 0xFFFFB830.toInt(), true)
-                engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, 0f, 270f, 0xFFFFB830.toInt(), 0.42f, 0.42f))
-                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFFB830.toInt(), 32)
-                engine.addImpactShakeInternal(14f)
-                engine.triggerScreenFlashInternal(0xFFFFB830.toInt(), 0.24f)
-                engine.showBannerInternal("炽凰涅槃 生命回复 +$heal！")
+                engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 340f, (dmg * 1.1f).toInt(), 0xFFFFB830.toInt(), true)
+                engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, 0f, 320f, 0xFFFFB830.toInt(), 0.48f, 0.48f))
+                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFFB830.toInt(), 40)
+                engine.addImpactShakeInternal(17f)
+                engine.triggerScreenFlashInternal(0xFFFFB830.toInt(), 0.28f)
+                engine.showBannerInternal("炽凰涅槃！清弹$cleared 生命+$heal！")
             }
 
             "sk_void_cataclysm" -> {
-                // Mythic ultimate: wipe ALL enemy bullets, pull enemies to center, detonate massive star collapse!
-                setActive(3.8f)
-                engine.invulnTimer = max(engine.invulnTimer, 1.2f)
-                engine.projectiles.removeAll { !it.fromPlayer }
+                setActive(4.5f)
+                engine.invulnTimer = max(engine.invulnTimer, 1.5f)
+                clearEnemyBullets()
                 val cx = (engine.playerX + cos(engine.playerAimAngle) * 160f)
                     .coerceIn(engine.wallThickness + 44f, engine.worldWidth - engine.wallThickness - 44f)
                 val cy = (engine.playerY + sin(engine.playerAimAngle) * 160f)
                     .coerceIn(engine.wallThickness + 44f, engine.worldHeight - engine.wallThickness - 44f)
-                val dmg = (245 * atkMult).toInt()
+                val dmg = (360 * atkMult).toInt()
                 var victims = 0
                 for (enemy in engine.enemies.toList()) {
                     if (enemy.hp <= 0) continue
                     if (!enemy.isBoss) {
-                        val nx = (enemy.x + (cx - enemy.x) * 0.72f).coerceIn(engine.wallThickness + 24f, engine.worldWidth - engine.wallThickness - 24f)
-                        val ny = (enemy.y + (cy - enemy.y) * 0.72f).coerceIn(engine.wallThickness + 24f, engine.worldHeight - engine.wallThickness - 24f)
+                        val nx = (enemy.x + (cx - enemy.x) * 0.78f).coerceIn(engine.wallThickness + 24f, engine.worldWidth - engine.wallThickness - 24f)
+                        val ny = (enemy.y + (cy - enemy.y) * 0.78f).coerceIn(engine.wallThickness + 24f, engine.worldHeight - engine.wallThickness - 24f)
                         if (!engine.collidesObstacleInternal(nx, ny, enemy.radius)) {
                             enemy.x = nx
                             enemy.y = ny
                         }
                     }
-                    engine.applyDamageToEnemyInternal(enemy, dmg, isCrit = true, frost = true, ignite = true, vampiric = true, hitAngle = atan2(enemy.y - cy, enemy.x - cx), knockForce = 320f, accentColorHex = 0xFFFF2E63.toInt())
-                    engine.lightningBolts.add(LightningBoltFx(cx, cy, enemy.x, enemy.y, 0xFFFF2E63.toInt(), 0.50f))
+                    engine.applyDamageToEnemyInternal(enemy, dmg, isCrit = true, frost = true, ignite = true, vampiric = true, hitAngle = atan2(enemy.y - cy, enemy.x - cx), knockForce = 350f, accentColorHex = 0xFFFF2E63.toInt())
+                    engine.lightningBolts.add(LightningBoltFx(cx, cy, enemy.x, enemy.y, 0xFFFF2E63.toInt(), 0.56f))
                     victims++
                 }
-                for (k in 0 until 12) {
-                    val a = k * (PI.toFloat() * 2f / 12f)
+                for (k in 0 until 18) {
+                    val a = k * (PI.toFloat() * 2f / 18f)
                     engine.projectiles.add(
                         Projectile(
                             x = cx, y = cy,
-                            vx = cos(a) * 820f, vy = sin(a) * 820f,
-                            radius = 18f, damage = (dmg * 0.6f).toInt(), fromPlayer = true,
-                            colorHex = 0xFFFF2E63.toInt(), life = 0.70f,
+                            vx = cos(a) * 860f, vy = sin(a) * 860f,
+                            radius = 20f, damage = (dmg * 0.65f).toInt(), fromPlayer = true,
+                            colorHex = 0xFFFF2E63.toInt(), life = 0.85f,
                             piercing = true, ignite = true, crit = true
                         )
                     )
                 }
-                engine.slashArcs.add(SlashArc(cx, cy, 0f, 320f, 0xFFFF2E63.toInt(), 0.48f, 0.48f))
-                engine.slashArcs.add(SlashArc(cx, cy, PI.toFloat(), 240f, 0xFFFFB830.toInt(), 0.44f, 0.44f))
-                engine.spawnBurstInternal(cx, cy, 0xFFFF2E63.toInt(), 36)
-                engine.addImpactShakeInternal(18f)
-                engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.28f)
-                engine.showBannerInternal("终焉星爆 湮灭 $victims 敌！")
+                engine.slashArcs.add(SlashArc(cx, cy, 0f, 360f, 0xFFFF2E63.toInt(), 0.54f, 0.54f))
+                engine.slashArcs.add(SlashArc(cx, cy, PI.toFloat(), 270f, 0xFFFFB830.toInt(), 0.48f, 0.48f))
+                engine.spawnBurstInternal(cx, cy, 0xFFFF2E63.toInt(), 42)
+                engine.addImpactShakeInternal(20f)
+                engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.30f)
+                engine.showBannerInternal("终焉星爆！湮灭 $victims 敌！")
+            }
+
+            // --- 8 HERO-EXCLUSIVE SKILL BOOKS ---
+            "sk_iceya_glacial_rift" -> {
+                setActive(0.85f)
+                engine.invulnTimer = max(engine.invulnTimer, 0.90f)
+                engine.dashDirX = cos(engine.playerAimAngle)
+                engine.dashDirY = sin(engine.playerAimAngle)
+                engine.dashActiveTimer = 0.28f
+                val dmg = (145 * atkMult).toInt()
+                for (i in -4..4) {
+                    val a = engine.playerAimAngle + i * 0.16f
+                    engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, a, 200f, 0xFF38BDF8.toInt(), 0.36f, 0.36f))
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX, y = engine.playerY,
+                            vx = cos(a) * 900f, vy = sin(a) * 900f,
+                            radius = 16f, damage = dmg, fromPlayer = true,
+                            colorHex = 0xFF67E8F9.toInt(), life = 0.78f,
+                            piercing = true, frost = true, crit = true
+                        )
+                    )
+                }
+                engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 240f, dmg, 0xFF38BDF8.toInt(), true)
+                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFF67E8F9.toInt(), 28)
+                engine.addImpactShakeInternal(14f)
+                engine.triggerScreenFlashInternal(0xFF38BDF8.toInt(), 0.18f)
+                engine.showBannerInternal("极冰次元斩！九刃冰裂！")
+            }
+
+            "sk_iceya_absolute_zero" -> {
+                setActive(4.5f)
+                engine.invulnTimer = max(engine.invulnTimer, 1.6f)
+                val cleared = clearEnemyBullets()
+                val dmg = (330 * atkMult).toInt()
+                for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
+                    enemy.slowTimer = max(enemy.slowTimer, 5.5f)
+                    engine.applyDamageToEnemyInternal(enemy, dmg, isCrit = true, frost = true, ignite = false, vampiric = false, hitAngle = atan2(enemy.y - engine.playerY, enemy.x - engine.playerX), knockForce = 220f, accentColorHex = 0xFF67E8F9.toInt())
+                    engine.lightningBolts.add(LightningBoltFx(engine.playerX, engine.playerY, enemy.x, enemy.y, 0xFF67E8F9.toInt(), 0.50f))
+                }
+                for (k in 0 until 20) {
+                    val a = k * (PI.toFloat() * 2f / 20f)
+                    engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, a, 320f, 0xFF67E8F9.toInt(), 0.52f, 0.52f))
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX + cos(a) * 28f, y = engine.playerY + sin(a) * 28f,
+                            vx = cos(a) * 940f, vy = sin(a) * 940f,
+                            radius = 18f, damage = (dmg * 0.7f).toInt(), fromPlayer = true,
+                            colorHex = 0xFFBAE6FD.toInt(), life = 0.92f, piercing = true, frost = true, crit = true
+                        )
+                    )
+                }
+                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFF67E8F9.toInt(), 42)
+                engine.addImpactShakeInternal(19f)
+                engine.triggerScreenFlashInternal(0xFF67E8F9.toInt(), 0.28f)
+                engine.showBannerInternal("霜月零度绝界！全屏冰封 清弹$cleared！")
+            }
+
+            "sk_lumina_drone_array" -> {
+                setActive(6.0f)
+                val dmg = (96 * atkMult).toInt()
+                for (k in 0 until 14) {
+                    val a = k * (PI.toFloat() * 2f / 14f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX, y = engine.playerY,
+                            vx = cos(a) * 760f, vy = sin(a) * 760f,
+                            radius = 12f, damage = dmg, fromPlayer = true,
+                            colorHex = 0xFFFF7A45.toInt(), life = 1.25f, homing = true, ignite = k % 2 == 0, crit = true
+                        )
+                    )
+                }
+                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF7A45.toInt(), 26)
+                engine.addImpactShakeInternal(11f)
+                engine.showBannerInternal("相位浮游炮阵！14连激光齐射！")
+            }
+
+            "sk_lumina_supernova_strike" -> {
+                setActive(6.0f)
+                val cleared = clearEnemyBullets()
+                val dmg = (310 * atkMult).toInt()
+                for (i in 0 until 10) {
+                    val ang = engine.playerAimAngle + (i - 4.5f) * 0.24f
+                    val dist = 160f + (i % 3) * 85f
+                    val tx = (engine.playerX + cos(ang) * dist).coerceIn(engine.wallThickness + 30f, engine.worldWidth - engine.wallThickness - 30f)
+                    val ty = (engine.playerY + sin(ang) * dist).coerceIn(engine.wallThickness + 30f, engine.worldHeight - engine.wallThickness - 30f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX, y = engine.playerY,
+                            vx = (tx - engine.playerX) / 0.48f, vy = (ty - engine.playerY) / 0.48f,
+                            radius = 20f, damage = dmg, fromPlayer = true,
+                            colorHex = 0xFFFFB830.toInt(), life = 0.48f, maxLife = 0.48f,
+                            ignite = true, crit = true,
+                            motionKind = ProjectileMotionKind.LOB_ARC,
+                            startX = engine.playerX, startY = engine.playerY,
+                            targetX = tx, targetY = ty,
+                            explosionRadius = 195f
+                        )
+                    )
+                }
+                engine.energy = engine.maxEnergy
+                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFFB830.toInt(), 42)
+                engine.addImpactShakeInternal(20f)
+                engine.triggerScreenFlashInternal(0xFFFFB830.toInt(), 0.28f)
+                engine.showBannerInternal("超新星轨道天罚！十连核爆 清弹$cleared！")
+            }
+
+            "sk_nova_astral_matrix" -> {
+                setActive(2.4f)
+                val dmg = (152 * atkMult).toInt()
+                for (k in 0 until 12) {
+                    val a = k * (PI.toFloat() * 2f / 12f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX, y = engine.playerY,
+                            vx = cos(a) * 740f, vy = sin(a) * 740f,
+                            radius = 13f, damage = dmg, fromPlayer = true,
+                            colorHex = 0xFFC084FC.toInt(), life = 1.05f, homing = true, frost = true, crit = true
+                        )
+                    )
+                }
+                for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
+                    if (hypot(enemy.x - engine.playerX, enemy.y - engine.playerY) <= 420f) {
+                        engine.applyDamageToEnemyInternal(enemy, dmg, isCrit = true, frost = true, ignite = false, vampiric = false, hitAngle = atan2(enemy.y - engine.playerY, enemy.x - engine.playerX), knockForce = 200f, accentColorHex = 0xFFC084FC.toInt())
+                        engine.lightningBolts.add(LightningBoltFx(engine.playerX, engine.playerY, enemy.x, enemy.y, 0xFFE879F9.toInt(), 0.42f))
+                    }
+                }
+                engine.energy = min(engine.maxEnergy, engine.energy + 80)
+                engine.addImpactShakeInternal(14f)
+                engine.triggerScreenFlashInternal(0xFFC084FC.toInt(), 0.20f)
+                engine.showBannerInternal("星辰脉冲矩阵！星能暴充！")
+            }
+
+            "sk_nova_akashic_galaxy" -> {
+                setActive(4.5f)
+                engine.invulnTimer = max(engine.invulnTimer, 1.5f)
+                val cleared = clearEnemyBullets()
+                engine.shield = engine.maxShield
+                engine.energy = engine.maxEnergy
+                val cx = engine.playerX
+                val cy = engine.playerY
+                val dmg = (340 * atkMult).toInt()
+                for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
+                    if (!enemy.isBoss) {
+                        val nx = (enemy.x + (cx - enemy.x) * 0.55f).coerceIn(engine.wallThickness + 24f, engine.worldWidth - engine.wallThickness - 24f)
+                        val ny = (enemy.y + (cy - enemy.y) * 0.55f).coerceIn(engine.wallThickness + 24f, engine.worldHeight - engine.wallThickness - 24f)
+                        if (!engine.collidesObstacleInternal(nx, ny, enemy.radius)) {
+                            enemy.x = nx
+                            enemy.y = ny
+                        }
+                    }
+                    engine.applyDamageToEnemyInternal(enemy, dmg, isCrit = true, frost = true, ignite = true, vampiric = false, hitAngle = atan2(enemy.y - cy, enemy.x - cx), knockForce = 220f, accentColorHex = 0xFFE879F9.toInt())
+                    engine.lightningBolts.add(LightningBoltFx(enemy.x, enemy.y - 280f, enemy.x, enemy.y, 0xFFE879F9.toInt(), 0.55f))
+                }
+                for (k in 0 until 22) {
+                    val a = k * (PI.toFloat() * 2f / 22f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = cx, y = cy,
+                            vx = cos(a) * 800f, vy = sin(a) * 800f,
+                            radius = 16f, damage = (dmg * 0.65f).toInt(), fromPlayer = true,
+                            colorHex = 0xFFE879F9.toInt(), life = 1.0f, piercing = true, homing = k % 2 == 0, frost = true, crit = true
+                        )
+                    )
+                }
+                engine.slashArcs.add(SlashArc(cx, cy, 0f, 360f, 0xFFE879F9.toInt(), 0.55f, 0.55f))
+                engine.spawnBurstInternal(cx, cy, 0xFFE879F9.toInt(), 42)
+                engine.addImpactShakeInternal(20f)
+                engine.triggerScreenFlashInternal(0xFFE879F9.toInt(), 0.28f)
+                engine.showBannerInternal("阿卡西终焉星河！清弹$cleared 双满回复！")
+            }
+
+            "sk_lilith_crimson_thorns" -> {
+                setActive(4.5f)
+                val cleared = clearEnemyBullets(350f)
+                engine.shield = min(engine.maxShield, engine.shield + (engine.maxShield * 0.55f).toInt())
+                val dmg = (142 * atkMult).toInt()
+                for (k in 0 until 10) {
+                    val a = engine.playerAimAngle + k * (PI.toFloat() * 2f / 10f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX, y = engine.playerY,
+                            vx = cos(a) * 760f, vy = sin(a) * 760f,
+                            radius = 16f, damage = dmg, fromPlayer = true,
+                            colorHex = 0xFFFF2E63.toInt(), life = 0.78f,
+                            piercing = true, ignite = true, vampiric = true, crit = true
+                        )
+                    )
+                }
+                engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 285f, dmg, 0xFFFF2E63.toInt(), true)
+                engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle, 265f, 0xFFFF2E63.toInt(), 0.38f, 0.38f))
+                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF2E63.toInt(), 28)
+                engine.addImpactShakeInternal(13f)
+                engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.20f)
+                engine.showBannerInternal("绯红荆棘收割！震碎 $cleared 弹幕！")
+            }
+
+            "sk_lilith_eternal_requiem" -> {
+                setActive(5.0f)
+                engine.invulnTimer = max(engine.invulnTimer, 1.4f)
+                val cleared = clearEnemyBullets()
+                val heal = (engine.maxHp * 0.45f).toInt().coerceAtLeast(40)
+                engine.hp = min(engine.maxHp, engine.hp + heal)
+                engine.shield = engine.maxShield
+                val dmg = (335 * atkMult).toInt()
+                for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
+                    engine.applyDamageToEnemyInternal(enemy, dmg, isCrit = true, frost = false, ignite = true, vampiric = true, hitAngle = atan2(enemy.y - engine.playerY, enemy.x - engine.playerX), knockForce = 300f, accentColorHex = 0xFFFF1E56.toInt())
+                    engine.lightningBolts.add(LightningBoltFx(engine.playerX, engine.playerY, enemy.x, enemy.y, 0xFFFF1E56.toInt(), 0.50f))
+                }
+                for (k in 0 until 20) {
+                    val a = k * (PI.toFloat() * 2f / 20f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX, y = engine.playerY,
+                            vx = cos(a) * 800f, vy = sin(a) * 800f,
+                            radius = 20f, damage = (dmg * 0.72f).toInt(), fromPlayer = true,
+                            colorHex = 0xFFFF1E56.toInt(), life = 0.85f,
+                            piercing = true, ignite = true, vampiric = true, crit = true
+                        )
+                    )
+                }
+                engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, 0f, 360f, 0xFFFF1E56.toInt(), 0.52f, 0.52f))
+                engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, PI.toFloat(), 280f, 0xFFFFB830.toInt(), 0.46f, 0.46f))
+                engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF1E56.toInt(), 42)
+                engine.addImpactShakeInternal(20f)
+                engine.triggerScreenFlashInternal(0xFFFF1E56.toInt(), 0.28f)
+                engine.showBannerInternal("永夜血月葬歌！清弹$cleared 生命+$heal 满盾！")
             }
         }
     }

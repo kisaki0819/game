@@ -128,7 +128,9 @@ data class SavedRunState(
     val pendingSkillBookId: String = "",
     val activeEventId: String = "",
     val usedPropKinds: List<String> = emptyList(),
-    val merchantRefreshCount: Int = 0
+    val merchantRefreshCount: Int = 0,
+    val anvilRemainingUses: Int = -1,
+    val anvilMaxUses: Int = -1
 ) {
     val gameMode: GameMode
         get() = GameMode.entries.firstOrNull { it.name == modeName } ?: GameMode.ENDLESS
@@ -141,6 +143,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     private val equipKey = "equipment_state_$userId"
     private val claimedAchKey = "claimed_ach_$userId"
     private val petProgressKey = "pet_progress_$userId"
+    private val skillProgressKey = "skill_progress_$userId"
 
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<PlayerControlSettings> = _settings.asStateFlow()
@@ -156,6 +159,57 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
 
     private val _petProgressState = MutableStateFlow(loadPetProgress())
     val petProgressState: StateFlow<PetProgressState> = _petProgressState.asStateFlow()
+
+    private val _skillProgressState = MutableStateFlow(loadSkillProgress())
+    val skillProgressState: StateFlow<SkillProgressState> = _skillProgressState.asStateFlow()
+
+    fun updateSkillProgress(transform: (SkillProgressState) -> SkillProgressState) {
+        val next = transform(_skillProgressState.value)
+        _skillProgressState.value = next
+        persistSkillProgress(next)
+    }
+
+    private fun persistSkillProgress(s: SkillProgressState) {
+        val obj = JSONObject().apply {
+            put("unlockedSkillIds", JSONArray(s.unlockedSkillIds.toList()))
+            val s1 = JSONObject()
+            for ((k, v) in s.equippedSkill1ByHero) s1.put(k, v)
+            put("equippedSkill1ByHero", s1)
+            val s2 = JSONObject()
+            for ((k, v) in s.equippedSkill2ByHero) s2.put(k, v)
+            put("equippedSkill2ByHero", s2)
+        }
+        prefs.edit().putString(skillProgressKey, obj.toString()).apply()
+    }
+
+    private fun loadSkillProgress(): SkillProgressState {
+        val raw = prefs.getString(skillProgressKey, null) ?: return SkillProgressState()
+        return runCatching {
+            val o = JSONObject(raw)
+            val unlocked = o.optJSONArray("unlockedSkillIds").toStringList().toSet()
+            val s1 = mutableMapOf<String, String>()
+            val s1Obj = o.optJSONObject("equippedSkill1ByHero")
+            if (s1Obj != null) {
+                val keys = s1Obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = s1Obj.optString(k, "")
+                    if (v.isNotEmpty()) s1[k] = v
+                }
+            }
+            val s2 = mutableMapOf<String, String>()
+            val s2Obj = o.optJSONObject("equippedSkill2ByHero")
+            if (s2Obj != null) {
+                val keys = s2Obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = s2Obj.optString(k, "")
+                    if (v.isNotEmpty()) s2[k] = v
+                }
+            }
+            SkillProgressState(unlocked, s1, s2)
+        }.getOrDefault(SkillProgressState())
+    }
 
     fun updatePetProgress(transform: (PetProgressState) -> PetProgressState) {
         val next = transform(_petProgressState.value)
@@ -383,6 +437,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("activeEventId", r.activeEventId)
             put("usedPropKinds", JSONArray(r.usedPropKinds))
             put("merchantRefreshCount", r.merchantRefreshCount)
+            put("anvilRemainingUses", r.anvilRemainingUses)
+            put("anvilMaxUses", r.anvilMaxUses)
         }
         prefs.edit().putString(saveKey, obj.toString()).apply()
     }
@@ -447,7 +503,9 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 pendingSkillBookId = o.optString("pendingSkillBookId", ""),
                 activeEventId = o.optString("activeEventId", ""),
                 usedPropKinds = o.optJSONArray("usedPropKinds").toStringList(),
-                merchantRefreshCount = o.optInt("merchantRefreshCount", 0).coerceAtLeast(0)
+                merchantRefreshCount = o.optInt("merchantRefreshCount", 0).coerceAtLeast(0),
+                anvilRemainingUses = o.optInt("anvilRemainingUses", -1),
+                anvilMaxUses = o.optInt("anvilMaxUses", -1)
             )
         }.getOrNull()
     }
@@ -594,6 +652,35 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
 
     companion object {
         private const val PREFS_NAME = "spireblade_settings_and_runs"
+    }
+}
+
+data class SkillProgressState(
+    val unlockedSkillIds: Set<String> = emptySet(),
+    val equippedSkill1ByHero: Map<String, String> = emptyMap(),
+    val equippedSkill2ByHero: Map<String, String> = emptyMap()
+) {
+    fun isUnlocked(skill: com.example.game.catalog.SkillSpec): Boolean =
+        !skill.isBookExclusive || skill.id in unlockedSkillIds
+
+    fun equippedSkill1For(heroId: String): com.example.game.catalog.SkillSpec {
+        val savedId = equippedSkill1ByHero[heroId]
+        val spec = savedId?.let { com.example.game.catalog.SkillCatalog.byId(it) }
+        return if (spec != null &&
+            isUnlocked(spec) &&
+            spec.slotType == com.example.game.catalog.SkillSlotType.ACTIVE &&
+            com.example.game.catalog.SkillCatalog.canHeroEquip(spec, heroId)
+        ) spec else com.example.game.catalog.SkillCatalog.defaultSkill1ForHero(heroId)
+    }
+
+    fun equippedSkill2For(heroId: String): com.example.game.catalog.SkillSpec {
+        val savedId = equippedSkill2ByHero[heroId]
+        val spec = savedId?.let { com.example.game.catalog.SkillCatalog.byId(it) }
+        return if (spec != null &&
+            isUnlocked(spec) &&
+            spec.slotType == com.example.game.catalog.SkillSlotType.ULTIMATE &&
+            com.example.game.catalog.SkillCatalog.canHeroEquip(spec, heroId)
+        ) spec else com.example.game.catalog.SkillCatalog.defaultSkill2ForHero(heroId)
     }
 }
 

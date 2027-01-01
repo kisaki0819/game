@@ -37,6 +37,8 @@ import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
@@ -58,7 +60,10 @@ class RoguelikeEngine(
     private val onAutoSave: ((SavedRunState) -> Unit)? = null,
     private val onEquipmentDropped: ((EquipmentItem) -> Unit)? = null,
     val petLevel: Int = 1,
-    val petSkinId: String = ""
+    val petSkinId: String = "",
+    private val initialSkill1Id: String = "",
+    private val initialSkill2Id: String = "",
+    private val onSkillBookUnlocked: ((SkillSpec) -> Boolean)? = null
 ) {
     var worldWidth = 1520f
     var worldHeight = 960f
@@ -89,8 +94,14 @@ class RoguelikeEngine(
     var skillActiveTimer = 0f
     var skill2Cooldown = 0f
     var skill2ActiveTimer = 0f
-    var equippedSkill1: SkillSpec = SkillCatalog.defaultSkill1ForHero(hero.id)
-    var equippedSkill2: SkillSpec = SkillCatalog.defaultSkill2ForHero(hero.id)
+    var equippedSkill1: SkillSpec = initialSkill1Id.takeIf { it.isNotBlank() }
+        ?.let { SkillCatalog.byId(it) }
+        ?.takeIf { it.slotType == com.example.game.catalog.SkillSlotType.ACTIVE && SkillCatalog.canHeroEquip(it, hero.id) }
+        ?: SkillCatalog.defaultSkill1ForHero(hero.id)
+    var equippedSkill2: SkillSpec = initialSkill2Id.takeIf { it.isNotBlank() }
+        ?.let { SkillCatalog.byId(it) }
+        ?.takeIf { it.slotType == com.example.game.catalog.SkillSlotType.ULTIMATE && SkillCatalog.canHeroEquip(it, hero.id) }
+        ?: SkillCatalog.defaultSkill2ForHero(hero.id)
     var dashCooldown = 0f
     var dashActiveTimer = 0f
     var dashDirX = 1f
@@ -205,10 +216,13 @@ class RoguelikeEngine(
     val remoteTeammates = mutableListOf<RemoteTeammateRender>()
     private val teammateFireTimers = HashMap<String, Float>()
     var pendingSkillBook: SkillSpec? = null
-    var merchantOffers: MutableList<InRunShopOffer> = SkillCatalog.generateInRunMerchantStock(1, rng).toMutableList()
+    var pendingSkillBookNewlyUnlocked: Boolean = true
+    var merchantOffers: MutableList<InRunShopOffer> = SkillCatalog.generateInRunMerchantStock(1, rng, hero.id).toMutableList()
     var merchantRefreshCount: Int = 0
     val merchantRefreshCost: Int
-        get() = 35 + merchantRefreshCount * 20
+        get() = ((180 + floor * 45) * 1.75.pow(merchantRefreshCount)).roundToInt()
+    private var savedAnvilRemainingUses: Int = -1
+    private var savedAnvilMaxUses: Int = -1
 
     val skinSpec = HeroCatalog.skinById(skinId)
     val resolvedPetLevel: Int = (savedState?.petLevel ?: petLevel).coerceIn(1, 15)
@@ -370,7 +384,9 @@ class RoguelikeEngine(
         pendingSkillBookId = pendingSkillBook?.id ?: "",
         activeEventId = activeEvent?.id ?: "",
         usedPropKinds = usedPropKinds.toList(),
-        merchantRefreshCount = merchantRefreshCount
+        merchantRefreshCount = merchantRefreshCount,
+        anvilRemainingUses = props.firstOrNull { it.kind == "anvil" }?.remainingUses ?: -1,
+        anvilMaxUses = props.firstOrNull { it.kind == "anvil" }?.maxUses ?: -1
     )
 
     fun triggerAutoSave() {
@@ -435,6 +451,8 @@ class RoguelikeEngine(
         }
 
         // Rebuild exact floor layout & state
+        savedAnvilRemainingUses = s.anvilRemainingUses
+        savedAnvilMaxUses = s.anvilMaxUses
         val forcedLayout = MapLayoutKind.entries.getOrNull(s.mapLayoutIndex) ?: MapLayoutKind.FOUR_PILLARS
         setupFloor(
             targetFloor = floor,
@@ -493,7 +511,7 @@ class RoguelikeEngine(
         if (skillPoseTimer <= 0f) {
             playerActionState = PlayerActionState.DASH
         }
-        dashCooldown = (2.8f * (1f - relicDashCdrBonus).coerceAtLeast(0.50f))
+        dashCooldown = (4.2f * (1f - relicDashCdrBonus).coerceAtLeast(0.50f))
         invulnTimer = max(invulnTimer, 0.28f + relicDashCdrBonus * 0.18f)
         spawnBurst(playerX, playerY, HeroCatalog.skinById(skinId).palette.glow, 10)
     }
@@ -522,7 +540,18 @@ class RoguelikeEngine(
 
     fun learnPendingSkillBook(slotIndex: Int) {
         val book = pendingSkillBook ?: return
-        if (slotIndex == 1) {
+        if (!SkillCatalog.canHeroEquip(book, hero.id)) {
+            showBanner("《${book.name}》为其他角色专属，已永久存入技能库")
+            pendingSkillBook = null
+            isPaused = false
+            triggerAutoSave()
+            return
+        }
+        val requiredSlot = if (book.slotType == com.example.game.catalog.SkillSlotType.ULTIMATE) 2 else 1
+        if (slotIndex != requiredSlot) {
+            return
+        }
+        if (requiredSlot == 1) {
             equippedSkill1 = book
             skillCooldown = 0f
             skillActiveTimer = 0f
@@ -535,7 +564,7 @@ class RoguelikeEngine(
         isPaused = false
         spawnBurst(playerX, playerY, book.accentColor.toArgb(), 26)
         triggerScreenFlash(book.accentColor.toArgb(), 0.20f)
-        showBanner("★ 习得技能 [${book.rarity.label}] ${book.name}（替换槽位$slotIndex）！")
+        showBanner("★ 装备技能 [${book.rarity.label}] ${book.name}（已永久解锁）！")
         triggerAutoSave()
     }
 
@@ -543,9 +572,8 @@ class RoguelikeEngine(
         val book = pendingSkillBook ?: return
         pendingSkillBook = null
         isPaused = false
-        gold += 45
-        runShards += 8
-        showBanner("分解秘籍《${book.name}》，获得 +45金 +8魂晶")
+        gold += 30
+        showBanner("《${book.name}》已收入技能库（营地随时切换，+30金）")
         triggerAutoSave()
     }
 
@@ -560,19 +588,28 @@ class RoguelikeEngine(
         gold -= offer.goldPrice
         merchantOffers[idx] = offer.copy(sold = true)
         if (offer.skillBook != null) {
+            val isNew = onSkillBookUnlocked?.invoke(offer.skillBook) ?: true
+            pendingSkillBookNewlyUnlocked = isNew
+            if (!isNew) {
+                val refund = SkillCatalog.duplicateRefundShards(offer.skillBook.rarity)
+                runShards += refund
+                showBanner("已拥有《${offer.skillBook.name}》· 返还 +$refund 魂晶")
+            }
             pendingSkillBook = offer.skillBook
             isPaused = true
             spawnBurst(playerX, playerY, offer.skillBook.accentColor.toArgb(), 24)
-            showBanner("★ 购得秘籍《${offer.skillBook.name}》！请选择替换技能槽")
+            if (isNew) showBanner("★ 永久解锁秘籍《${offer.skillBook.name}》！")
         } else {
             val parts = mutableListOf<String>()
-            if (offer.healAmount > 0) {
-                hp = min(maxHp, hp + offer.healAmount)
-                parts.add("生命+${offer.healAmount}")
+            val healGain = if (offer.healPct > 0f) (maxHp * offer.healPct).roundToInt().coerceIn(35, 95) else offer.healAmount
+            if (healGain > 0) {
+                hp = min(maxHp, hp + healGain)
+                parts.add("生命+$healGain")
             }
-            if (offer.shieldAmount > 0) {
-                shield = min(maxShield, shield + offer.shieldAmount)
-                parts.add("护盾回满")
+            val shieldGain = if (offer.shieldPct > 0f) (maxShield * offer.shieldPct).roundToInt().coerceAtLeast(15) else offer.shieldAmount
+            if (shieldGain > 0) {
+                shield = min(maxShield, shield + shieldGain)
+                parts.add("护盾+$shieldGain")
             }
             if (offer.energyAmount > 0) {
                 energy = min(maxEnergy, energy + offer.energyAmount)
@@ -586,6 +623,10 @@ class RoguelikeEngine(
     }
 
     fun refreshMerchantShop(): Boolean {
+        if (merchantRefreshCount >= MAX_MERCHANT_REFRESHES) {
+            showBanner("本层行商刷新次数已达上限（$MAX_MERCHANT_REFRESHES 次）")
+            return false
+        }
         val cost = merchantRefreshCost
         if (gold < cost) {
             showBanner("金币不足（刷新需要 $cost 金币）")
@@ -593,9 +634,9 @@ class RoguelikeEngine(
         }
         gold -= cost
         merchantRefreshCount++
-        merchantOffers = SkillCatalog.generateInRunMerchantStock(floor, rng).toMutableList()
+        merchantOffers = SkillCatalog.generateInRunMerchantStock(floor, rng, hero.id).toMutableList()
         val hasBook = merchantOffers.any { it.skillBook != null }
-        showBanner(if (hasBook) "★ 行商刷新出稀世技能书！" else "行商货架已刷新！")
+        showBanner(if (hasBook) "★ 行商刷新出稀世技能书！" else "行商货架已刷新（剩余${MAX_MERCHANT_REFRESHES - merchantRefreshCount}次）")
         triggerAutoSave()
         return true
     }
@@ -606,8 +647,16 @@ class RoguelikeEngine(
         val bookDrop = findNearbySkillBookDrop()
         if (bookDrop != null) {
             groundSkillBooks.removeAll { it.id == bookDrop.id }
+            val isNew = onSkillBookUnlocked?.invoke(bookDrop.skill) ?: true
+            pendingSkillBookNewlyUnlocked = isNew
+            if (!isNew) {
+                val refund = SkillCatalog.duplicateRefundShards(bookDrop.skill.rarity)
+                runShards += refund
+                showBanner("已拥有《${bookDrop.skill.name}》· 返还 +$refund 魂晶")
+            }
             pendingSkillBook = bookDrop.skill
             isPaused = true
+            triggerAutoSave()
             return true
         }
 
@@ -664,9 +713,14 @@ class RoguelikeEngine(
         if (weapons.size < maxBagSlots) {
             groundDrops.removeAll { it.id == drop.id }
             weapons.add(drop.weapon)
-            activeWeaponIndex = weapons.lastIndex
-            triggerWeaponSwapFeedback()
-            showBanner("收入背包 (${weapons.size}/$maxBagSlots) ${drop.weapon.displayName}")
+            if (weapons.size <= 3) {
+                activeWeaponIndex = weapons.lastIndex
+                triggerWeaponSwapFeedback()
+                showBanner("装备 ${drop.weapon.displayName} (${weapons.size}/$maxBagSlots)")
+            } else {
+                spawnBurst(playerX, playerY, drop.weapon.template.colorHex, 8)
+                showBanner("收入备战背包 (${weapons.size}/$maxBagSlots) ${drop.weapon.displayName}")
+            }
         } else {
             val replaceIdx = if (!weapons[activeWeaponIndex].isSignature) {
                 activeWeaponIndex
@@ -755,48 +809,68 @@ class RoguelikeEngine(
         }
     }
 
-    fun forgeWeapons(primaryIndex: Int, catalystIndex: Int): ForgeOutcome {
-        if (primaryIndex == catalystIndex || primaryIndex !in weapons.indices || catalystIndex !in weapons.indices) {
-            return ForgeOutcome(false, null, 0, 0, "请选择两把不同的武器进行锻造")
+    fun forgeWeapons(primaryIndex: Int, catalystIndex: Int): ForgeOutcome =
+        forgeWeapons(primaryIndex, listOf(catalystIndex))
+
+    fun forgeWeapons(primaryIndex: Int, rawCatalystIndices: List<Int>): ForgeOutcome {
+        val anvil = props.firstOrNull { it.kind == "anvil" }
+        if (anvil != null && anvil.maxUses > 0 && anvil.remainingUses <= 0) {
+            val msg = "星炉炉火已熄灭，本层锻造次数已用尽"
+            showBanner(msg)
+            return ForgeOutcome(false, null, 0, 0, msg)
+        }
+        val catalystIndices = rawCatalystIndices.distinct().filter { it != primaryIndex && it in weapons.indices }.take(2)
+        if (primaryIndex !in weapons.indices || catalystIndices.isEmpty()) {
+            return ForgeOutcome(false, null, 0, 0, "请选择主武器与 1–2 把不同的祭品武器")
         }
         val primary = weapons[primaryIndex]
-        val catalyst = weapons[catalystIndex]
-        if (catalyst.isSignature) {
+        val catalysts = catalystIndices.map { weapons[it] }
+        if (catalysts.any { it.isSignature }) {
             val msg = "✦ 专属武器不可作为祭品消耗（可作为主武淬炼升阶）"
             showBanner(msg)
             return ForgeOutcome(false, null, 0, 0, msg)
         }
-        val outcome = WeaponCatalog.attemptForge(primary, catalyst, rng)
+
+        val outcome = WeaponCatalog.attemptForge(primary, catalysts, rng)
+        val sortedCatsDesc = catalystIndices.sortedDescending()
         if (outcome.success && outcome.forgedWeapon != null) {
             val forged = outcome.forgedWeapon
-            val hi = max(primaryIndex, catalystIndex)
-            val lo = min(primaryIndex, catalystIndex)
-            weapons.removeAt(hi)
-            weapons.removeAt(lo)
+            val removeIndices = (catalystIndices + primaryIndex).distinct().sortedDescending()
+            for (idx in removeIndices) weapons.removeAt(idx)
             val insertAt = if (forged.isSignature) 0 else if (weapons.firstOrNull()?.isSignature == true) 1 else 0
             weapons.add(insertAt.coerceIn(0, weapons.size), forged)
             activeWeaponIndex = insertAt.coerceIn(0, weapons.lastIndex)
             weaponSwapAnimTimer = 0.34f
             synthesesCount++
-            score += 1200L
-            spawnBurst(playerX, playerY, forged.template.colorHex, 30)
-            addImpactShake(7.5f)
-            feedback?.onForgeSuccess(isMythic = forged.rarity == WeaponRarity.MYTHIC)
+            score += if (forged.rarity == WeaponRarity.SUPREME) 5000L else 1200L
+            spawnBurst(playerX, playerY, forged.rarity.color.toArgb(), if (forged.rarity == WeaponRarity.SUPREME) 44 else 30)
+            addImpactShake(if (forged.rarity == WeaponRarity.SUPREME) 12f else 7.5f)
+            feedback?.onForgeSuccess(isMythic = forged.rarity >= WeaponRarity.MYTHIC)
             showBanner(outcome.message)
         } else {
-            // Failure: catalyst shatters into gold & shards; primary weapon survives!
-            weapons.removeAt(catalystIndex)
-            if (activeWeaponIndex >= weapons.size) {
-                activeWeaponIndex = (weapons.size - 1).coerceAtLeast(0)
-            } else if (catalystIndex < activeWeaponIndex) {
-                activeWeaponIndex = (activeWeaponIndex - 1).coerceAtLeast(0)
+            // Failure: catalysts shatter into gold & shards; primary survives (with +2 pity on triple-mythic fail!)
+            var updatedPrimaryIdx = primaryIndex
+            for (ci in sortedCatsDesc) {
+                weapons.removeAt(ci)
+                if (ci < updatedPrimaryIdx) updatedPrimaryIdx--
+                if (ci < activeWeaponIndex) activeWeaponIndex--
             }
+            if (outcome.primaryUpgradeBonus > 0 && outcome.forgedWeapon != null && updatedPrimaryIdx in weapons.indices) {
+                weapons[updatedPrimaryIdx] = outcome.forgedWeapon
+            }
+            activeWeaponIndex = activeWeaponIndex.coerceIn(0, (weapons.size - 1).coerceAtLeast(0))
             gold += outcome.refundGold
             runShards += outcome.refundShards
             spawnBurst(playerX, playerY, 0xFFFF4D6D.toInt(), 20)
             addImpactShake(5f)
             feedback?.onForgeFail()
             showBanner(outcome.message)
+        }
+        if (anvil != null && anvil.maxUses > 0) {
+            anvil.remainingUses = (anvil.remainingUses - 1).coerceAtLeast(0)
+            if (anvil.remainingUses <= 0) {
+                anvil.used = true
+            }
         }
         triggerAutoSave()
         return outcome
@@ -813,13 +887,13 @@ class RoguelikeEngine(
                 showBanner("状态回满！")
             }
             EventOutcomeType.SACRIFICE_FOR_LEGENDARY -> {
-                val cost = max(1, (hp * 0.25f).toInt())
+                val cost = max(1, (hp * 0.30f).toInt())
                 hp = (hp - cost).coerceAtLeast(1)
                 playerHurtFlash = 0.7f
                 playerBloodOverlay = 0.85f
-                val legend = WeaponCatalog.rollWeaponDrop(floor + 6, 0.9f, rng, minRarity = WeaponRarity.LEGENDARY)
-                groundDrops.add(GroundWeaponDrop(nextEntityId++, playerX, playerY + 36f, legend))
-                showBanner("血祭成功，掉落传说「${legend.template.name}」")
+                val reward = WeaponCatalog.rollEventWeaponDrop(floor, isCursedVault = false, rng = rng)
+                groundDrops.add(GroundWeaponDrop(nextEntityId++, playerX, playerY + 36f, reward))
+                showBanner("血祭成功，掉落[${reward.rarity.label}]「${reward.template.name}」")
             }
             EventOutcomeType.GLITCH_OVERCLOCK -> {
                 eventCritBonus += 0.07f
@@ -849,11 +923,16 @@ class RoguelikeEngine(
             }
             EventOutcomeType.CURSED_TREASURE -> {
                 cursedEnemyEnrage = true
-                runShards += 18
-                val legend = WeaponCatalog.rollWeaponDrop(floor + 5, 0.85f, rng, minRarity = WeaponRarity.LEGENDARY)
-                groundDrops.add(GroundWeaponDrop(nextEntityId++, playerX, playerY + 36f, legend))
+                val shardGain = when {
+                    floor <= 2 -> 14
+                    floor <= 5 -> 20
+                    else -> 26
+                }
+                runShards += shardGain
+                val reward = WeaponCatalog.rollEventWeaponDrop(floor, isCursedVault = true, rng = rng)
+                groundDrops.add(GroundWeaponDrop(nextEntityId++, playerX, playerY + 36f, reward))
                 spawnEliteAmbush(2)
-                showBanner("棺椁暴开！精英突袭！")
+                showBanner("棺椁暴开！掉落[${reward.rarity.label}]「${reward.template.name}」· 精英突袭！")
             }
             EventOutcomeType.SPAWN_ELITE_BOUNTY -> {
                 spawnEliteAmbush(2)
@@ -1267,24 +1346,27 @@ class RoguelikeEngine(
         }
         val hpVal = (baseHp * hpScale).toInt()
         val baseSpd = when (kind) {
-            EnemyKind.CRIMSON_SLIME -> 135f
-            EnemyKind.CYBER_DRONE -> 185f
-            EnemyKind.SPIRE_CULTIST -> 115f
-            EnemyKind.RAIL_SNIPER -> 108f
-            EnemyKind.VOID_KNIGHT -> 150f
-            EnemyKind.FROST_ELEMENTAL -> 122f
-            EnemyKind.VENOM_SPIDER -> 225f
-            EnemyKind.MECHA_TURRET -> 76f
-            EnemyKind.SHADOW_ASSASSIN -> 235f
-            EnemyKind.GOBLIN_BOMBER -> 126f
-            EnemyKind.ABYSS_NECROMANCER -> 112f
-            EnemyKind.SHIELD_JUGGERNAUT -> 104f
-            EnemyKind.MAGMA_GEOMANCER -> 114f
-            EnemyKind.FROST_WEAVER -> 118f
-            EnemyKind.ELITE_VALKYRIE -> 188f
-            EnemyKind.BOSS_OVERLORD -> 128f
-            EnemyKind.BOSS_CRIMSON_EMPRESS -> 156f
-            EnemyKind.BOSS_VOID_ARCHITECT -> 132f
+            // Slow armored/heavy tier (58..96)
+            EnemyKind.MECHA_TURRET -> 58f
+            EnemyKind.SHIELD_JUGGERNAUT -> 76f
+            EnemyKind.VOID_KNIGHT -> 92f
+            EnemyKind.BOSS_OVERLORD -> 94f
+            EnemyKind.BOSS_VOID_ARCHITECT -> 96f
+            // Medium ranged/caster tier (104..148)
+            EnemyKind.RAIL_SNIPER -> 104f
+            EnemyKind.ABYSS_NECROMANCER -> 106f
+            EnemyKind.MAGMA_GEOMANCER -> 108f
+            EnemyKind.SPIRE_CULTIST -> 112f
+            EnemyKind.FROST_WEAVER -> 114f
+            EnemyKind.FROST_ELEMENTAL -> 118f
+            EnemyKind.GOBLIN_BOMBER -> 124f
+            EnemyKind.CRIMSON_SLIME -> 134f
+            EnemyKind.BOSS_CRIMSON_EMPRESS -> 148f
+            // Fast flanker/assassin tier (186..248)
+            EnemyKind.CYBER_DRONE -> 186f
+            EnemyKind.ELITE_VALKYRIE -> 194f
+            EnemyKind.VENOM_SPIDER -> 228f
+            EnemyKind.SHADOW_ASSASSIN -> 248f
         }
         val baseDmg = when (kind) {
             EnemyKind.MECHA_TURRET, EnemyKind.SHIELD_JUGGERNAUT -> 17
@@ -2457,16 +2539,31 @@ class RoguelikeEngine(
             }
 
             val isCharging = e.dashBurstTimer > 0f && e.chargeDamage > 0
+            val clearLos = hasLineOfSight(e.x, e.y, playerX, playerY)
+            // If ranged enemy's sightline is blocked by a pillar, actively strafe out around cover
+            if (!isCharging && !clearLos && e.kind in listOf(
+                    EnemyKind.RAIL_SNIPER, EnemyKind.SPIRE_CULTIST, EnemyKind.CYBER_DRONE,
+                    EnemyKind.ABYSS_NECROMANCER, EnemyKind.FROST_ELEMENTAL, EnemyKind.FROST_WEAVER, EnemyKind.MAGMA_GEOMANCER
+                )
+            ) {
+                val navPx = -uy * e.navSign
+                val navPy = ux * e.navSign
+                moveVx = (ux * 0.25f + navPx * 0.95f) * spd
+                moveVy = (uy * 0.25f + navPy * 0.95f) * spd
+            }
             val totalVx = if (isCharging) e.chargeVx else moveVx + e.knockVx
             val totalVy = if (isCharging) e.chargeVy else moveVy + e.knockVy
             e.knockVx *= knockDecay
             e.knockVy *= knockDecay
 
-            val nx = (e.x + totalVx * dt).coerceIn(wallThickness + e.radius, worldWidth - wallThickness - e.radius)
-            val ny = (e.y + totalVy * dt).coerceIn(wallThickness + e.radius, worldHeight - wallThickness - e.radius)
-            var hitChargeWall = false
-            if (!collidesObstacle(nx, e.y, e.radius * 0.8f)) e.x = nx else hitChargeWall = isCharging
-            if (!collidesObstacle(e.x, ny, e.radius * 0.8f)) e.y = ny else hitChargeWall = isCharging || hitChargeWall
+            // Emergency unstick if enemy ever spawns or gets pushed inside a crystal wall / pillar
+            if (collidesObstacle(e.x, e.y, e.radius * 0.72f)) {
+                val free = findClearPosNear(e.x, e.y, e.radius)
+                e.x = free.first
+                e.y = free.second
+            }
+
+            val hitChargeWall = moveEnemyWithAvoidance(e, totalVx, totalVy, dt, isCharging)
             if (hitChargeWall) {
                 e.dashBurstTimer = 0f
                 e.chargeVx = 0f
@@ -2481,7 +2578,14 @@ class RoguelikeEngine(
 
             e.attackTimer -= dt
             if (e.attackTimer <= 0f) {
-                fireEnemyPattern(e, atan2(dy, dx))
+                val isDirectShooter = e.kind in listOf(
+                    EnemyKind.RAIL_SNIPER, EnemyKind.CYBER_DRONE, EnemyKind.SPIRE_CULTIST, EnemyKind.MECHA_TURRET
+                )
+                if (isDirectShooter && !clearLos) {
+                    e.attackTimer = 0.35f
+                } else {
+                    fireEnemyPattern(e, atan2(dy, dx))
+                }
             }
         }
         if (pendingSummons.isNotEmpty()) {
@@ -3422,7 +3526,13 @@ class RoguelikeEngine(
             pickups.add(PickupItem(nextEntityId++, e.x + 12f, e.y - 8f, PickupKind.HEAL, 20))
         }
         if (e.isBoss || (e.isElite && rng.nextFloat() < 0.55f)) {
-            val drop = WeaponCatalog.rollWeaponDrop(floor + if (e.isBoss) 3 else 1, meta.luckBonus, rng)
+            val dropFloor = if (e.isBoss) floor + 1 else floor
+            val minR = when {
+                e.isBoss && floor >= 8 -> WeaponRarity.EPIC
+                e.isBoss && floor >= 4 -> WeaponRarity.RARE
+                else -> WeaponRarity.COMMON
+            }
+            val drop = WeaponCatalog.rollWeaponDrop(dropFloor, meta.luckBonus, rng, minRarity = minR)
             groundDrops.add(GroundWeaponDrop(nextEntityId++, e.x, e.y, drop))
         }
 
@@ -3441,13 +3551,14 @@ class RoguelikeEngine(
             showBanner("★ 极稀装备掉落！【${equipDrop.rarity.label}】${equipDrop.name}（走近拾取/自动入库）")
         }
 
-        // Ultra-rare Skill Book drop from monsters (0.18% normal, 1.4% elite, 9% boss)
+        // Ultra-rare two-tier Skill Book drop (Legendary/Mythic super rare, Epic ~2-3x higher)
         val bookDrop = SkillCatalog.tryRollMonsterSkillBook(
             floor = floor,
             isElite = e.isElite,
             isBoss = e.isBoss,
             luckBonus = meta.luckBonus,
-            rng = rng
+            rng = rng,
+            currentHeroId = hero.id
         )
         if (bookDrop != null) {
             groundSkillBooks.add(GroundSkillBookDrop(nextEntityId++, e.x + 18f, e.y + 12f, bookDrop))
@@ -3694,8 +3805,23 @@ class RoguelikeEngine(
         val spawnedEvents = mutableListOf<String>()
         if (rng.nextFloat() < if (isBossFloor) 0.60f else 0.45f) {
             val anvilPos = findSafePropPos(worldWidth * 0.20f, worldHeight * 0.48f)
-            props.add(InteractiveProp("anvil_$floor", "anvil", "星炉锻造台", anvilPos.first, anvilPos.second))
-            spawnedEvents.add("星炉锻造台")
+            val maxUses = if (savedAnvilMaxUses > 0) savedAnvilMaxUses else rng.nextInt(1, 4)
+            val remUses = if (savedAnvilMaxUses > 0) savedAnvilRemainingUses.coerceIn(0, maxUses) else maxUses
+            props.add(
+                InteractiveProp(
+                    id = "anvil_$floor",
+                    kind = "anvil",
+                    label = "星炉锻造台",
+                    x = anvilPos.first,
+                    y = anvilPos.second,
+                    used = remUses <= 0,
+                    remainingUses = remUses,
+                    maxUses = maxUses
+                )
+            )
+            savedAnvilMaxUses = -1
+            savedAnvilRemainingUses = -1
+            spawnedEvents.add("星炉锻造台($remUses/${maxUses}次)")
         }
         if (rng.nextFloat() < if (isBossFloor) 0.55f else 0.40f) {
             val merchPos = findSafePropPos(worldWidth * 0.80f, worldHeight * 0.48f)
@@ -3870,8 +3996,82 @@ class RoguelikeEngine(
     internal fun showBannerInternal(msg: String) = showBanner(msg)
     internal fun collidesObstacleInternal(x: Float, y: Float, r: Float): Boolean = collidesObstacle(x, y, r)
 
+    internal fun hasLineOfSight(x1: Float, y1: Float, x2: Float, y2: Float): Boolean {
+        val steps = 12
+        for (i in 1 until steps) {
+            val t = i.toFloat() / steps.toFloat()
+            val sx = x1 + (x2 - x1) * t
+            val sy = y1 + (y2 - y1) * t
+            if (obstacles.any { o -> sx in o.x..(o.x + o.w) && sy in o.y..(o.y + o.h) }) {
+                return false
+            }
+        }
+        return true
+    }
+
+    private fun moveEnemyWithAvoidance(e: EnemyEntity, vx: Float, vy: Float, dt: Float, isCharging: Boolean): Boolean {
+        val minX = wallThickness + e.radius
+        val maxX = worldWidth - wallThickness - e.radius
+        val minY = wallThickness + e.radius
+        val maxY = worldHeight - wallThickness - e.radius
+        val rCheck = e.radius * 0.8f
+        val targetNx = (e.x + vx * dt).coerceIn(minX, maxX)
+        val targetNy = (e.y + vy * dt).coerceIn(minY, maxY)
+
+        if (isCharging) {
+            var hit = false
+            if (!collidesObstacle(targetNx, e.y, rCheck)) e.x = targetNx else hit = true
+            if (!collidesObstacle(e.x, targetNy, rCheck)) e.y = targetNy else hit = true
+            return hit
+        }
+
+        val movedFull = !collidesObstacle(targetNx, targetNy, rCheck)
+        if (movedFull) {
+            e.x = targetNx
+            e.y = targetNy
+        } else {
+            val mag = hypot(vx, vy)
+            var steered = false
+            if (mag > 8f) {
+                val baseAng = atan2(vy, vx)
+                val s = if (e.navSign >= 0f) 1f else -1f
+                val offsets = floatArrayOf(0.61f * s, -0.61f * s, 1.22f * s, -1.22f * s, 1.83f * s, -1.83f * s, 2.44f * s, -2.44f * s)
+                for (da in offsets) {
+                    val sx = (e.x + cos(baseAng + da) * mag * dt).coerceIn(minX, maxX)
+                    val sy = (e.y + sin(baseAng + da) * mag * dt).coerceIn(minY, maxY)
+                    if (!collidesObstacle(sx, sy, rCheck)) {
+                        e.x = sx
+                        e.y = sy
+                        steered = true
+                        break
+                    }
+                }
+            }
+            if (!steered) {
+                if (!collidesObstacle(targetNx, e.y, rCheck)) e.x = targetNx
+                if (!collidesObstacle(e.x, targetNy, rCheck)) e.y = targetNy
+            }
+        }
+
+        // Anti-stuck detector: flip lateral bypass sign if trapped against geometry while trying to move
+        if (hypot(vx, vy) > 16f) {
+            e.stuckTimer += dt
+            if (e.stuckTimer >= 0.40f) {
+                if (hypot(e.x - e.lastNavX, e.y - e.lastNavY) < 6f) {
+                    e.navSign = -e.navSign
+                    e.strafeSign = -e.strafeSign
+                }
+                e.stuckTimer = 0f
+                e.lastNavX = e.x
+                e.lastNavY = e.y
+            }
+        }
+        return false
+    }
+
     fun snapshotHud(currentFps: Int): HudSnapshot {
         val boss = enemies.firstOrNull { it.isBoss && it.hp > 0 }
+        val anvilProp = props.firstOrNull { it.kind == "anvil" }
         val bookDrop = findNearbySkillBookDrop()
         val drop = findNearbyWeaponDrop()
         val prop = findNearbyProp()
@@ -3879,7 +4079,7 @@ class RoguelikeEngine(
             bookDrop != null -> "研习《${bookDrop.skill.name}》"
             drop != null -> "拾取 ${drop.weapon.template.name}"
             prop != null -> when (prop.kind) {
-                "anvil" -> "使用 星炉锻造台"
+                "anvil" -> if (prop.maxUses > 0 && prop.remainingUses <= 0) "星炉炉火已熄灭" else if (prop.maxUses > 0) "使用 星炉锻造台 (剩${prop.remainingUses}/${prop.maxUses}次)" else "使用 星炉锻造台"
                 "merchant" -> "访问 地牢行商"
                 else -> prop.label
             }
@@ -3909,7 +4109,7 @@ class RoguelikeEngine(
             skill2CooldownRemaining = skill2Cooldown,
             skill2CooldownTotal = (equippedSkill2.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.45f)),
             dashCooldownRemaining = dashCooldown,
-            dashCooldownTotal = (2.8f * (1f - relicDashCdrBonus).coerceAtLeast(0.50f)),
+            dashCooldownTotal = (4.2f * (1f - relicDashCdrBonus).coerceAtLeast(0.50f)),
             bossName = if (boss != null) bossDisplayName(boss.kind) else null,
             bossHp = (boss?.hp ?: 0).coerceAtLeast(0),
             bossMaxHp = (boss?.maxHp ?: 1).coerceAtLeast(1),
@@ -3946,11 +4146,15 @@ class RoguelikeEngine(
                 .coerceIn(0f, 0.65f),
             petSpec = pet.spec,
             petLevel = pet.level,
-            petSkinId = pet.skinId
+            petSkinId = pet.skinId,
+            merchantRefreshRemaining = (MAX_MERCHANT_REFRESHES - merchantRefreshCount).coerceAtLeast(0),
+            anvilUsesRemaining = (anvilProp?.remainingUses ?: 0).coerceAtLeast(0),
+            anvilUsesMax = (anvilProp?.maxUses ?: 0).coerceAtLeast(0)
         )
     }
 
     companion object {
         const val COMBO_DURATION = 2.8f
+        const val MAX_MERCHANT_REFRESHES = 3
     }
 }

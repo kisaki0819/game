@@ -575,17 +575,17 @@ class GameEngineUnitTest {
                 seed = 512L,
                 feedback = listener
             )
-            // Verify raised dash cooldown (>= 2.5s base)
+            // Verify raised dash cooldown (>= 4.0s base)
             engine.triggerDash()
-            assertTrue("Dash cooldown (${engine.dashCooldown}) should be raised (>= 2.5s)", engine.dashCooldown >= 2.5f)
+            assertTrue("Dash cooldown (${engine.dashCooldown}) should be raised (>= 4.0s)", engine.dashCooldown >= 4.0f)
 
-            // Verify Skill 2 activates cooldown, HUD snapshot, and runs cleanly for 30 frames
+            // Verify Skill 2 activates long ultimate cooldown (>= 22s), HUD snapshot, and runs cleanly for 30 frames
             engine.hp = (engine.maxHp * 0.5f).toInt()
             engine.triggerSkill2()
-            assertTrue("${hero.id} Skill 2 must set cooldown > 0", engine.skill2Cooldown >= 8.0f)
+            assertTrue("${hero.id} Skill 2 must set long ultimate cooldown >= 22.0s, got ${engine.skill2Cooldown}", engine.skill2Cooldown >= 22.0f)
             val hud = engine.snapshotHud(60)
             assertTrue("${hero.id} HudSnapshot must expose Skill 2 cooldown", hud.skill2CooldownRemaining > 0f)
-            assertTrue("${hero.id} HudSnapshot must expose dashCooldownTotal >= 2.5f", hud.dashCooldownTotal >= 2.5f)
+            assertTrue("${hero.id} HudSnapshot must expose dashCooldownTotal >= 4.0f", hud.dashCooldownTotal >= 4.0f)
             repeat(30) { engine.step(0.016f) }
         }
         assertEquals("All 4 heroes' Skill 2 casts must trigger ultimate audio feedback", 4, ultimateCasts)
@@ -615,8 +615,8 @@ class GameEngineUnitTest {
 
     @Test
     fun `skill book library learning replaces skills and merchant stocks rare books`() {
-        assertEquals("SkillCatalog must contain 14 total skills", 14, com.example.game.catalog.SkillCatalog.allSkills.size)
-        assertEquals("SkillCatalog must contain 6 book-exclusive skills", 6, com.example.game.catalog.SkillCatalog.bookExclusiveSkills.size)
+        assertEquals("SkillCatalog must contain 22 total skills", 22, com.example.game.catalog.SkillCatalog.allSkills.size)
+        assertEquals("SkillCatalog must contain 14 book-exclusive skills (6 universal + 8 hero-exclusive)", 14, com.example.game.catalog.SkillCatalog.bookExclusiveSkills.size)
 
         val engine = RoguelikeEngine(
             hero = HeroCatalog.heroById("iceya"),
@@ -626,38 +626,51 @@ class GameEngineUnitTest {
             meta = MetaBonuses(),
             seed = 777L
         )
-        // Learn a book-exclusive skill into Slot 1 and Slot 2, then execute both cleanly
-        val book1 = com.example.game.catalog.SkillCatalog.byId("sk_void_cataclysm")
-        val book2 = com.example.game.catalog.SkillCatalog.byId("sk_thunder_emperor")
-        assertEquals("sk_void_cataclysm", book1.id)
-        assertEquals("sk_thunder_emperor", book2.id)
-        engine.pendingSkillBook = book1
+        // Strict slot typing: ACTIVE -> Slot 1, ULTIMATE -> Slot 2
+        val activeBook = com.example.game.catalog.SkillCatalog.byId("sk_thunder_emperor")
+        val ultBook = com.example.game.catalog.SkillCatalog.byId("sk_void_cataclysm")
+        val otherHeroBook = com.example.game.catalog.SkillCatalog.byId("sk_nova_akashic_galaxy")
+
+        // Attempting wrong slot or another hero's exclusive book must NOT overwrite equipped skill
+        engine.pendingSkillBook = activeBook
+        engine.learnPendingSkillBook(2) // wrong slot!
+        assertTrue("ACTIVE book must not equip into Ultimate slot 2", engine.equippedSkill2.id != activeBook.id)
         engine.learnPendingSkillBook(1)
-        assertEquals(book1.id, engine.equippedSkill1.id)
+        assertEquals(activeBook.id, engine.equippedSkill1.id)
         engine.triggerSkill()
         assertTrue("Replaced Skill 1 must start cooldown", engine.skillCooldown > 0f)
         repeat(20) { engine.step(0.016f) }
 
-        engine.pendingSkillBook = book2
+        engine.pendingSkillBook = ultBook
+        engine.learnPendingSkillBook(1) // wrong slot!
+        assertEquals(activeBook.id, engine.equippedSkill1.id)
         engine.learnPendingSkillBook(2)
-        assertEquals(book2.id, engine.equippedSkill2.id)
+        assertEquals(ultBook.id, engine.equippedSkill2.id)
         engine.triggerSkill2()
         assertTrue("Replaced Skill 2 must start cooldown", engine.skill2Cooldown > 0f)
         repeat(20) { engine.step(0.016f) }
 
+        engine.pendingSkillBook = otherHeroBook
+        engine.learnPendingSkillBook(2)
+        assertEquals("Other hero's exclusive book must not equip onto Iceya", ultBook.id, engine.equippedSkill2.id)
+
         // Save/restore must preserve learned skills
         val saved = engine.exportSaveState()
-        assertEquals(book1.id, saved.equippedSkill1Id)
-        assertEquals(book2.id, saved.equippedSkill2Id)
+        assertEquals(activeBook.id, saved.equippedSkill1Id)
+        assertEquals(ultBook.id, saved.equippedSkill2Id)
 
-        // Merchant stock over 200 refreshes should produce rare Skill Books
+        // Merchant must NEVER stock books on F1-F2, and stock ~0.75% at F3+
         val rng = Random(4242)
-        var bookOffers = 0
         repeat(200) {
+            val earlyStock = com.example.game.catalog.SkillCatalog.generateInRunMerchantStock(floor = 2, rng = rng)
+            assertTrue("F2 merchant must never stock skill books", earlyStock.none { it.skillBook != null })
+        }
+        var bookOffers = 0
+        repeat(2000) {
             val stock = com.example.game.catalog.SkillCatalog.generateInRunMerchantStock(floor = 3, rng = rng)
             if (stock.any { it.skillBook != null }) bookOffers++
         }
-        assertTrue("In-run merchant should occasionally stock rare Skill Books (5..40 of 200), got $bookOffers", bookOffers in 5..40)
+        assertTrue("F3 merchant should stock ultra-rare Skill Books (~0.75% -> 4..32 of 2000), got $bookOffers", bookOffers in 4..32)
     }
 
     @Test
@@ -1698,6 +1711,140 @@ class GameEngineUnitTest {
         assertEquals("pet_dragon", hud.petSpec.id)
         assertEquals(5, hud.petLevel)
         assertEquals("pet_dragon_imperial", hud.petSkinId)
+    }
+
+    @Test
+    fun `fourth weapon pickup enters reserve slot without replacing slot 2 or active weapon`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(maxBagSlots = 6),
+            seed = 13201L
+        )
+        val w2 = WeaponCatalog.rollWeaponDrop(floor = 2, luckBonus = 0f, rng = Random(11))
+        val w3 = WeaponCatalog.rollWeaponDrop(floor = 2, luckBonus = 0f, rng = Random(12))
+        engine.weapons.add(w2)
+        engine.activeWeaponIndex = 2
+        val drop = com.example.game.engine.GroundWeaponDrop(8888, engine.playerX, engine.playerY, w3)
+        engine.groundDrops.add(drop)
+        engine.pickUpWeapon(drop)
+
+        assertEquals(4, engine.weapons.size)
+        assertEquals("Slot 2 must not be replaced by 4th weapon", w2.uid, engine.weapons[2].uid)
+        assertEquals("4th weapon must enter reserve index 3", w3.uid, engine.weapons[3].uid)
+        assertEquals("activeWeaponIndex must remain on slot 2", 2, engine.activeWeaponIndex)
+    }
+
+    @Test
+    fun `triple mythic forging unlocks supreme tier with +2 fail pity and 2-mythic never exceeds mythic`() {
+        val m1 = WeaponInstance("m1", WeaponCatalog.templateById("wpn_mythic_twin_icey"), WeaponRarity.MYTHIC, listOf(WeaponAffix.FURY), upgradeLevel = 1)
+        val m2 = WeaponInstance("m2", WeaponCatalog.templateById("wpn_mythic_spire_tome"), WeaponRarity.MYTHIC, listOf(WeaponAffix.IGNITE), upgradeLevel = 2)
+        val m3 = WeaponInstance("m3", WeaponCatalog.templateById("wpn_mythic_crimson_reaper"), WeaponRarity.MYTHIC, listOf(WeaponAffix.VAMPIRIC), upgradeLevel = 1)
+
+        // 1+1 lowered rates vs 1+2 3-in-1 rates
+        val c1 = WeaponInstance("c1", WeaponCatalog.templateById("wpn_pulse_katana"), WeaponRarity.COMMON, listOf(WeaponAffix.FURY))
+        val c2 = WeaponInstance("c2", WeaponCatalog.templateById("wpn_void_smg"), WeaponRarity.COMMON, listOf(WeaponAffix.OVERCLOCK))
+        val c3 = WeaponInstance("c3", WeaponCatalog.templateById("wpn_frost_shotgun"), WeaponRarity.COMMON, listOf(WeaponAffix.FROSTBITE))
+        val onePlusOne = WeaponCatalog.previewForge(c1, listOf(c2)).successChance
+        val onePlusTwo = WeaponCatalog.previewForge(c1, listOf(c2, c3)).successChance
+        assertTrue("1+1 COMMON should be lowered (~48%), got $onePlusOne", onePlusOne in 0.40f..0.60f)
+        assertTrue("1+2 COMMON should exceed 1+1 (~78%), got $onePlusTwo", onePlusTwo > onePlusOne + 0.18f)
+
+        // 2-Mythic must NEVER produce SUPREME
+        val twoMythicPreview = WeaponCatalog.previewForge(m1, listOf(m2))
+        assertTrue("2-Mythic must NEVER reach SUPREME", twoMythicPreview.targetRarity != WeaponRarity.SUPREME)
+
+        // 3-Mythic unlocks SUPREME (20-25%) with type-specific title & +2 pity on failure
+        val triPreview = WeaponCatalog.previewForge(m1, listOf(m2, m3))
+        assertEquals(WeaponRarity.SUPREME, triPreview.targetRarity)
+        val trials = (1..80).map { s -> WeaponCatalog.attemptForge(m1, listOf(m2, m3), Random(s)) }
+        assertTrue("Expected at least one SUPREME breakthrough in 80 trials", trials.any { it.success && it.forgedWeapon?.rarity == WeaponRarity.SUPREME })
+        assertTrue("Expected at least one Triple-Mythic failure in 80 trials", trials.any { !it.success })
+        val sup = trials.first { it.success }.forgedWeapon!!
+        assertEquals(4, sup.affixes.size)
+        assertEquals("太初·斩界", sup.rarityDisplayLabel)
+        val fail = trials.first { !it.success }
+        assertEquals(2, fail.primaryUpgradeBonus)
+        assertEquals(3, fail.forgedWeapon?.upgradeLevel)
+    }
+
+    @Test
+    fun `early drops exclude legendaries, events follow stricter tiers, anvil exhausts, and merchant caps refreshes`() {
+        val rng = Random(13202)
+        repeat(500) {
+            assertTrue("F1-F2 weapon drops must NEVER be LEGENDARY", WeaponCatalog.rollWeaponDrop(floor = 2, luckBonus = 0.2f, rng = rng).rarity != WeaponRarity.LEGENDARY)
+            assertTrue("F1-F2 Blood Altar must NEVER drop LEGENDARY", WeaponCatalog.rollEventWeaponDrop(floor = 2, isCursedVault = false, rng = rng).rarity != WeaponRarity.LEGENDARY)
+            assertTrue("F1-F2 Cursed Vault must NEVER drop LEGENDARY", WeaponCatalog.rollEventWeaponDrop(floor = 2, isCursedVault = true, rng = rng).rarity != WeaponRarity.LEGENDARY)
+        }
+
+        // Anvil enforces max 1..3 uses
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(maxBagSlots = 8),
+            seed = 13203L
+        )
+        engine.props.add(com.example.game.engine.InteractiveProp("anvil_t", "anvil", "星炉锻造台", engine.playerX, engine.playerY, used = false, remainingUses = 1, maxUses = 1))
+        engine.weapons.add(WeaponCatalog.rollWeaponDrop(1, 0f, rng))
+        engine.forgeWeapons(0, listOf(engine.weapons.lastIndex))
+        val blocked = engine.forgeWeapons(0, listOf(1))
+        assertFalse("Exhausted anvil must block further forging", blocked.success)
+        assertTrue(engine.props.first { it.kind == "anvil" }.used)
+
+        // Merchant enforces 3 refreshes max with escalating cost
+        engine.gold = 999999
+        val c0 = engine.merchantRefreshCost
+        assertTrue(engine.refreshMerchantShop())
+        assertTrue("Refresh cost must escalate sharply", engine.merchantRefreshCost > c0 * 1.5f)
+        assertTrue(engine.refreshMerchantShop())
+        assertTrue(engine.refreshMerchantShop())
+        assertFalse("4th refresh on same floor must be rejected", engine.refreshMerchantShop())
+    }
+
+    @Test
+    fun `all 8 new hero-exclusive skills execute cleanly and enemy speeds stratify with wall avoidance`() {
+        val exclusiveIds = listOf(
+            "sk_iceya_glacial_rift", "sk_iceya_absolute_zero",
+            "sk_lumina_drone_array", "sk_lumina_supernova_strike",
+            "sk_nova_astral_matrix", "sk_nova_akashic_galaxy",
+            "sk_lilith_crimson_thorns", "sk_lilith_eternal_requiem"
+        )
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 13204L
+        )
+        for (id in exclusiveIds) {
+            val sk = com.example.game.catalog.SkillCatalog.byId(id)
+            assertEquals(id, sk.id)
+            assertTrue("$id must have heroId", sk.heroId != null)
+            com.example.game.engine.skills.SkillExecutor.execute(engine, sk, isSlot2 = sk.slotType == com.example.game.catalog.SkillSlotType.ULTIMATE)
+            repeat(5) { engine.step(0.016f) }
+        }
+
+        // Verify obstacle avoidance unsticks an enemy embedded inside a wall
+        engine.obstacles.clear()
+        val wall = com.example.game.engine.ObstacleRect(500f, 400f, 120f, 120f)
+        engine.obstacles.add(wall)
+        engine.enemies.clear()
+        val stuck = com.example.game.engine.EnemyEntity(
+            id = 99100,
+            kind = com.example.game.render.EnemyKind.SHADOW_ASSASSIN,
+            x = 560f, y = 460f, radius = 20f, hp = 500, maxHp = 500, speed = 248f, contactDamage = 10, scoreValue = 50
+        )
+        engine.enemies.add(stuck)
+        engine.step(0.016f)
+        assertFalse(
+            "Enemy inside obstacle must be unstuck onto clear ground",
+            stuck.x in 505f..615f && stuck.y in 405f..515f
+        )
     }
 }
 

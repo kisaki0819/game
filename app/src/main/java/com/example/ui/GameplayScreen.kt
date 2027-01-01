@@ -159,11 +159,14 @@ fun GameplayScreen(
 
     val teammates by viewModel.mergedTeammates.collectAsStateWithLifecycle()
     val petProgress by viewModel.petProgressState.collectAsStateWithLifecycle()
+    val skillProgress by viewModel.skillProgressState.collectAsStateWithLifecycle()
     val effectiveHeroId = savedRun?.heroId ?: profile.selectedHeroId
     val effectiveSkinId = savedRun?.skinId ?: profile.selectedSkinId
     val effectivePetId = savedRun?.petId ?: profile.selectedPetId
     val effectivePetLevel = savedRun?.petLevel ?: petProgress.levelOf(effectivePetId)
     val effectivePetSkinId = savedRun?.petSkinId?.takeIf { it.isNotBlank() } ?: petProgress.equippedSkinIdFor(effectivePetId)
+    val initialSkill1 = remember(effectiveHeroId, skillProgress) { skillProgress.equippedSkill1For(effectiveHeroId).id }
+    val initialSkill2 = remember(effectiveHeroId, skillProgress) { skillProgress.equippedSkill2For(effectiveHeroId).id }
     val hero = remember(effectiveHeroId) { HeroCatalog.heroById(effectiveHeroId) }
     val pet = remember(effectivePetId) { HeroCatalog.petById(effectivePetId) }
 
@@ -180,7 +183,10 @@ fun GameplayScreen(
             onAutoSave = { state -> viewModel.saveMidRun(state) },
             onEquipmentDropped = { item -> viewModel.recordDroppedEquipment(item) },
             petLevel = effectivePetLevel,
-            petSkinId = effectivePetSkinId
+            petSkinId = effectivePetSkinId,
+            initialSkill1Id = initialSkill1,
+            initialSkill2Id = initialSkill2,
+            onSkillBookUnlocked = { skill -> viewModel.unlockSkillBook(skill.id) }
         )
     }
 
@@ -759,9 +765,11 @@ fun GameplayScreen(
                     val prop = engine.findNearbyProp()
                     when {
                         !hasDrop && prop?.kind == "anvil" -> {
-                            engine.isPaused = true
-                            feedbackManager.stopAll()
-                            showForgeModal = true
+                            if (prop.maxUses <= 0 || prop.remainingUses > 0) {
+                                engine.isPaused = true
+                                feedbackManager.stopAll()
+                                showForgeModal = true
+                            }
                         }
                         !hasDrop && prop?.kind == "merchant" -> {
                             engine.isPaused = true
@@ -809,8 +817,10 @@ fun GameplayScreen(
             ForgeAnvilModal(
                 weapons = hud.weapons,
                 activeIndex = hud.activeWeaponIndex,
-                onForge = { primaryIdx, catalystIdx ->
-                    val outcome = engine.forgeWeapons(primaryIdx, catalystIdx)
+                anvilUsesRemaining = hud.anvilUsesRemaining,
+                anvilUsesMax = hud.anvilUsesMax,
+                onForge = { primaryIdx, catalystIndices ->
+                    val outcome = engine.forgeWeapons(primaryIdx, catalystIndices)
                     hud = engine.snapshotHud(measuredFps)
                     outcome
                 },
@@ -827,6 +837,7 @@ fun GameplayScreen(
                 gold = hud.gold,
                 merchantOffers = hud.merchantOffers,
                 merchantRefreshCost = hud.merchantRefreshCost,
+                refreshesRemaining = hud.merchantRefreshRemaining,
                 onBuyMerchantOffer = { offerId ->
                     val bought = engine.buyMerchantOffer(offerId)
                     hud = engine.snapshotHud(measuredFps)
@@ -851,6 +862,8 @@ fun GameplayScreen(
                 newSkill = newBook,
                 currentSkill1 = hud.equippedSkill1,
                 currentSkill2 = hud.equippedSkill2,
+                currentHeroId = hero.id,
+                newlyUnlocked = engine.pendingSkillBookNewlyUnlocked,
                 onReplaceSlot1 = {
                     engine.learnPendingSkillBook(1)
                     hud = engine.snapshotHud(measuredFps)
@@ -869,6 +882,7 @@ fun GameplayScreen(
         hud.activeEvent?.let { evt ->
             RandomEventModal(
                 event = evt,
+                floor = hud.floor,
                 onChoose = { opt ->
                     engine.resolveEventOption(opt)
                     hud = engine.snapshotHud(measuredFps)
@@ -1130,15 +1144,9 @@ private fun QuickWeaponSwitchRail(
         horizontalAlignment = Alignment.End
     ) {
         for (slotIdx in 0 until 3) {
-            val mappedIndex = when {
-                slotIdx < 2 -> if (slotIdx < weapons.size) slotIdx else -1
-                weapons.size <= 2 -> -1
-                weapons.size == 3 -> 2
-                else -> if (activeIndex >= 2) activeIndex else 2
-            }
+            val mappedIndex = if (slotIdx < weapons.size) slotIdx else -1
             val wpn = weapons.getOrNull(mappedIndex)
             val isSelected = mappedIndex >= 0 && mappedIndex == activeIndex
-            val extraOverflowCount = if (slotIdx == 2 && weapons.size > 3) weapons.size - 2 else 0
 
             val slotModifier = if (isSelected && wpn != null) {
                 Modifier
@@ -1156,13 +1164,7 @@ private fun QuickWeaponSwitchRail(
             PixelRpgFrame(
                 onClick = {
                     if (mappedIndex >= 0) {
-                        val nextTarget = if (slotIdx == 2 && weapons.size > 3 && isSelected) {
-                            val cycled = activeIndex + 1
-                            if (cycled >= weapons.size) 2 else cycled
-                        } else {
-                            mappedIndex
-                        }
-                        onSelectWeapon(nextTarget)
+                        onSelectWeapon(mappedIndex)
                     }
                 },
                 tier = RpgTier.SECTION,
@@ -1211,7 +1213,7 @@ private fun QuickWeaponSwitchRail(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "[${wpn.rarity.label}] ${wpn.displayName}",
+                                    text = "[${wpn.rarityDisplayLabel}] ${wpn.displayName}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = wpn.rarity.color,
                                     fontWeight = FontWeight.Bold,
@@ -1257,15 +1259,6 @@ private fun QuickWeaponSwitchRail(
                                     color = TextSecondary,
                                     maxLines = 1
                                 )
-                                if (extraOverflowCount > 1) {
-                                    Text(
-                                        text = "+${extraOverflowCount - 1}切",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = AmberGold,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 9.sp
-                                    )
-                                }
                             }
                             if (wpn.template.trajectory == WeaponTrajectory.CHARGE_BEAM && chargeRatio > 0.02f) {
                                 Spacer(Modifier.height(1.dp))
@@ -1338,20 +1331,21 @@ private fun TopVitalHud(hud: HudSnapshot, skinId: String, modifier: Modifier = M
 private fun ForgeAnvilModal(
     weapons: List<WeaponInstance>,
     activeIndex: Int,
-    onForge: (primaryIndex: Int, catalystIndex: Int) -> ForgeOutcome,
+    anvilUsesRemaining: Int,
+    anvilUsesMax: Int,
+    onForge: (primaryIndex: Int, catalystIndices: List<Int>) -> ForgeOutcome,
     onDismiss: () -> Unit
 ) {
     var primaryIdx by remember { mutableStateOf<Int?>(if (weapons.isNotEmpty()) 0 else null) }
-    var catalystIdx by remember { mutableStateOf<Int?>(if (weapons.size >= 2) 1 else null) }
+    var catalystIndices by remember { mutableStateOf<List<Int>>(if (weapons.size >= 2) listOf(1) else emptyList()) }
     var lastOutcome by remember { mutableStateOf<ForgeOutcome?>(null) }
     var forgeFxEvent by remember { mutableStateOf<CelebrationFxEvent?>(null) }
+    val anvilExhausted = anvilUsesMax > 0 && anvilUsesRemaining <= 0
     LaunchedEffect(weapons.size) {
         if ((primaryIdx ?: -1) !in weapons.indices) {
             primaryIdx = weapons.indices.firstOrNull()
         }
-        if ((catalystIdx ?: -1) !in weapons.indices || catalystIdx == primaryIdx) {
-            catalystIdx = null
-        }
+        catalystIndices = catalystIndices.filter { it in weapons.indices && it != primaryIdx }.take(2)
     }
 
     Box(
@@ -1362,7 +1356,7 @@ private fun ForgeAnvilModal(
         contentAlignment = Alignment.Center
     ) {
         PixelRpgFrame(
-            modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 760.dp),
+            modifier = Modifier.fillMaxWidth(0.93f).widthIn(max = 780.dp),
             tier = RpgTier.SECTION,
             borderColor = AmberGold
         ) {
@@ -1375,14 +1369,31 @@ private fun ForgeAnvilModal(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Handyman, contentDescription = "星炉锻造台", tint = AmberGold)
                         Column {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "星炉锻造台",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = AmberGold,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (anvilUsesMax > 0) {
+                                    Surface(
+                                        color = if (anvilExhausted) CrimsonMoon.copy(alpha = 0.25f) else CyberCyan.copy(alpha = 0.20f),
+                                        border = BorderStroke(1.dp, if (anvilExhausted) CrimsonMoon else CyberCyan),
+                                        shape = RoundedCornerShape(5.dp)
+                                    ) {
+                                        Text(
+                                            text = if (anvilExhausted) "炉火已熄灭 (0/$anvilUsesMax)" else "剩余次数 $anvilUsesRemaining/$anvilUsesMax",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (anvilExhausted) Color(0xFFFF9FB2) else CyberCyan,
+                                            fontWeight = FontWeight.Black,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text(
-                                text = "星炉锻造台",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = AmberGold,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "高阶祭品可稳定升阶并有极小概率跳阶突破（上限为高阶+1），专属武器不可作为祭品。",
+                                text = "支持 1主武 + 1~2祭品锻造；三把神话武器共鸣可突破至【太初】至高品质（失败主武保底+2）。",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TextSecondary
                             )
@@ -1395,15 +1406,30 @@ private fun ForgeAnvilModal(
 
                 lastOutcome?.let { out ->
                     Surface(
-                        color = if (out.success) EmeraldVital.copy(alpha = 0.16f) else CrimsonMoon.copy(alpha = 0.18f),
-                        border = BorderStroke(1.2.dp, if (out.success) EmeraldVital else CrimsonMoon),
+                        color = when {
+                            out.success -> EmeraldVital.copy(alpha = 0.16f)
+                            out.primaryUpgradeBonus > 0 -> AmberGold.copy(alpha = 0.18f)
+                            else -> CrimsonMoon.copy(alpha = 0.18f)
+                        },
+                        border = BorderStroke(
+                            1.2.dp,
+                            when {
+                                out.success -> EmeraldVital
+                                out.primaryUpgradeBonus > 0 -> AmberGold
+                                else -> CrimsonMoon
+                            }
+                        ),
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.fillMaxWidth().testTag("forge_outcome_banner")
                     ) {
                         Text(
                             text = out.message,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (out.success) EmeraldVital else Color(0xFFFF9FB2),
+                            color = when {
+                                out.success -> EmeraldVital
+                                out.primaryUpgradeBonus > 0 -> AmberGold
+                                else -> Color(0xFFFF9FB2)
+                            },
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
@@ -1417,7 +1443,8 @@ private fun ForgeAnvilModal(
                     ) {
                         itemsIndexed(weapons) { idx, wpn ->
                             val isPrimary = idx == primaryIdx
-                            val isCatalyst = idx == catalystIdx
+                            val catPos = catalystIndices.indexOf(idx)
+                            val isCatalyst = catPos >= 0
                             val wpnBmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
                             Surface(
                                 color = when {
@@ -1438,21 +1465,12 @@ private fun ForgeAnvilModal(
                                     .fillMaxWidth()
                                     .clickable {
                                         when {
-                                            primaryIdx == idx -> primaryIdx = null
-                                            catalystIdx == idx -> catalystIdx = null
+                                            isPrimary -> primaryIdx = null
+                                            isCatalyst -> catalystIndices = catalystIndices.filter { it != idx }
                                             wpn.isSignature -> primaryIdx = idx
                                             primaryIdx == null -> primaryIdx = idx
-                                            catalystIdx == null -> catalystIdx = idx
-                                            else -> {
-                                                if (weapons.getOrNull(primaryIdx ?: -1)?.isSignature == true ||
-                                                    weapons.getOrNull(catalystIdx ?: -1)?.isSignature == true
-                                                ) {
-                                                    catalystIdx = idx
-                                                } else {
-                                                    primaryIdx = catalystIdx
-                                                    catalystIdx = idx
-                                                }
-                                            }
+                                            catalystIndices.size < 2 -> catalystIndices = catalystIndices + idx
+                                            else -> catalystIndices = listOf(catalystIndices[1], idx)
                                         }
                                     }
                                     .testTag("forge_weapon_$idx")
@@ -1479,7 +1497,7 @@ private fun ForgeAnvilModal(
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "[${wpn.rarity.label}] ${wpn.displayName}${if (idx == activeIndex) " (装备中)" else ""}",
+                                            text = "[${wpn.rarityDisplayLabel}] ${wpn.displayName}${if (idx == activeIndex) " (装备中)" else ""}",
                                             style = MaterialTheme.typography.titleSmall,
                                             color = wpn.rarity.color,
                                             fontWeight = FontWeight.Bold
@@ -1497,7 +1515,7 @@ private fun ForgeAnvilModal(
                                         }
                                     } else if (isCatalyst) {
                                         Surface(color = ArcaneViolet.copy(alpha = 0.28f), shape = RoundedCornerShape(5.dp)) {
-                                            Text("祭品", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD8B4FE), fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                            Text("祭品${catPos + 1}", style = MaterialTheme.typography.labelSmall, color = Color(0xFFD8B4FE), fontWeight = FontWeight.Black, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                         }
                                     }
                                     if (wpn.isSignature) {
@@ -1532,9 +1550,9 @@ private fun ForgeAnvilModal(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val wPrimary = primaryIdx?.let { weapons.getOrNull(it) }
-                        val wCatalyst = catalystIdx?.let { weapons.getOrNull(it) }
-                        val preview = if (wPrimary != null && wCatalyst != null && primaryIdx != catalystIdx) {
-                            WeaponCatalog.previewForge(wPrimary, wCatalyst)
+                        val wCatalysts = catalystIndices.mapNotNull { weapons.getOrNull(it) }
+                        val preview = if (wPrimary != null && wCatalysts.isNotEmpty()) {
+                            WeaponCatalog.previewForge(wPrimary, wCatalysts)
                         } else null
 
                         Surface(
@@ -1576,20 +1594,20 @@ private fun ForgeAnvilModal(
                                             )
                                         }
                                     }
-                                    // Multi-tier probability breakdown row
                                     LazyRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         items(preview.outcomes) { outcome ->
                                             val isFail = outcome.tierGain <= 0
+                                            val isSupreme = outcome.targetRarity == com.example.game.catalog.WeaponRarity.SUPREME
                                             val isJackpot = outcome.tierGain >= 2 && outcome.probability < 0.05f
                                             val chipColor = when {
                                                 isFail -> TextSecondary
-                                                isJackpot -> AmberGold
+                                                isSupreme || isJackpot -> AmberGold
                                                 else -> outcome.targetRarity.color
                                             }
                                             val labelText = if (isFail) {
                                                 "不升阶 ${outcome.formattedPercent()}"
                                             } else {
-                                                "${if (isJackpot) "★" else "→"}${outcome.targetRarity.label} ${outcome.formattedPercent()}"
+                                                "${if (isSupreme || isJackpot) "★" else "→"}${outcome.targetRarity.label} ${outcome.formattedPercent()}"
                                             }
                                             Surface(
                                                 color = chipColor.copy(alpha = if (isFail) 0.14f else 0.20f),
@@ -1600,7 +1618,7 @@ private fun ForgeAnvilModal(
                                                     text = labelText,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = chipColor,
-                                                    fontWeight = if (isJackpot) FontWeight.Black else FontWeight.Bold,
+                                                    fontWeight = if (isSupreme || isJackpot) FontWeight.Black else FontWeight.Bold,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                                                 )
                                             }
@@ -1612,14 +1630,14 @@ private fun ForgeAnvilModal(
                                         color = CyberCyan
                                     )
                                     Text(
-                                        text = "未升阶时祭品碎裂并返还金币与魂晶，主武器始终保留。",
+                                        text = "已选祭品 ${wCatalysts.size}/2；未升阶时祭品碎裂返还金币与魂晶，主武器始终保留。",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = TextSecondary
                                     )
                                 } else {
                                     Text("阶梯星炉预览", style = MaterialTheme.typography.labelLarge, color = AmberGold, fontWeight = FontWeight.Bold)
                                     Text(
-                                        "选择主武器与祭品即可查看各品质升阶概率分布。",
+                                        "选择 1 把主武器及 1~2 把祭品，查看各品质升阶概率分布。",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextSecondary
                                     )
@@ -1627,37 +1645,45 @@ private fun ForgeAnvilModal(
                             }
                         }
 
+                        val canForgeNow = !anvilExhausted &&
+                            primaryIdx != null &&
+                            wCatalysts.isNotEmpty() &&
+                            wCatalysts.none { it.isSignature }
                         RpgGameButton(
                             onClick = {
                                 val a = primaryIdx
-                                val b = catalystIdx
-                                if (a != null && b != null && a != b) {
-                                    val res = onForge(a, b)
+                                val cats = catalystIndices
+                                if (a != null && cats.isNotEmpty()) {
+                                    val res = onForge(a, cats)
                                     lastOutcome = res
                                     forgeFxEvent = if (res.success && res.forgedWeapon != null) {
                                         val fw = res.forgedWeapon
-                                        val isMythic = fw.rarity == com.example.game.catalog.WeaponRarity.MYTHIC
+                                        val isHigh = fw.rarity >= com.example.game.catalog.WeaponRarity.MYTHIC
                                         CelebrationFxEvent(
                                             id = System.nanoTime(),
-                                            kind = if (isMythic) CelebrationKind.FORGE_MYTHIC else CelebrationKind.FORGE_SUCCESS,
-                                            title = if (isMythic) "✦ 神话神兵诞世！" else "★ 锻造升阶成功！",
-                                            subtitle = "[${fw.rarity.label}] ${fw.displayName}",
+                                            kind = if (isHigh) CelebrationKind.FORGE_MYTHIC else CelebrationKind.FORGE_SUCCESS,
+                                            title = when (fw.rarity) {
+                                                com.example.game.catalog.WeaponRarity.SUPREME -> "✦ 太初神兵诞世！"
+                                                com.example.game.catalog.WeaponRarity.MYTHIC -> "✦ 神话神兵诞世！"
+                                                else -> "★ 锻造升阶成功！"
+                                            },
+                                            subtitle = "[${fw.rarityDisplayLabel}] ${fw.displayName}",
                                             accentColor = fw.rarity.color
                                         )
                                     } else {
                                         CelebrationFxEvent(
                                             id = System.nanoTime(),
                                             kind = CelebrationKind.FORGE_FAIL,
-                                            title = "✖ 星炉未触发升阶",
+                                            title = if (res.primaryUpgradeBonus > 0) "★ 三神话保底强化 +${res.primaryUpgradeBonus}" else "✖ 星炉未触发升阶",
                                             subtitle = "祭品化作 +${res.refundGold}金 +${res.refundShards}魂晶（主武保留）",
-                                            accentColor = CrimsonMoon
+                                            accentColor = if (res.primaryUpgradeBonus > 0) AmberGold else CrimsonMoon
                                         )
                                     }
                                     primaryIdx = 0
-                                    catalystIdx = null
+                                    catalystIndices = emptyList()
                                 }
                             },
-                            enabled = primaryIdx != null && catalystIdx != null && primaryIdx != catalystIdx && wCatalyst?.isSignature != true,
+                            enabled = canForgeNow,
                             containerColor = AmberGold,
                             contentColor = SpireVoid,
                             modifier = Modifier.fillMaxWidth().height(48.dp).testTag("confirm_synthesize_button")
@@ -1665,7 +1691,11 @@ private fun ForgeAnvilModal(
                             Icon(Icons.Default.AutoAwesome, contentDescription = "开炉锻造", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = if (preview != null) "开炉锻造 (升阶 ${preview.formattedTotalSuccess()})" else "开炉锻造",
+                                text = when {
+                                    anvilExhausted -> "炉火已熄灭"
+                                    preview != null -> "开炉锻造 (升阶 ${preview.formattedTotalSuccess()})"
+                                    else -> "开炉锻造"
+                                },
                                 fontWeight = FontWeight.Black
                             )
                         }
@@ -1686,6 +1716,7 @@ private fun MerchantShopModal(
     gold: Int,
     merchantOffers: List<InRunShopOffer>,
     merchantRefreshCost: Int,
+    refreshesRemaining: Int,
     onBuyMerchantOffer: (String) -> Unit,
     onRefreshMerchant: () -> Unit,
     onDismiss: () -> Unit
@@ -1719,6 +1750,8 @@ private fun MerchantShopModal(
                 InRunMerchantShopPane(
                     gold = gold,
                     refreshCost = merchantRefreshCost,
+                    refreshesRemaining = refreshesRemaining,
+                    maxRefreshes = RoguelikeEngine.MAX_MERCHANT_REFRESHES,
                     offers = merchantOffers,
                     onBuyOffer = onBuyMerchantOffer,
                     onRefreshShop = onRefreshMerchant
@@ -1731,6 +1764,7 @@ private fun MerchantShopModal(
 @Composable
 private fun RandomEventModal(
     event: SpireRandomEvent,
+    floor: Int,
     onChoose: (com.example.game.catalog.EventOption) -> Unit
 ) {
     Box(
@@ -1755,6 +1789,13 @@ private fun RandomEventModal(
                 Text(event.narrative, style = MaterialTheme.typography.bodyLarge, color = TextPrimary)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     event.options.forEachIndexed { idx, opt ->
+                        val oddsHint = when (opt.outcome) {
+                            com.example.game.catalog.EventOutcomeType.SACRIFICE_FOR_LEGENDARY ->
+                                com.example.game.catalog.EventAndAchievementCatalog.describeEventWeaponOdds(floor, isCursedVault = false)
+                            com.example.game.catalog.EventOutcomeType.CURSED_TREASURE ->
+                                com.example.game.catalog.EventAndAchievementCatalog.describeEventWeaponOdds(floor, isCursedVault = true)
+                            else -> null
+                        }
                         Surface(
                             onClick = { onChoose(opt) },
                             color = SpireSurfaceElevated,
@@ -1765,6 +1806,9 @@ private fun RandomEventModal(
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                                 Text(opt.title, style = MaterialTheme.typography.titleMedium, color = opt.accentColor, fontWeight = FontWeight.Bold)
                                 Text(opt.desc, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                                if (oddsHint != null) {
+                                    Text(oddsHint, style = MaterialTheme.typography.labelSmall, color = CyberCyan)
+                                }
                             }
                         }
                     }

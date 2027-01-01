@@ -251,7 +251,7 @@ private fun WeaponPickupCard(
                             shape = RoundedCornerShape(4.dp)
                         ) {
                             Text(
-                                text = weapon.rarity.label,
+                                text = weapon.rarityDisplayLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = rarityColor,
                                 fontWeight = FontWeight.Black,
