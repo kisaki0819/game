@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -591,13 +592,16 @@ fun GameplayScreen(
                         2 -> "P2 狂暴"
                         else -> "P1"
                     }
-                    Surface(
-                        color = Color(0xEB1C0A16),
-                        border = BorderStroke(1.5.dp, if (hud.bossInvulnerable) AmberGold else CrimsonMoon),
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier.widthIn(min = 260.dp, max = 380.dp)
+                    PixelRpgFrame(
+                        tier = RpgTier.SECTION,
+                        backgroundColor = Color(0xEC1B0A16),
+                        borderColor = if (hud.bossInvulnerable) AmberGold else CrimsonMoon,
+                        accentStripeColor = if (hud.bossInvulnerable) AmberGold else CrimsonMoon,
+                        cutSize = 5.dp,
+                        showRivets = true,
+                        modifier = Modifier.widthIn(min = 264.dp, max = 384.dp)
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)) {
+                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -626,12 +630,28 @@ fun GameplayScreen(
                                 Text("${hud.bossHp}/${hud.bossMaxHp}", style = MaterialTheme.typography.labelSmall, color = TextPrimary)
                             }
                             Spacer(Modifier.height(4.dp))
-                            LinearProgressIndicator(
-                                progress = { (hud.bossHp.toFloat() / hud.bossMaxHp.coerceAtLeast(1)).coerceIn(0f, 1f) },
-                                color = if (hud.bossInvulnerable) AmberGold else CrimsonMoon,
-                                trackColor = Color(0xFF2D1221),
-                                modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
-                            )
+                            val bossRatio = (hud.bossHp.toFloat() / hud.bossMaxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            val bossCol = if (hud.bossInvulnerable) AmberGold else CrimsonMoon
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(9.dp)
+                                    .clip(CutCornerShape(2.dp))
+                                    .background(Color(0xFF230A18))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(bossRatio)
+                                        .fillMaxHeight()
+                                        .background(Brush.verticalGradient(listOf(bossCol, bossCol.copy(alpha = 0.65f))))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(bossRatio)
+                                        .height(2.5.dp)
+                                        .background(Color.White.copy(alpha = 0.35f))
+                                )
+                            }
                             if (hud.bossShieldHp > 0) {
                                 Spacer(Modifier.height(3.dp))
                                 LinearProgressIndicator(
@@ -1289,18 +1309,18 @@ private fun PixelVitalBar(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(11.dp)
+                .height(12.dp)
                 .clip(CutCornerShape(2.dp))
                 .background(Color(0xFF07050E))
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(ratio)
-                    .height(11.dp)
+                    .height(12.dp)
                     .clip(CutCornerShape(2.dp))
                     .background(
                         Brush.verticalGradient(
-                            listOf(color.copy(alpha = 0.96f), color, color.copy(alpha = 0.65f))
+                            listOf(color.copy(alpha = 0.98f), color, color.copy(alpha = 0.62f))
                         )
                     )
             )
@@ -1308,9 +1328,15 @@ private fun PixelVitalBar(
             Box(
                 modifier = Modifier
                     .fillMaxWidth(ratio)
-                    .height(2.5.dp)
-                    .background(Color.White.copy(alpha = 0.32f))
+                    .height(3.dp)
+                    .background(Color.White.copy(alpha = 0.36f))
             )
+            // Crisp quarter-bar arcade ticks
+            Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                repeat(3) {
+                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(Color(0x55080512)))
+                }
+            }
         }
         Text(
             text = "$value/$maxVal",

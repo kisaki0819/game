@@ -661,16 +661,19 @@ private fun ActionRoundButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    PixelRpgFrame(
         onClick = onClick,
-        shape = CutCornerShape(10.dp),
-        color = Color(0xD8141126),
-        border = BorderStroke(2.dp, if (cooldownText == null) accent.copy(alpha = 0.88f) else Color(0xFF55506A)),
+        tier = RpgTier.SECTION,
+        backgroundColor = if (cooldownText == null) Color(0xE2161229) else Color(0xD8100D1E),
+        borderColor = if (cooldownText == null) accent.copy(alpha = 0.92f) else Color(0xFF55506A),
+        cutSize = 8.dp,
+        showRivets = false,
         modifier = modifier
             .size(size)
             .testTag(tag)
     ) {
         Column(
+            modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
         ) {
@@ -703,9 +706,9 @@ private fun SkillRingButton(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = if (ready) Color(0xE0161229) else Color(0xD8100D1E),
+        color = if (ready) Color(0xE6181230) else Color(0xD8100D1E),
         border = BorderStroke(
-            width = if (isUltimate && ready) 2.5.dp else 2.dp,
+            width = if (isUltimate && ready) 2.6.dp else 2.dp,
             color = if (ready) accent else ArcaneViolet.copy(alpha = 0.45f)
         ),
         modifier = modifier
@@ -715,25 +718,34 @@ private fun SkillRingButton(
         Box(contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.size(size)) {
                 val r = this.size.minDimension * 0.5f
-                if (isUltimate && ready) {
+                // Subtle dark beveled inner ring for tactile arcade depth
+                drawCircle(
+                    color = Color(0xFF07050E).copy(alpha = 0.55f),
+                    radius = r - 3.dp.toPx(),
+                    center = Offset(r, r),
+                    style = Stroke(width = 3.dp.toPx())
+                )
+                if (ready) {
                     drawCircle(
-                        color = accent.copy(alpha = 0.22f),
+                        color = accent.copy(alpha = if (isUltimate) 0.28f else 0.16f),
                         radius = r - 4f,
                         center = Offset(r, r)
                     )
-                    drawCircle(
-                        color = accent.copy(alpha = 0.55f),
-                        radius = r - 6.dp.toPx(),
-                        center = Offset(r, r),
-                        style = Stroke(width = 1.5.dp.toPx())
-                    )
+                    if (isUltimate) {
+                        drawCircle(
+                            color = accent.copy(alpha = 0.62f),
+                            radius = r - 6.dp.toPx(),
+                            center = Offset(r, r),
+                            style = Stroke(width = 1.6.dp.toPx())
+                        )
+                    }
                 }
                 drawArc(
                     color = accent,
                     startAngle = -90f,
                     sweepAngle = 360f * progress,
                     useCenter = false,
-                    style = Stroke(width = 4.2f)
+                    style = Stroke(width = 4.6f)
                 )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

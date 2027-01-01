@@ -170,36 +170,50 @@ fun HeroAndSkinPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("出战角色", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
-                    Text(
-                        text = "技能一 ${selectedHero.skillName}：${selectedHero.skillDesc}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = CyberCyan,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "奥义 ${selectedHero.skill2Name}（${selectedHero.skill2Cooldown.toInt()}s）：${selectedHero.skill2Desc}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AmberGold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PixelRpgFrame(
+                            tier = RpgTier.CANVAS,
+                            borderColor = CyberCyan.copy(alpha = 0.65f),
+                            accentStripeColor = CyberCyan,
+                            cutSize = 3.dp,
+                            showRivets = false
+                        ) {
+                            Text(
+                                text = "技能一 ${selectedHero.skillName}：${selectedHero.skillDesc}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CyberCyan,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                        PixelRpgFrame(
+                            tier = RpgTier.CANVAS,
+                            borderColor = AmberGold.copy(alpha = 0.72f),
+                            accentStripeColor = AmberGold,
+                            cutSize = 3.dp,
+                            showRivets = false
+                        ) {
+                            Text(
+                                text = "奥义 ${selectedHero.skill2Name}（${selectedHero.skill2Cooldown.toInt()}s）",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AmberGold,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(7.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 items(HeroCatalog.heroes, key = { it.id }) { hero ->
                     val unlocked = hero.id in profile.unlockedHeroIds
@@ -208,12 +222,15 @@ fun HeroAndSkinPanel(
                     val heroBitmap = remember(hero.id, displaySkinId) {
                         PixelSpriteAtlas.heroineSprite(hero.id, displaySkinId)
                     }
-                    Surface(
+                    PixelRpgFrame(
                         onClick = { onSelectHero(hero.id) },
-                        color = if (isSelected) hero.accentColor.copy(alpha = 0.22f) else SpireSurfaceElevated,
-                        border = BorderStroke(1.5.dp, if (isSelected) hero.accentColor else SpireBorder),
-                        shape = RoundedCornerShape(11.dp),
-                        modifier = Modifier.width(174.dp).testTag("hero_card_${hero.id}")
+                        tier = RpgTier.SLOT,
+                        backgroundColor = if (isSelected) hero.accentColor.copy(alpha = 0.22f) else RpgTier.SLOT.bg,
+                        borderColor = if (isSelected) hero.accentColor else Color(0xFF4C4172),
+                        accentStripeColor = if (isSelected) hero.accentColor else null,
+                        cutSize = 5.dp,
+                        showRivets = isSelected,
+                        modifier = Modifier.width(184.dp).testTag("hero_card_${hero.id}")
                     ) {
                         Row(
                             modifier = Modifier.padding(8.dp),
@@ -223,10 +240,10 @@ fun HeroAndSkinPanel(
                             Box(
                                 modifier = Modifier
                                     .size(72.dp)
-                                    .clip(RoundedCornerShape(9.dp))
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(
                                         Brush.radialGradient(
-                                            listOf(hero.accentColor.copy(alpha = 0.28f), SpireVoid)
+                                            listOf(hero.accentColor.copy(alpha = 0.36f), Color(0xFF141028), SpireVoid)
                                         )
                                     ),
                                 contentAlignment = Alignment.Center
@@ -239,7 +256,7 @@ fun HeroAndSkinPanel(
                                     modifier = Modifier.fillMaxSize().padding(2.dp)
                                 )
                             }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -249,20 +266,26 @@ fun HeroAndSkinPanel(
                                         text = hero.name,
                                         style = MaterialTheme.typography.titleMedium,
                                         color = hero.accentColor,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Black
                                     )
                                     if (!unlocked) {
                                         Icon(Icons.Default.Lock, contentDescription = "未解锁", tint = AmberGold, modifier = Modifier.size(14.dp))
                                     }
                                 }
                                 val roleTag = if (hero.id == "iceya" || hero.id == "lilith") "近战" else "远程"
-                                Text(
-                                    text = "${hero.title}  $roleTag",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Surface(
+                                    color = hero.accentColor.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(4.dp)
+                                ) {
+                                    Text(
+                                        text = "${hero.title} · $roleTag",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                }
                                 Text(
                                     text = when {
                                         isSelected -> "★ 出战中"
@@ -303,15 +326,15 @@ fun HeroAndSkinPanel(
                     val equipped = skin.id == profile.selectedSkinId
                     val hasFx = skin.fxStyle != SkinFxStyle.NONE
                     val sprite = remember(skin.id) { PixelSpriteAtlas.skinSprite(skin.id) }
-                    Surface(
+                    PixelRpgFrame(
                         onClick = { onSelectSkin(skin.id) },
-                        color = if (equipped) skin.accentColor.copy(alpha = 0.20f) else SpireSurfaceElevated,
-                        border = BorderStroke(
-                            if (hasFx) 2.dp else 1.5.dp,
-                            if (equipped) skin.accentColor else if (hasFx) skin.quality.color.copy(alpha = 0.8f) else SpireBorder
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.width(160.dp).testTag("skin_card_${skin.id}")
+                        tier = RpgTier.SLOT,
+                        backgroundColor = if (equipped) skin.accentColor.copy(alpha = 0.20f) else RpgTier.SLOT.bg,
+                        borderColor = if (equipped) skin.accentColor else if (hasFx) skin.quality.color.copy(alpha = 0.88f) else Color(0xFF4D4274),
+                        accentStripeColor = skin.quality.color,
+                        cutSize = 5.dp,
+                        showRivets = equipped || hasFx,
+                        modifier = Modifier.width(164.dp).testTag("skin_card_${skin.id}")
                     ) {
                         Column(
                             modifier = Modifier.padding(9.dp),
@@ -320,11 +343,15 @@ fun HeroAndSkinPanel(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(116.dp)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .size(120.dp)
+                                    .clip(RoundedCornerShape(8.dp))
                                     .background(
                                         Brush.radialGradient(
-                                            listOf(skin.accentColor.copy(alpha = 0.28f), Color(0xFF16112A), SpireVoid)
+                                            listOf(
+                                                skin.quality.color.copy(alpha = if (hasFx) 0.34f else 0.22f),
+                                                Color(0xFF16112A),
+                                                SpireVoid
+                                            )
                                         )
                                     ),
                                 contentAlignment = Alignment.Center
@@ -334,14 +361,28 @@ fun HeroAndSkinPanel(
                                     contentDescription = skin.name,
                                     contentScale = ContentScale.Fit,
                                     filterQuality = FilterQuality.None,
-                                    modifier = Modifier.fillMaxSize().padding(2.dp)
+                                    modifier = Modifier.fillMaxSize().padding(3.dp)
                                 )
+                                Surface(
+                                    color = Color(0xDD0C081A),
+                                    border = BorderStroke(1.dp, skin.quality.color.copy(alpha = 0.85f)),
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier.align(Alignment.TopStart).padding(4.dp)
+                                ) {
+                                    Text(
+                                        text = skin.quality.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = skin.quality.color,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
                             }
                             Text(
                                 text = skin.displayName,
                                 style = MaterialTheme.typography.titleSmall,
                                 color = skin.quality.color,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.Black,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -556,12 +597,15 @@ fun PetSanctuaryPanel(
                     val lv = petProgress.levelOf(pet.id)
                     val curSkinId = petProgress.equippedSkinIdFor(pet.id)
                     val sprite = remember(pet.id, curSkinId) { PixelSpriteAtlas.petSprite(pet, curSkinId) }
-                    Surface(
+                    PixelRpgFrame(
                         onClick = { onSelectPet(pet.id) },
-                        color = if (active) pet.accentColor.copy(alpha = 0.20f) else SpireSurfaceElevated,
-                        border = BorderStroke(1.5.dp, if (active) pet.accentColor else SpireBorder),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.width(196.dp).testTag("pet_card_${pet.id}")
+                        tier = RpgTier.SLOT,
+                        backgroundColor = if (active) pet.accentColor.copy(alpha = 0.20f) else RpgTier.SLOT.bg,
+                        borderColor = if (active) pet.accentColor else Color(0xFF4C4172),
+                        accentStripeColor = if (active) pet.accentColor else null,
+                        cutSize = 5.dp,
+                        showRivets = active,
+                        modifier = Modifier.width(198.dp).testTag("pet_card_${pet.id}")
                     ) {
                         Row(
                             modifier = Modifier.padding(8.dp),
@@ -677,11 +721,14 @@ fun PetSanctuaryPanel(
                     val equipped = pSkin.id == equippedPetSkinId
                     val hasFx = pSkin.fxStyle != SkinFxStyle.NONE
                     val sprite = remember(pSkin.id) { PixelSpriteAtlas.petSkinSprite(pSkin.id) }
-                    Surface(
+                    PixelRpgFrame(
                         onClick = { onSelectPetSkin(pSkin.id) },
-                        color = if (equipped) pSkin.accentColor.copy(alpha = 0.20f) else SpireSurfaceElevated,
-                        border = BorderStroke(if (hasFx) 2.dp else 1.5.dp, if (equipped) pSkin.accentColor else if (hasFx) pSkin.quality.color.copy(alpha = 0.78f) else SpireBorder),
-                        shape = RoundedCornerShape(12.dp),
+                        tier = RpgTier.SLOT,
+                        backgroundColor = if (equipped) pSkin.accentColor.copy(alpha = 0.20f) else RpgTier.SLOT.bg,
+                        borderColor = if (equipped) pSkin.accentColor else if (hasFx) pSkin.quality.color.copy(alpha = 0.85f) else Color(0xFF4D4274),
+                        accentStripeColor = pSkin.quality.color,
+                        cutSize = 5.dp,
+                        showRivets = equipped || hasFx,
                         modifier = Modifier.width(168.dp).testTag("pet_skin_card_${pSkin.id}")
                     ) {
                         Column(
@@ -691,9 +738,9 @@ fun PetSanctuaryPanel(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(96.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Brush.radialGradient(listOf(pSkin.accentColor.copy(alpha = 0.30f), SpireVoid))),
+                                    .size(98.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Brush.radialGradient(listOf(pSkin.quality.color.copy(alpha = 0.30f), Color(0xFF141028), SpireVoid))),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Image(
@@ -701,8 +748,22 @@ fun PetSanctuaryPanel(
                                     contentDescription = pSkin.name,
                                     contentScale = ContentScale.Fit,
                                     filterQuality = FilterQuality.None,
-                                    modifier = Modifier.fillMaxSize().padding(2.dp)
+                                    modifier = Modifier.fillMaxSize().padding(3.dp)
                                 )
+                                Surface(
+                                    color = Color(0xDD0C081A),
+                                    border = BorderStroke(1.dp, pSkin.quality.color.copy(alpha = 0.85f)),
+                                    shape = RoundedCornerShape(4.dp),
+                                    modifier = Modifier.align(Alignment.TopStart).padding(3.dp)
+                                ) {
+                                    Text(
+                                        text = pSkin.quality.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = pSkin.quality.color,
+                                        fontWeight = FontWeight.Black,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                    )
+                                }
                             }
                             Text(
                                 text = pSkin.displayName,

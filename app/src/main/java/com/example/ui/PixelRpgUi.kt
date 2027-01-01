@@ -75,11 +75,20 @@ fun PixelRpgFrame(
     val clickMod = if (onClick != null) {
         Modifier.clickable(role = Role.Button, onClick = onClick)
     } else Modifier
+    val panelBrush = remember(backgroundColor) {
+        Brush.verticalGradient(
+            listOf(
+                lerp(backgroundColor, Color.White, 0.065f),
+                backgroundColor,
+                lerp(backgroundColor, Color.Black, 0.24f)
+            )
+        )
+    }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .background(backgroundColor)
+            .background(panelBrush)
             .then(clickMod)
             .drawWithContent {
                 val strokeOuter = 2.dp.toPx()
@@ -92,7 +101,7 @@ fun PixelRpgFrame(
 
                 // Optional crisp left rarity/category accent stripe
                 if (accentStripeColor != null) {
-                    val stripeW = 3.dp.toPx()
+                    val stripeW = 3.2.dp.toPx()
                     drawRect(
                         color = accentStripeColor,
                         topLeft = Offset(0f, cut * 0.7f),
@@ -102,16 +111,22 @@ fun PixelRpgFrame(
 
                 // Subtle top specular inner bevel & bottom shadow bevel
                 drawLine(
-                    color = Color.White.copy(alpha = 0.20f),
+                    color = Color.White.copy(alpha = 0.24f),
                     start = Offset(cut, strokeInner + 0.5f),
                     end = Offset((w - cut).coerceAtLeast(cut), strokeInner + 0.5f),
                     strokeWidth = 1.2.dp.toPx()
                 )
                 drawLine(
-                    color = Color.Black.copy(alpha = 0.45f),
+                    color = borderColor.copy(alpha = 0.30f),
+                    start = Offset(cut + 1.dp.toPx(), strokeInner + 2.dp.toPx()),
+                    end = Offset((w - cut - 1.dp.toPx()).coerceAtLeast(cut + 1.dp.toPx()), strokeInner + 2.dp.toPx()),
+                    strokeWidth = 1.dp.toPx()
+                )
+                drawLine(
+                    color = Color.Black.copy(alpha = 0.48f),
                     start = Offset(cut, h - strokeInner - 0.5f),
                     end = Offset((w - cut).coerceAtLeast(cut), h - strokeInner - 0.5f),
-                    strokeWidth = 1.5.dp.toPx()
+                    strokeWidth = 1.6.dp.toPx()
                 )
 
                 val outlinePath = Path().apply {
@@ -138,15 +153,23 @@ fun PixelRpgFrame(
                     style = Stroke(width = strokeOuter * 0.55f)
                 )
 
-                // Tiny 3dp corner rivets for classic dungeon RPG panel depth
+                // Refined pixel L-corner brackets & rivets for classic dungeon RPG panel depth
                 if (showRivets && w >= 42f && h >= 32f) {
                     val r = 2.6.dp.toPx()
+                    val arm = 6.dp.toPx()
                     val pad = cut + 2.dp.toPx()
-                    val rivetCol = borderColor.copy(alpha = 0.85f)
+                    val rivetCol = lerp(borderColor, Color.White, 0.25f).copy(alpha = 0.90f)
                     drawRect(rivetCol, Offset(pad, 3.dp.toPx()), Size(r, r))
                     drawRect(rivetCol, Offset(w - pad - r, 3.dp.toPx()), Size(r, r))
                     drawRect(rivetCol, Offset(pad, h - 3.dp.toPx() - r), Size(r, r))
                     drawRect(rivetCol, Offset(w - pad - r, h - 3.dp.toPx() - r), Size(r, r))
+                    if (w >= 96f && h >= 64f) {
+                        val bCol = lerp(borderColor, AmberGold, 0.18f).copy(alpha = 0.55f)
+                        drawLine(bCol, Offset(pad, 5.dp.toPx()), Offset(pad + arm, 5.dp.toPx()), strokeWidth = 1.4.dp.toPx())
+                        drawLine(bCol, Offset(w - pad - arm, 5.dp.toPx()), Offset(w - pad, 5.dp.toPx()), strokeWidth = 1.4.dp.toPx())
+                        drawLine(bCol, Offset(pad, h - 5.dp.toPx()), Offset(pad + arm, h - 5.dp.toPx()), strokeWidth = 1.4.dp.toPx())
+                        drawLine(bCol, Offset(w - pad - arm, h - 5.dp.toPx()), Offset(w - pad, h - 5.dp.toPx()), strokeWidth = 1.4.dp.toPx())
+                    }
                 }
             },
         content = content
@@ -173,8 +196,21 @@ fun RpgGameButton(
     val shape = remember { CutCornerShape(5.dp) }
 
     val activeFill = if (enabled) containerColor else Color(0xFF282438)
-    val topGloss = if (enabled) lerp(activeFill, Color.White, 0.34f) else Color.White.copy(alpha = 0.08f)
-    val bottomLip = if (enabled) lerp(activeFill, Color.Black, 0.44f) else Color(0xFF161321)
+    val activeBrush = remember(activeFill, enabled) {
+        if (enabled) {
+            Brush.verticalGradient(
+                listOf(
+                    lerp(activeFill, Color.White, 0.16f),
+                    activeFill,
+                    lerp(activeFill, Color.Black, 0.18f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(listOf(activeFill, activeFill))
+        }
+    }
+    val topGloss = if (enabled) lerp(activeFill, Color.White, 0.42f) else Color.White.copy(alpha = 0.08f)
+    val bottomLip = if (enabled) lerp(activeFill, Color.Black, 0.48f) else Color(0xFF161321)
     val rimColor = if (enabled) borderColor else Color(0xFF3E3854)
     val lipHeightDp = if (pressed && enabled) 1.5.dp else 4.dp
     val pressShiftDp = if (pressed && enabled) 1.5.dp else 0.dp
@@ -183,7 +219,7 @@ fun RpgGameButton(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
-            .background(activeFill)
+            .background(activeBrush)
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
@@ -288,6 +324,19 @@ fun HeroBustPortrait(
                         scaleY = 1.92f
                         transformOrigin = TransformOrigin(0.5f, 0.13f)
                     }
+            )
+            // Subtle inner corner glint & bottom depth vignette
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to Color.White.copy(alpha = 0.10f),
+                            0.25f to Color.Transparent,
+                            0.78f to Color.Transparent,
+                            1.0f to Color(0x6606040E)
+                        )
+                    )
             )
         }
     }

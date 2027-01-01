@@ -527,15 +527,17 @@ private fun CampHomeScene(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (claimableAchCount > 0) {
-                Surface(
+                PixelRpgFrame(
                     onClick = { onOpenPanel(LobbyTab.RANKING) },
-                    color = AmberGold.copy(alpha = 0.22f),
-                    border = BorderStroke(1.3.dp, AmberGold),
-                    shape = RoundedCornerShape(10.dp),
+                    tier = RpgTier.SECTION,
+                    borderColor = AmberGold,
+                    backgroundColor = Color(0xDC2A1E0A),
+                    cutSize = 4.dp,
+                    showRivets = false,
                     modifier = Modifier.height(48.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp),
+                        modifier = Modifier.fillMaxHeight().padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
@@ -555,14 +557,16 @@ private fun CampHomeScene(
                 }
             }
 
-            Surface(
-                color = Color(0xCC15102B),
-                border = BorderStroke(1.2.dp, ArcaneViolet.copy(alpha = 0.78f)),
-                shape = RoundedCornerShape(10.dp),
+            PixelRpgFrame(
+                tier = RpgTier.CANVAS,
+                borderColor = ArcaneViolet.copy(alpha = 0.88f),
+                backgroundColor = Color(0xDC15102B),
+                cutSize = 4.dp,
+                showRivets = false,
                 modifier = Modifier.height(48.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -581,14 +585,17 @@ private fun CampHomeScene(
                 }
             }
 
-            Surface(
-                color = Color(0xCC120F24),
-                border = BorderStroke(1.2.dp, SpireBorder),
-                shape = RoundedCornerShape(10.dp)
+            PixelRpgFrame(
+                tier = RpgTier.SECTION,
+                borderColor = Color(0xFF6B5E94),
+                backgroundColor = Color(0xDC120F24),
+                cutSize = 4.dp,
+                showRivets = false,
+                modifier = Modifier.size(48.dp)
             ) {
                 IconButton(
                     onClick = { onOpenPanel(LobbyTab.SETTINGS) },
-                    modifier = Modifier.testTag("lobby_tab_settings")
+                    modifier = Modifier.fillMaxSize().testTag("lobby_tab_settings")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Settings,
@@ -762,14 +769,17 @@ private fun CampHomeScene(
                 }
 
                 // Signature weapon showcase pill
-                Surface(
+                PixelRpgFrame(
                     onClick = { onOpenPanel(LobbyTab.HEROES) },
-                    color = Color(0xB8141026),
-                    border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.65f)),
-                    shape = RoundedCornerShape(9.dp)
+                    tier = RpgTier.SECTION,
+                    borderColor = AmberGold.copy(alpha = 0.78f),
+                    accentStripeColor = AmberGold,
+                    backgroundColor = Color(0xCC16112A),
+                    cutSize = 4.dp,
+                    showRivets = false
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
@@ -827,7 +837,7 @@ private fun CampHomeScene(
             }
         }
 
-        // 4. BOTTOM-LEFT: Commercial Game Function Dock (opens full-width panels)
+        // 4. BOTTOM-LEFT: Commercial Game Function Dock (beveled RPG tiles opening full-width panels)
         Row(
             modifier = Modifier.align(Alignment.BottomStart),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -835,19 +845,18 @@ private fun CampHomeScene(
         ) {
             CampDockTabs.forEach { tab ->
                 val showDot = tab == LobbyTab.RANKING && claimableAchCount > 0
-                Surface(
+                PixelRpgFrame(
                     onClick = { onOpenPanel(tab) },
-                    color = Color(0xD4141028),
-                    border = BorderStroke(
-                        width = 1.2.dp,
-                        color = if (showDot) AmberGold else Color(0xFF473C6B)
-                    ),
-                    shape = RoundedCornerShape(12.dp),
+                    tier = RpgTier.SECTION,
+                    borderColor = if (showDot) AmberGold else Color(0xFF5D5088),
+                    backgroundColor = if (showDot) Color(0xE0261C12) else Color(0xDC141028),
+                    cutSize = 5.dp,
+                    showRivets = false,
                     modifier = Modifier
-                        .height(52.dp)
+                        .height(54.dp)
                         .testTag("lobby_tab_${tab.name.lowercase()}")
                 ) {
-                    Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.fillMaxHeight().padding(horizontal = 13.dp), contentAlignment = Alignment.Center) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -855,7 +864,7 @@ private fun CampHomeScene(
                             Icon(
                                 imageVector = tab.icon,
                                 contentDescription = tab.label,
-                                tint = if (showDot) AmberGold else Color(0xFFE6E0F8),
+                                tint = if (showDot) AmberGold else Color(0xFFEBE4FF),
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
@@ -869,7 +878,7 @@ private fun CampHomeScene(
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .offset(x = 6.dp, y = (-2).dp)
+                                    .offset(x = 6.dp, y = 4.dp)
                                     .size(8.dp)
                                     .clip(CircleShape)
                                     .background(CrimsonMoon)
@@ -1113,10 +1122,12 @@ private fun CampStatPill(
     label: String,
     color: Color
 ) {
-    Surface(
-        color = Color(0xBE120F24),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.55f)),
-        shape = RoundedCornerShape(7.dp)
+    PixelRpgFrame(
+        tier = RpgTier.CANVAS,
+        borderColor = color.copy(alpha = 0.65f),
+        backgroundColor = Color(0xCE120F24),
+        cutSize = 3.dp,
+        showRivets = false
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
@@ -1141,10 +1152,12 @@ private fun CampStatPill(
 
 @Composable
 private fun CampTextStatPill(prefix: String, value: String, color: Color) {
-    Surface(
-        color = Color(0xBE120F24),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.5f)),
-        shape = RoundedCornerShape(7.dp)
+    PixelRpgFrame(
+        tier = RpgTier.CANVAS,
+        borderColor = color.copy(alpha = 0.58f),
+        backgroundColor = Color(0xCE120F24),
+        cutSize = 3.dp,
+        showRivets = false
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
@@ -1176,14 +1189,17 @@ private fun ModeChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    PixelRpgFrame(
         onClick = onClick,
-        color = if (selected) accent.copy(alpha = 0.26f) else Color(0xCC120F24),
-        border = BorderStroke(1.4.dp, if (selected) accent else SpireBorder),
-        shape = RoundedCornerShape(10.dp),
+        tier = RpgTier.SECTION,
+        backgroundColor = if (selected) accent.copy(alpha = 0.28f) else Color(0xD8120F24),
+        borderColor = if (selected) accent else Color(0xFF4F4375),
+        accentStripeColor = if (selected) accent else null,
+        cutSize = 4.dp,
+        showRivets = false,
         modifier = modifier.height(48.dp).testTag(tag)
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
