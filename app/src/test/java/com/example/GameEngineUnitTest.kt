@@ -1313,22 +1313,16 @@ class GameEngineUnitTest {
 
         // Verify semantic frame mappings via HeroPoseMapper
         val mapper = com.example.game.engine.HeroPoseMapper
-        assertEquals(1, mapper.resolveFrameIndex("iceya_default", com.example.game.engine.PlayerActionState.IDLE))
-        assertEquals(2, mapper.resolveFrameIndex("iceya_default", com.example.game.engine.PlayerActionState.RUN))
-        assertEquals(0, mapper.resolveFrameIndex("iceya_default", com.example.game.engine.PlayerActionState.DASH))
-        assertEquals(3, mapper.resolveFrameIndex("iceya_default", com.example.game.engine.PlayerActionState.ATTACK))
-        assertEquals(0, mapper.resolveFrameIndex("iceya_default", com.example.game.engine.PlayerActionState.SKILL, false))
-        assertEquals(4, mapper.resolveFrameIndex("iceya_default", com.example.game.engine.PlayerActionState.SKILL, true))
-
-        assertEquals(1, mapper.resolveFrameIndex("lumina_default", com.example.game.engine.PlayerActionState.IDLE))
-        assertEquals(0, mapper.resolveFrameIndex("lumina_default", com.example.game.engine.PlayerActionState.DASH))
         assertEquals(1, mapper.resolveFrameIndex("iceya_celestial_sakura", com.example.game.engine.PlayerActionState.IDLE))
         assertEquals(0, mapper.resolveFrameIndex("iceya_celestial_sakura", com.example.game.engine.PlayerActionState.SKILL, false))
         assertEquals(4, mapper.resolveFrameIndex("iceya_celestial_sakura", com.example.game.engine.PlayerActionState.SKILL, true))
-        assertEquals(1, mapper.resolveFrameIndex("lilith_default", com.example.game.engine.PlayerActionState.IDLE))
-        assertEquals(0, mapper.resolveFrameIndex("lilith_default", com.example.game.engine.PlayerActionState.SKILL, false))
-        assertEquals(4, mapper.resolveFrameIndex("lilith_default", com.example.game.engine.PlayerActionState.SKILL, true))
+        assertEquals(1, mapper.resolveFrameIndex("lumina_starlight_idol", com.example.game.engine.PlayerActionState.IDLE))
+        assertEquals(0, mapper.resolveFrameIndex("lumina_starlight_idol", com.example.game.engine.PlayerActionState.DASH))
+        assertEquals(1, mapper.resolveFrameIndex("lilith_seraph_rose", com.example.game.engine.PlayerActionState.IDLE))
+        assertEquals(0, mapper.resolveFrameIndex("lilith_seraph_rose", com.example.game.engine.PlayerActionState.SKILL, false))
+        assertEquals(4, mapper.resolveFrameIndex("lilith_seraph_rose", com.example.game.engine.PlayerActionState.SKILL, true))
         val redrawnSkins = listOf(
+            "iceya_default", "lumina_default", "lilith_default",
             "nova_default", "iceya_crimson", "iceya_sakura",
             "lumina_cyber", "lumina_gold", "nova_frost",
             "nova_eclipse", "lilith_valkyrie", "lilith_emerald"

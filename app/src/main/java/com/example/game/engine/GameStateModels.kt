@@ -42,14 +42,14 @@ object HeroPoseMapper {
 
     private val profiles: Map<String, HeroPoseProfile> = mapOf(
         // Dynamic splash Frame 0 -> reassigned to DASH / SKILL1; poised upright Frame 1 -> IDLE!
-        "iceya_default" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 0, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
-        "lumina_default" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 0, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
         "iceya_celestial_sakura" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
         "lumina_starlight_idol" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 0, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
         // Unarmed upright Frame 1 -> IDLE (avoids extra whip/heart clashing with equipped weapon); iconic Frame 0 -> SKILL1!
-        "lilith_default" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
         "lilith_seraph_rose" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
         // Regal upright Frame 0 -> IDLE; poised casting Frame 1 -> SKILL1; dynamic sprint/lunge Frame 2/3 -> RUN/ATTACK; levitating Frame 4 -> Ultimate SKILL2!
+        "iceya_default" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "lumina_default" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "lilith_default" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
         "nova_default" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
         "iceya_crimson" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
         "iceya_sakura" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
