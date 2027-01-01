@@ -49,8 +49,16 @@ object HeroPoseMapper {
         // Unarmed upright Frame 1 -> IDLE (avoids extra whip/heart clashing with equipped weapon); iconic Frame 0 -> SKILL1!
         "lilith_default" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
         "lilith_seraph_rose" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
-        // Regal upright Frame 0 -> IDLE; upright battle-ready Frame 1 -> SKILL1 (or Frame 4 for Nova); Frame 4 -> Ultimate SKILL2!
-        "nova_default" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 4, skill2Frame = 4),
+        // Regal upright Frame 0 -> IDLE; poised casting Frame 1 -> SKILL1; dynamic sprint/lunge Frame 2/3 -> RUN/ATTACK; levitating Frame 4 -> Ultimate SKILL2!
+        "nova_default" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "iceya_crimson" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "iceya_sakura" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "lumina_cyber" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "lumina_gold" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "nova_frost" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "nova_eclipse" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "lilith_valkyrie" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "lilith_emerald" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
         "iceya_frost_empress" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
         "lumina_solar_seraph" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
         "nova_aurora_saint" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),

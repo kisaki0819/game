@@ -1328,14 +1328,24 @@ class GameEngineUnitTest {
         assertEquals(1, mapper.resolveFrameIndex("lilith_default", com.example.game.engine.PlayerActionState.IDLE))
         assertEquals(0, mapper.resolveFrameIndex("lilith_default", com.example.game.engine.PlayerActionState.SKILL, false))
         assertEquals(4, mapper.resolveFrameIndex("lilith_default", com.example.game.engine.PlayerActionState.SKILL, true))
-        assertEquals(0, mapper.resolveFrameIndex("nova_default", com.example.game.engine.PlayerActionState.IDLE))
-        assertEquals(2, mapper.resolveFrameIndex("nova_default", com.example.game.engine.PlayerActionState.RUN))
-        assertEquals(4, mapper.resolveFrameIndex("nova_default", com.example.game.engine.PlayerActionState.SKILL, true))
+        val redrawnSkins = listOf(
+            "nova_default", "iceya_crimson", "iceya_sakura",
+            "lumina_cyber", "lumina_gold", "nova_frost",
+            "nova_eclipse", "lilith_valkyrie", "lilith_emerald"
+        )
+        for (skinId in redrawnSkins) {
+            assertEquals("$skinId IDLE", 0, mapper.resolveFrameIndex(skinId, com.example.game.engine.PlayerActionState.IDLE))
+            assertEquals("$skinId RUN", 2, mapper.resolveFrameIndex(skinId, com.example.game.engine.PlayerActionState.RUN))
+            assertEquals("$skinId DASH", 2, mapper.resolveFrameIndex(skinId, com.example.game.engine.PlayerActionState.DASH))
+            assertEquals("$skinId ATTACK", 3, mapper.resolveFrameIndex(skinId, com.example.game.engine.PlayerActionState.ATTACK))
+            assertEquals("$skinId SKILL1", 1, mapper.resolveFrameIndex(skinId, com.example.game.engine.PlayerActionState.SKILL, false))
+            assertEquals("$skinId SKILL2", 4, mapper.resolveFrameIndex(skinId, com.example.game.engine.PlayerActionState.SKILL, true))
+        }
 
-        // Legacy fallback skin stays safe on frames 0/2/3
-        assertEquals(0, mapper.resolveFrameIndex("iceya_crimson", com.example.game.engine.PlayerActionState.IDLE))
-        assertEquals(2, mapper.resolveFrameIndex("iceya_crimson", com.example.game.engine.PlayerActionState.RUN))
-        assertEquals(3, mapper.resolveFrameIndex("iceya_crimson", com.example.game.engine.PlayerActionState.ATTACK))
+        // Unmapped fallback skin stays safe on frames 0/2/3
+        assertEquals(0, mapper.resolveFrameIndex("unmapped_legacy_skin", com.example.game.engine.PlayerActionState.IDLE))
+        assertEquals(2, mapper.resolveFrameIndex("unmapped_legacy_skin", com.example.game.engine.PlayerActionState.RUN))
+        assertEquals(3, mapper.resolveFrameIndex("unmapped_legacy_skin", com.example.game.engine.PlayerActionState.ATTACK))
     }
 }
 

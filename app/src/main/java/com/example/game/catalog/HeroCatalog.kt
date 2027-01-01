@@ -310,7 +310,7 @@ object HeroCatalog {
         ),
         // Nova
         HeroSkin(
-            id = "nova_default", heroId = "nova", name = "星蝶礼袍", subtitle = "初始装扮",
+            id = "nova_default", heroId = "nova", name = "星蝶礼袍", subtitle = "新版华丽初始装扮",
             costShards = 0L, accentColor = Color(0xFFB366FF),
             palette = SkinPalette(0xFFA855F7.toInt(), 0xFFE9D5FF.toInt(), 0xFF00F0FF.toInt(), 0xFF22143B.toInt(), 0xFFC084FC.toInt(), 0xFFB366FF.toInt()),
             spriteRes = R.drawable.sprite_hero_nova,
