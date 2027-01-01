@@ -1957,8 +1957,8 @@ class GameEngineUnitTest {
     fun `v138 gift code normalization, non-abbreviated stat terms, and hero pet lore hold`() {
         assertEquals(99_999_999L, com.example.ui.MainViewModel.lookupGiftCodeReward("SPB7-K9X4-M2Q8-V5N3"))
         assertEquals(99_999_999L, com.example.ui.MainViewModel.lookupGiftCodeReward(" spb7 k9x4-m2q8 v5n3 "))
-        assertNull(com.example.ui.MainViewModel.lookupGiftCodeReward("INVALID-CODE-0000"))
-        assertNull(com.example.ui.MainViewModel.lookupGiftCodeReward(""))
+        org.junit.Assert.assertNull(com.example.ui.MainViewModel.lookupGiftCodeReward("INVALID-CODE-0000"))
+        org.junit.Assert.assertNull(com.example.ui.MainViewModel.lookupGiftCodeReward(""))
 
         assertEquals("血量上限", com.example.game.catalog.EquipSlot.HELMET.primaryLabel)
         assertEquals("血量上限", com.example.game.catalog.EquipAffixType.MAX_HP.label)
