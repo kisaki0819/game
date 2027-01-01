@@ -1903,6 +1903,7 @@ class GameEngineUnitTest {
 
         // 3. Exhausted furnace remains in props & findNearbyProp still surfaces extinguished prompt
         engine.props.clear()
+        engine.groundDrops.clear()
         engine.props.add(
             com.example.game.engine.InteractiveProp("anvil_out", "anvil", "星炉锻造台", engine.playerX, engine.playerY, used = true, remainingUses = 0, maxUses = 2)
         )
