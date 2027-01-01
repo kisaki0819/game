@@ -641,21 +641,167 @@ object PixelSpriteAtlas {
             )
             "shield" -> renderGrid(
                 listOf(
-                    "....oooooo....",
-                    "..ooGGGGGGoo..",
-                    ".oGLLGGGGGGGo.",
-                    "oGLLGGGGGGGDGo",
-                    "oGLGGGGGGGDGGo",
-                    "oGGGGCCCCGGGDo",
-                    "oGGGGCCCCGGDDo",
-                    ".oGGGCCCCGDDo.",
-                    ".oGGGGGGGDDo..",
-                    "..oGGGGGDDo...",
-                    "...oGGGDDo....",
-                    "....ooDoo.....",
-                    "......oo......"
+                    "...oooooooooo...",
+                    ".ooLLLLLLLLLLoo.",
+                    "oLLGGGGGGGGGGDDo",
+                    "oLGGAAAAAAAAADDo",
+                    "oLGGAAAWWAAAADDo",
+                    "oLGGAAWCCWAAADDo",
+                    "oLGGAWCCCCWAADDo",
+                    ".oLGAWCCCCWADDo.",
+                    ".oLGAAWCCWAADDo.",
+                    "..oLGAAWWAAADo..",
+                    "..oLGAAAAAADDo..",
+                    "...oLGGGGGDDo...",
+                    "....oLGGGGDo....",
+                    ".....oLGGDo.....",
+                    "......oDDo......",
+                    ".......oo......."
                 ),
-                mapOf('o' to o, 'G' to 0xFFF59E0B.toInt(), 'L' to 0xFFFDE68A.toInt(), 'D' to 0xFFB45309.toInt(), 'C' to 0xFF38BDF8.toInt())
+                mapOf(
+                    'o' to o,
+                    'G' to 0xFFF59E0B.toInt(),
+                    'A' to 0xFFD97706.toInt(),
+                    'L' to 0xFFFDE68A.toInt(),
+                    'D' to 0xFF92400E.toInt(),
+                    'C' to 0xFF38BDF8.toInt(),
+                    'W' to 0xFFE0F9FF.toInt()
+                )
+            )
+            "btn_attack" -> renderGrid(
+                listOf(
+                    "..........ooo...",
+                    ".........oWWWo..",
+                    "........oWWRRWo.",
+                    "..o....oWWRRRo..",
+                    "......oWWRRRo...",
+                    ".....oWWRRRo..o.",
+                    "..oo.oWWRRRo....",
+                    ".oGGooWRRRo.....",
+                    ".oYYGGWRRo......",
+                    "..oGGYYGGo......",
+                    "...oDDGYYGo.....",
+                    "..oBBDoGYYo.....",
+                    ".oBBDo..oo......",
+                    "oYYBDo..........",
+                    "oGYYo...........",
+                    ".ooo............"
+                ),
+                mapOf(
+                    'o' to o,
+                    'W' to 0xFFFFF5F7.toInt(),
+                    'R' to 0xFFFF2E63.toInt(),
+                    'G' to 0xFFFFB830.toInt(),
+                    'Y' to 0xFFFFF3B0.toInt(),
+                    'D' to 0xFF92400E.toInt(),
+                    'B' to 0xFF7C2D12.toInt()
+                )
+            )
+            "btn_move" -> renderGrid(
+                listOf(
+                    ".......oo.......",
+                    "......oWWo......",
+                    ".....oWCCWo.....",
+                    "....oCCCCCCo....",
+                    "...oCCDDDDCCo...",
+                    "....ooo..ooo....",
+                    "..oo...oo...oo..",
+                    ".oWCo.oWWo.oCWo.",
+                    "oWCCo.oCCo.oCCWo",
+                    ".oDCo.oDDo.oCDo.",
+                    "..oo...oo...oo..",
+                    "....ooo..ooo....",
+                    "...oCCDDDDCCo...",
+                    "....oCCCCCCo....",
+                    ".....oWDDWo.....",
+                    "......oooo......"
+                ),
+                mapOf(
+                    'o' to o,
+                    'W' to 0xFFE0F9FF.toInt(),
+                    'C' to 0xFF00F0FF.toInt(),
+                    'D' to 0xFF0284C7.toInt()
+                )
+            )
+            "btn_dash" -> renderGrid(
+                listOf(
+                    "........oooooo..",
+                    ".......oWWWWEEo.",
+                    "......oWWEEEEo..",
+                    ".ooo.oWWEEEEo...",
+                    "oEEooWWEEEEo....",
+                    "...oWWEEEEEEEEo.",
+                    "..oWWEEEEEEEEEDo",
+                    ".ooEEEEEWWEEEEDo",
+                    "oEEoo..oWWEEDDo.",
+                    "......oWWEEDDo..",
+                    "..oo.oWWEEDDo...",
+                    ".oEEoWWEEDDo....",
+                    "....oEEEDDo.....",
+                    "...oEEDDo.......",
+                    "..oEDDo.........",
+                    "..ooo..........."
+                ),
+                mapOf(
+                    'o' to o,
+                    'W' to 0xFFECFDF5.toInt(),
+                    'E' to 0xFF2EE59D.toInt(),
+                    'D' to 0xFF059669.toInt()
+                )
+            )
+            "btn_skill1" -> renderGrid(
+                listOf(
+                    ".......oo.......",
+                    "...o..oWWo...o..",
+                    "..oWo.oWWo..oWo.",
+                    "...o..oCCo...o..",
+                    ".....oCWCCo.....",
+                    "....oCCWWCCo....",
+                    ".oooCCCWWCCCooo.",
+                    "oWWCCCCWWCCCCWWo",
+                    "oCCCCCCWWCCCCCCo",
+                    ".oooCCCDDCCDooo.",
+                    "....oCCDDCCo....",
+                    ".....oCDCCo.....",
+                    "..o...oCCo...o..",
+                    ".oCo..oDDo..oCo.",
+                    "..o...oDDo...o..",
+                    ".......oo......."
+                ),
+                mapOf(
+                    'o' to o,
+                    'W' to 0xFFFFFFFF.toInt(),
+                    'C' to 0xFF00F0FF.toInt(),
+                    'D' to 0xFF0284C7.toInt()
+                )
+            )
+            "btn_skill2" -> renderGrid(
+                listOf(
+                    ".......oo.......",
+                    "......oYYo......",
+                    ".....oYGGo..o...",
+                    "..o..oGGRo.oYo..",
+                    ".oYo.oGRRo.oGRo.",
+                    ".oGo.oRGGooGRRo.",
+                    ".oGRooRYYGGGRRo.",
+                    "oRGRRRYYWWGGGRRo",
+                    "oRGGGRYYWWYYGRRo",
+                    "oRGGGYWWWWYYGRRo",
+                    ".oRGGYWWWWYGGRo.",
+                    ".oDGGYWWWWYGGDo.",
+                    "..oDGGYYYYGGDo..",
+                    "...oDGGGGGGDo...",
+                    "....ooDDDDoo....",
+                    "......oooo......"
+                ),
+                mapOf(
+                    'o' to o,
+                    'W' to 0xFFFFFBEB.toInt(),
+                    'Y' to 0xFFFEF08A.toInt(),
+                    'G' to 0xFFFFB830.toInt(),
+                    'R' to 0xFFFF4D6D.toInt(),
+                    'D' to 0xFFB45309.toInt()
+                )
             )
             "energy" -> renderGrid(
                 listOf(

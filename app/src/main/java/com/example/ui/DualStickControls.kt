@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.PlayerControlSettings
@@ -85,6 +86,7 @@ fun FloatingMoveJoystickZone(
     var touchOrigin by remember { mutableStateOf<Offset?>(null) }
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
     val latestOnVectorChanged by rememberUpdatedState(onVectorChanged)
+    val moveIcon = remember { PixelSpriteAtlas.hudIcon("btn_move") }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -145,34 +147,61 @@ fun FloatingMoveJoystickZone(
             val restCenterY = (size.height - radiusPx - 10f + restOffYPx).coerceIn(radiusPx, maxCenterY)
             val c = touchOrigin ?: Offset(restCenterX, restCenterY)
 
-            // Subtle translucent outer halo when active, ultra-clean idle anchor hint when resting
+            // Pixel-styled outer ring & 4 cardinal diamond ticks
             drawCircle(
-                color = SpireSurface.copy(alpha = if (active) 0.44f else 0.24f),
+                color = SpireSurface.copy(alpha = if (active) 0.50f else 0.28f),
                 radius = radiusPx,
                 center = c
             )
             drawCircle(
-                color = accentColor.copy(alpha = if (active) 0.85f else 0.34f),
-                radius = radiusPx - 2f,
+                color = Color(0xFF07050E).copy(alpha = 0.65f),
+                radius = radiusPx - 1f,
                 center = c,
-                style = Stroke(width = if (active) 3.2f else 1.8f)
+                style = Stroke(width = 4.2f)
             )
             drawCircle(
-                color = accentColor.copy(alpha = if (active) 0.22f else 0.14f),
+                color = accentColor.copy(alpha = if (active) 0.90f else 0.42f),
+                radius = radiusPx - 2.5f,
+                center = c,
+                style = Stroke(width = if (active) 2.8f else 1.8f)
+            )
+            val tickLen = 7.dp.toPx()
+            val tAlpha = if (active) 0.85f else 0.42f
+            drawLine(accentColor.copy(alpha = tAlpha), Offset(c.x, c.y - radiusPx + 3f), Offset(c.x, c.y - radiusPx + 3f + tickLen), strokeWidth = 2.6f)
+            drawLine(accentColor.copy(alpha = tAlpha), Offset(c.x, c.y + radiusPx - 3f), Offset(c.x, c.y + radiusPx - 3f - tickLen), strokeWidth = 2.6f)
+            drawLine(accentColor.copy(alpha = tAlpha), Offset(c.x - radiusPx + 3f, c.y), Offset(c.x - radiusPx + 3f + tickLen, c.y), strokeWidth = 2.6f)
+            drawLine(accentColor.copy(alpha = tAlpha), Offset(c.x + radiusPx - 3f, c.y), Offset(c.x + radiusPx - 3f - tickLen, c.y), strokeWidth = 2.6f)
+            drawCircle(
+                color = accentColor.copy(alpha = if (active) 0.26f else 0.14f),
                 radius = radiusPx * 0.46f,
                 center = c,
                 style = Stroke(width = 1.4f)
             )
             val knobCenter = c + knobOffset
+            val knobR = radiusPx * 0.36f
             drawCircle(
-                color = accentColor.copy(alpha = if (active) 0.34f else 0.16f),
-                radius = radiusPx * 0.46f,
+                color = Color(0xFF07050E).copy(alpha = 0.86f),
+                radius = knobR + 2.5f,
                 center = knobCenter
             )
             drawCircle(
-                color = accentColor.copy(alpha = if (active) 0.92f else 0.56f),
-                radius = radiusPx * 0.32f,
+                color = Color(0xFF141830).copy(alpha = if (active) 0.94f else 0.78f),
+                radius = knobR,
                 center = knobCenter
+            )
+            drawCircle(
+                color = accentColor.copy(alpha = if (active) 0.95f else 0.65f),
+                radius = knobR,
+                center = knobCenter,
+                style = Stroke(width = 2.4f)
+            )
+            val iconPx = (knobR * 1.28f).toInt().coerceAtLeast(16)
+            drawImage(
+                image = moveIcon,
+                dstOffset = IntOffset((knobCenter.x - iconPx / 2f).toInt(), (knobCenter.y - iconPx / 2f).toInt()),
+                dstSize = IntSize(iconPx, iconPx),
+                filterQuality = FilterQuality.None,
+                alpha = if (active) 1f else 0.88f
             )
         }
     }
@@ -196,6 +225,7 @@ fun VirtualJoystick(
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
     var active by remember { mutableStateOf(false) }
     val latestOnVectorChanged by rememberUpdatedState(onVectorChanged)
+    val moveIcon = remember { PixelSpriteAtlas.hudIcon("btn_move") }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -264,23 +294,39 @@ fun VirtualJoystick(
                 style = Stroke(width = 1.5f)
             )
             val knobCenter = c + knobOffset
+            val knobR = size.minDimension * 0.20f
             drawCircle(
-                color = accentColor.copy(alpha = if (active) 0.38f else 0.20f),
-                radius = size.minDimension * 0.24f,
+                color = Color(0xFF07050E).copy(alpha = 0.86f),
+                radius = knobR + 2.5f,
                 center = knobCenter
             )
             drawCircle(
-                color = accentColor.copy(alpha = if (active) 0.94f else 0.68f),
-                radius = size.minDimension * 0.17f,
+                color = Color(0xFF141830).copy(alpha = if (active) 0.94f else 0.78f),
+                radius = knobR,
                 center = knobCenter
+            )
+            drawCircle(
+                color = accentColor.copy(alpha = if (active) 0.95f else 0.65f),
+                radius = knobR,
+                center = knobCenter,
+                style = Stroke(width = 2.4f)
+            )
+            val iconPx = (knobR * 1.28f).toInt().coerceAtLeast(16)
+            drawImage(
+                image = moveIcon,
+                dstOffset = IntOffset((knobCenter.x - iconPx / 2f).toInt(), (knobCenter.y - iconPx / 2f).toInt()),
+                dstSize = IntSize(iconPx, iconPx),
+                filterQuality = FilterQuality.None,
+                alpha = if (active) 1f else 0.88f
             )
         }
-        if (!active) {
+        if (!active && label.isNotBlank()) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = TextPrimary.copy(alpha = 0.72f),
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
             )
         }
     }
@@ -311,6 +357,7 @@ fun BrawlAimJoystick(
     var inCancel by remember { mutableStateOf(false) }
     val latestOnAutoAimTap by rememberUpdatedState(onAutoAimTap)
     val latestOnManualAimChanged by rememberUpdatedState(onManualAimChanged)
+    val atkIcon = remember { PixelSpriteAtlas.hudIcon("btn_attack") }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -405,35 +452,49 @@ fun BrawlAimJoystick(
                 style = Stroke(width = 1.6f)
             )
             val knobCenter = c + knobOffset
+            val knobR = size.minDimension * 0.24f
             drawCircle(
-                color = Color(0xFF07050E).copy(alpha = if (active) 0.85f else 0.60f),
-                radius = size.minDimension * 0.21f,
+                color = Color(0xFF07050E).copy(alpha = 0.90f),
+                radius = knobR + 2.5f,
                 center = knobCenter
             )
             drawCircle(
-                color = ringColor.copy(alpha = if (active) 0.95f else 0.72f),
-                radius = size.minDimension * 0.18f,
+                color = Color(0xFF281020).copy(alpha = if (active) 0.96f else 0.86f),
+                radius = knobR,
                 center = knobCenter
             )
             drawCircle(
-                color = Color.White.copy(alpha = if (active) 0.38f else 0.22f),
-                radius = size.minDimension * 0.08f,
-                center = Offset(knobCenter.x - 3f, knobCenter.y - 3f)
+                color = ringColor.copy(alpha = if (active) 0.98f else 0.78f),
+                radius = knobR,
+                center = knobCenter,
+                style = Stroke(width = 2.6f)
             )
+            if (!inCancel) {
+                val iconPx = (knobR * 1.32f).toInt().coerceAtLeast(18)
+                drawImage(
+                    image = atkIcon,
+                    dstOffset = IntOffset((knobCenter.x - iconPx / 2f).toInt(), (knobCenter.y - iconPx / 2f).toInt()),
+                    dstSize = IntSize(iconPx, iconPx),
+                    filterQuality = FilterQuality.None,
+                    alpha = if (active) 1f else 0.94f
+                )
+            }
         }
-        if (!active) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = TextPrimary.copy(alpha = 0.88f),
-                fontWeight = FontWeight.Black
-            )
-        } else if (inCancel) {
+        if (inCancel) {
             Text(
                 text = "取消",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFFFF4D6D),
                 fontWeight = FontWeight.Bold
+            )
+        } else if (!active && label.isNotBlank()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = 9.5.sp,
+                color = TextPrimary.copy(alpha = 0.86f),
+                fontWeight = FontWeight.Black,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
             )
         }
     }
@@ -470,10 +531,10 @@ fun BoxScope.CustomizableCombatControls(
 ) {
     val density = LocalDensity.current
     val scale = settings.controlScale.coerceIn(0.8f, 1.3f)
-    val moveStickSize = (130f * scale).dp
-    val aimStickSize = (118f * scale).dp
-    val skillSize = (64f * scale).coerceAtLeast(48f).dp
-    val ultSize = (62f * scale).coerceAtLeast(48f).dp
+    val moveStickSize = (126f * scale).dp
+    val aimStickSize = (110f * scale).dp
+    val skillSize = (60f * scale).coerceAtLeast(48f).dp
+    val ultSize = (58f * scale).coerceAtLeast(48f).dp
     val dashSize = (52f * scale).coerceAtLeast(48f).dp
     val bagSize = 48.dp
 
@@ -514,7 +575,7 @@ fun BoxScope.CustomizableCombatControls(
         )
     }
 
-    // Brawl Stars Aim + Attack Joystick (compact 118dp inset so right weapon bar & floor stay unobstructed)
+    // Brawl Stars Aim + Attack Joystick (shifted inward & snug bottom so it NEVER overlaps right weapon rail!)
     BrawlAimJoystick(
         label = "攻击",
         accentColor = CrimsonMoon,
@@ -525,15 +586,15 @@ fun BoxScope.CustomizableCombatControls(
         onManualAimChanged = onManualAimChanged,
         modifier = Modifier
             .align(combatAnchor)
-            .offset { dpOffset(sideSign * 8f + settings.aimStickOffsetX, -8f + settings.aimStickOffsetY) }
+            .offset { dpOffset(sideSign * 26f + settings.aimStickOffsetX, -2f + settings.aimStickOffsetY) }
     )
 
-    // Active Hero Skill 1 Ring Button
+    // Active Hero Skill 1 Pixel-Art Button
     SkillRingButton(
         skillName = skillName,
         shortLabel = "技能",
         accent = CyberCyan,
-        icon = Icons.Default.AutoAwesome,
+        iconKey = "btn_skill1",
         tag = "skill_button",
         cooldownRemaining = skillCooldownRemaining,
         cooldownTotal = skillCooldownTotal,
@@ -543,18 +604,18 @@ fun BoxScope.CustomizableCombatControls(
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (142f * scale) + settings.skillBtnOffsetX,
-                    -6f + settings.skillBtnOffsetY
+                    sideSign * (146f * scale) + settings.skillBtnOffsetX,
+                    -4f + settings.skillBtnOffsetY
                 )
             }
     )
 
-    // Active Hero Skill 2 (Ultimate) Ring Button — highest visual priority gold double-ring
+    // Active Hero Skill 2 (Ultimate) Pixel-Art Button — highest visual priority gold double-ring
     SkillRingButton(
         skillName = skill2Name,
         shortLabel = "奥义",
         accent = AmberGold,
-        icon = Icons.Default.Whatshot,
+        iconKey = "btn_skill2",
         tag = "skill2_button",
         cooldownRemaining = skill2CooldownRemaining,
         cooldownTotal = skill2CooldownTotal,
@@ -566,17 +627,17 @@ fun BoxScope.CustomizableCombatControls(
             .offset {
                 dpOffset(
                     sideSign * (142f * scale) + settings.skill2BtnOffsetX,
-                    -(82f * scale) + settings.skill2BtnOffsetY
+                    -(72f * scale) + settings.skill2BtnOffsetY
                 )
             }
     )
 
-    // Dash Button
+    // Dash Pixel-Art Button
     ActionRoundButton(
         label = "闪避",
         accent = EmeraldVital,
         cooldownText = if (dashCooldownRemaining > 0.05f) String.format(Locale.US, "%.1f", dashCooldownRemaining) else null,
-        icon = Icons.Default.Bolt,
+        iconKey = "btn_dash",
         size = dashSize,
         tag = "dash_button",
         onClick = onDashClick,
@@ -584,13 +645,13 @@ fun BoxScope.CustomizableCombatControls(
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (216f * scale) + settings.dashBtnOffsetX,
-                    -6f + settings.dashBtnOffsetY
+                    sideSign * (214f * scale) + settings.dashBtnOffsetX,
+                    -4f + settings.dashBtnOffsetY
                 )
             }
     )
 
-    // Backpack utility button — intentionally muted slate-steel so Ultimate & Skill stay dominant!
+    // Backpack utility button — muted slate-steel so Ultimate & Skill stay dominant!
     BagUtilityButton(
         label = "$weaponCount/$maxBagSlots",
         size = bagSize,
@@ -600,8 +661,8 @@ fun BoxScope.CustomizableCombatControls(
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (216f * scale) + settings.bagBtnOffsetX,
-                    -(72f * scale) + settings.bagBtnOffsetY
+                    sideSign * (214f * scale) + settings.bagBtnOffsetX,
+                    -(66f * scale) + settings.bagBtnOffsetY
                 )
             }
     )
@@ -655,12 +716,13 @@ private fun ActionRoundButton(
     label: String,
     accent: Color,
     cooldownText: String?,
-    icon: ImageVector,
+    iconKey: String,
     size: Dp,
     tag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val iconBmp = remember(iconKey) { PixelSpriteAtlas.hudIcon(iconKey) }
     PixelRpgFrame(
         onClick = onClick,
         tier = RpgTier.SECTION,
@@ -680,7 +742,12 @@ private fun ActionRoundButton(
             if (cooldownText != null) {
                 Text(cooldownText, style = MaterialTheme.typography.labelLarge, color = TextPrimary, fontWeight = FontWeight.Bold)
             } else {
-                Icon(icon, contentDescription = label, tint = accent, modifier = Modifier.size(18.dp))
+                Image(
+                    bitmap = iconBmp,
+                    contentDescription = label,
+                    filterQuality = FilterQuality.None,
+                    modifier = Modifier.size(20.dp)
+                )
                 Text(label, style = MaterialTheme.typography.labelSmall, color = TextPrimary, maxLines = 1, fontWeight = FontWeight.Bold)
             }
         }
@@ -692,7 +759,7 @@ private fun SkillRingButton(
     skillName: String,
     shortLabel: String,
     accent: Color,
-    icon: ImageVector,
+    iconKey: String,
     tag: String,
     cooldownRemaining: Float,
     cooldownTotal: Float,
@@ -703,9 +770,10 @@ private fun SkillRingButton(
 ) {
     val ready = cooldownRemaining <= 0.05f
     val progress = if (cooldownTotal > 0f) (1f - cooldownRemaining / cooldownTotal).coerceIn(0f, 1f) else 1f
+    val iconBmp = remember(iconKey) { PixelSpriteAtlas.hudIcon(iconKey) }
     Surface(
         onClick = onClick,
-        shape = CircleShape,
+        shape = CutCornerShape(16.dp),
         color = if (ready) Color(0xE6181230) else Color(0xD8100D1E),
         border = BorderStroke(
             width = if (isUltimate && ready) 2.6.dp else 2.dp,
@@ -718,7 +786,6 @@ private fun SkillRingButton(
         Box(contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.size(size)) {
                 val r = this.size.minDimension * 0.5f
-                // Subtle dark beveled inner ring for tactile arcade depth
                 drawCircle(
                     color = Color(0xFF07050E).copy(alpha = 0.55f),
                     radius = r - 3.dp.toPx(),
@@ -727,30 +794,27 @@ private fun SkillRingButton(
                 )
                 if (ready) {
                     drawCircle(
-                        color = accent.copy(alpha = if (isUltimate) 0.28f else 0.16f),
-                        radius = r - 4f,
+                        color = accent.copy(alpha = if (isUltimate) 0.24f else 0.14f),
+                        radius = r - 5f,
                         center = Offset(r, r)
                     )
-                    if (isUltimate) {
-                        drawCircle(
-                            color = accent.copy(alpha = 0.62f),
-                            radius = r - 6.dp.toPx(),
-                            center = Offset(r, r),
-                            style = Stroke(width = 1.6.dp.toPx())
-                        )
-                    }
                 }
                 drawArc(
                     color = accent,
                     startAngle = -90f,
                     sweepAngle = 360f * progress,
                     useCenter = false,
-                    style = Stroke(width = 4.6f)
+                    style = Stroke(width = 4.2f)
                 )
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 if (ready) {
-                    Icon(icon, contentDescription = skillName, tint = accent, modifier = Modifier.size(if (isUltimate) 22.dp else 20.dp))
+                    Image(
+                        bitmap = iconBmp,
+                        contentDescription = skillName,
+                        filterQuality = FilterQuality.None,
+                        modifier = Modifier.size(if (isUltimate) 24.dp else 22.dp)
+                    )
                     Text(shortLabel, style = MaterialTheme.typography.labelSmall, color = TextPrimary, fontWeight = FontWeight.Black)
                 } else {
                     Text(

@@ -692,60 +692,77 @@ fun GameplayScreen(
                 }
             }
 
-            // Top-Right: Decluttered Resource Pill (pixel coin + shard + FPS) + Pause button
+            // Top-Right: Small FPS badge at very top + larger prominent Currency pill below, beside Pause
             val coinIcon = remember { PixelSpriteAtlas.hudIcon("coin") }
             val shardIcon = remember { PixelSpriteAtlas.hudIcon("shard") }
             val pauseBmp = remember { PixelSpriteAtlas.hudIcon("pause_icon") }
             Row(
                 modifier = Modifier.align(Alignment.TopEnd),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
-                PixelRpgFrame(
-                    tier = RpgTier.SECTION,
-                    borderColor = Color(0xFF53487C),
-                    backgroundColor = Color(0xDC120F22),
-                    cutSize = 4.dp,
-                    showRivets = false
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    PixelRpgFrame(
+                        tier = RpgTier.CANVAS,
+                        borderColor = EmeraldVital.copy(alpha = 0.45f),
+                        backgroundColor = Color(0xCC0D0A1A),
+                        cutSize = 3.dp,
+                        showRivets = false
                     ) {
                         Text(
                             text = "${hud.fps}FPS",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.5.sp,
                             color = EmeraldVital,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Image(
-                                bitmap = coinIcon,
-                                contentDescription = "金币",
-                                filterQuality = FilterQuality.None,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = "${hud.gold}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AmberGold,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Image(
-                                bitmap = shardIcon,
-                                contentDescription = "魂晶",
-                                filterQuality = FilterQuality.None,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = "+${hud.runShards}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color(0xFFD8B4FE),
-                                fontWeight = FontWeight.Bold
-                            )
+                    }
+                    PixelRpgFrame(
+                        tier = RpgTier.SECTION,
+                        borderColor = Color(0xFF6B5E94),
+                        backgroundColor = Color(0xE4120F24),
+                        cutSize = 4.dp,
+                        showRivets = false
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Image(
+                                    bitmap = coinIcon,
+                                    contentDescription = "金币",
+                                    filterQuality = FilterQuality.None,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Text(
+                                    text = "${hud.gold}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontSize = 15.sp,
+                                    color = AmberGold,
+                                    fontWeight = FontWeight.Black
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Image(
+                                    bitmap = shardIcon,
+                                    contentDescription = "魂晶",
+                                    filterQuality = FilterQuality.None,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Text(
+                                    text = "+${hud.runShards}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontSize = 15.sp,
+                                    color = Color(0xFFE4C6FF),
+                                    fontWeight = FontWeight.Black
+                                )
+                            }
                         }
                     }
                 }
@@ -785,7 +802,7 @@ fun GameplayScreen(
                 }
             }
 
-            // Right-Edge: 3 Vertical Quick Weapon Switcher Frames right below Pause (STRICTLY PRESERVED per 二.2!)
+            // Right-Edge: 3 Vertical Quick Weapon Switcher Frames right below Pause (tightened to stay clear of Attack joystick!)
             QuickWeaponSwitchRail(
                 weapons = hud.weapons,
                 activeIndex = hud.activeWeaponIndex,
@@ -795,16 +812,16 @@ fun GameplayScreen(
                 },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 56.dp)
+                    .padding(top = 52.dp)
             )
 
-            // Tactical Pixel Minimap (top-right, neatly left of weapon rail)
+            // Tactical Pixel Minimap (top-right, neatly left of weapon rail below currency pill)
             PixelTacticalMinimap(
                 engine = engine,
                 frameTick = frameTick,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 56.dp, end = 66.dp)
+                    .padding(top = 60.dp, end = 60.dp)
             )
 
             // Giant, unmistakable arcade COMBO display cleanly below the minimap
@@ -814,7 +831,7 @@ fun GameplayScreen(
                     comboTimerRatio = hud.comboTimerRatio,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 136.dp, end = 66.dp)
+                        .padding(top = 138.dp, end = 60.dp)
                 )
             }
 
@@ -1145,7 +1162,7 @@ private fun QuickWeaponSwitchRail(
     val lockIcon = remember { PixelSpriteAtlas.hudIcon("lock") }
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         for (slotIdx in 0 until 3) {
@@ -1185,7 +1202,7 @@ private fun QuickWeaponSwitchRail(
                 cutSize = 4.dp,
                 showRivets = false,
                 modifier = Modifier
-                    .size(56.dp)
+                    .size(50.dp)
                     .testTag("quick_weapon_slot_$slotIdx")
             ) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
