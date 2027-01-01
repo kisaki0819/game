@@ -53,6 +53,7 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
 
     private val voices = ArrayList<ActiveVoice>(MAX_MIX_VOICES)
     private val needsTrackRevalidate = AtomicBoolean(false)
+    private val forcePause = AtomicBoolean(false)
     private var mixerThread: Thread? = null
 
     @Volatile var sfxEnabled: Boolean = true
@@ -104,7 +105,7 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     }
 
     override fun onAttack(isMelee: Boolean) {
-        val now = System.currentTimeMillis()
+        val now = System.nanoTime() / 1_000_000L
         if (now - lastAttackMs < 75L) return
         lastAttackMs = now
         val vol = effectiveVolume(if (isMelee) 0.54f else 0.36f)
@@ -117,7 +118,7 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     }
 
     override fun onHit(isCrit: Boolean) {
-        val now = System.currentTimeMillis()
+        val now = System.nanoTime() / 1_000_000L
         if (!isCrit && now - lastHitMs < 65L) return
         lastHitMs = now
         val vol = effectiveVolume(if (isCrit) 0.72f else 0.46f)
@@ -180,8 +181,10 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     }
 
     fun stopAll() {
+        forcePause.set(true)
         synchronized(mixerLock) {
             voices.clear()
+            (mixerLock as Object).notifyAll()
         }
     }
 
@@ -191,6 +194,7 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
      */
     fun resumeAudio() {
         if (released.get()) return
+        forcePause.set(false)
         needsTrackRevalidate.set(true)
         synchronized(mixerLock) {
             (mixerLock as Object).notifyAll()
@@ -199,6 +203,7 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
 
     private fun enqueueVoice(pcm: ShortArray, volume: Float, isAttackVoice: Boolean) {
         if (released.get()) return
+        forcePause.set(false)
         synchronized(mixerLock) {
             if (isAttackVoice) {
                 voices.removeAll { it.isAttackVoice }
@@ -288,10 +293,16 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
                 var shouldPauseAndWait = false
 
                 synchronized(mixerLock) {
-                    if (voices.isEmpty()) {
-                        idleChunks++
-                        if (idleChunks > IDLE_CHUNKS_BEFORE_PAUSE) {
+                    if (forcePause.compareAndSet(true, false)) {
+                        shouldPauseAndWait = true
+                    } else if (voices.isEmpty()) {
+                        if (!playing) {
                             shouldPauseAndWait = true
+                        } else {
+                            idleChunks++
+                            if (idleChunks > IDLE_CHUNKS_BEFORE_PAUSE) {
+                                shouldPauseAndWait = true
+                            }
                         }
                     } else {
                         idleChunks = 0
@@ -439,7 +450,7 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
 
     private fun vibrate(durationMs: Long, amplitude: Int) {
         if (!hapticsEnabled || released.get()) return
-        val now = System.currentTimeMillis()
+        val now = System.nanoTime() / 1_000_000L
         if (durationMs <= 14L && now - lastHapticMs < 65L) return
         lastHapticMs = now
         runCatching {

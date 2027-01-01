@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,8 +19,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
@@ -27,10 +29,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Whatshot
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +40,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -78,12 +79,12 @@ fun KeybindEditorModal(
     onDismiss: () -> Unit
 ) {
     val scale = settings.controlScale.coerceIn(0.8f, 1.3f)
-    val moveStickSize = (130f * scale).dp
-    val aimStickSize = (118f * scale).dp
-    val skillSize = (64f * scale).coerceAtLeast(48f).dp
-    val ultSize = (62f * scale).coerceAtLeast(48f).dp
-    val dashSize = (52f * scale).coerceAtLeast(48f).dp
-    val bagSize = 48.dp
+    val moveStickSize = (CombatControlLayoutMetrics.MOVE_SIZE_DP * scale).dp
+    val aimStickSize = (CombatControlLayoutMetrics.AIM_SIZE_DP * scale).dp
+    val skillSize = (CombatControlLayoutMetrics.SKILL_SIZE_DP * scale).coerceAtLeast(48f).dp
+    val ultSize = (CombatControlLayoutMetrics.ULT_SIZE_DP * scale).coerceAtLeast(48f).dp
+    val dashSize = (CombatControlLayoutMetrics.DASH_SIZE_DP * scale).coerceAtLeast(48f).dp
+    val bagSize = CombatControlLayoutMetrics.BAG_SIZE_DP.dp
 
     val moveAnchor = if (settings.leftHandedMode) Alignment.BottomEnd else Alignment.BottomStart
     val combatAnchor = if (settings.leftHandedMode) Alignment.BottomStart else Alignment.BottomEnd
@@ -92,6 +93,7 @@ fun KeybindEditorModal(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xE80A0816))
+            .consumeAllPointerEvents()
             .testTag("keybind_editor_modal")
     ) {
         // Subtle tactical alignment grid
@@ -109,22 +111,42 @@ fun KeybindEditorModal(
             }
         }
 
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            // Top floating toolbar
+            val availW = maxWidth.value.coerceAtLeast(320f)
+            val availH = maxHeight.value.coerceAtLeast(240f)
+            val sideSign = if (settings.leftHandedMode) 1f else -1f
+
+            fun clampXFor(sizeDp: Dp, baseDp: Float, rawOffset: Float, isRightAligned: Boolean): Float {
+                val maxTravel = (availW - sizeDp.value).coerceAtLeast(0f)
+                return if (isRightAligned) {
+                    (baseDp + rawOffset).coerceIn(-maxTravel, 0f) - baseDp
+                } else {
+                    (baseDp + rawOffset).coerceIn(0f, maxTravel) - baseDp
+                }
+            }
+
+            fun clampYFor(sizeDp: Dp, baseDp: Float, rawOffset: Float): Float {
+                val maxUp = (availH - sizeDp.value - 64f).coerceAtLeast(0f)
+                return (baseDp + rawOffset).coerceIn(-maxUp, 0f) - baseDp
+            }
+
+            // Top floating toolbar (horizontally scrollable on narrow landscape screens)
             PixelRpgFrame(
                 tier = RpgTier.SECTION,
                 borderColor = AmberGold,
                 modifier = Modifier.align(Alignment.TopCenter)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Default.OpenWith, contentDescription = "拖动调整", tint = AmberGold, modifier = Modifier.size(18.dp))
@@ -166,7 +188,20 @@ fun KeybindEditorModal(
                         Text("左手", style = MaterialTheme.typography.labelMedium, color = TextPrimary)
                         Switch(
                             checked = settings.leftHandedMode,
-                            onCheckedChange = { checked -> onUpdateSettings { it.copy(leftHandedMode = checked) } },
+                            onCheckedChange = { checked ->
+                                onUpdateSettings {
+                                    if (it.leftHandedMode == checked) it
+                                    else it.copy(
+                                        leftHandedMode = checked,
+                                        moveStickOffsetX = -it.moveStickOffsetX,
+                                        aimStickOffsetX = -it.aimStickOffsetX,
+                                        skillBtnOffsetX = -it.skillBtnOffsetX,
+                                        skill2BtnOffsetX = -it.skill2BtnOffsetX,
+                                        dashBtnOffsetX = -it.dashBtnOffsetX,
+                                        bagBtnOffsetX = -it.bagBtnOffsetX
+                                    )
+                                }
+                            },
                             colors = SwitchDefaults.colors(checkedThumbColor = SpireVoid, checkedTrackColor = EmeraldVital),
                             modifier = Modifier.testTag("keybind_lefthand_switch")
                         )
@@ -196,6 +231,8 @@ fun KeybindEditorModal(
             }
 
             // Draggable Move Stick
+            val moveRight = settings.leftHandedMode
+            val combatRight = !settings.leftHandedMode
             DraggableControlPreview(
                 label = "移动摇杆",
                 accent = CyberCyan,
@@ -207,31 +244,30 @@ fun KeybindEditorModal(
                 onDragDelta = { dx, dy ->
                     onUpdateSettings {
                         it.copy(
-                            moveStickOffsetX = (it.moveStickOffsetX + dx).coerceIn(-260f, 260f),
-                            moveStickOffsetY = (it.moveStickOffsetY + dy).coerceIn(-220f, 80f)
+                            moveStickOffsetX = clampXFor(moveStickSize, 0f, it.moveStickOffsetX + dx, moveRight),
+                            moveStickOffsetY = clampYFor(moveStickSize, 0f, it.moveStickOffsetY + dy)
                         )
                     }
                 },
                 modifier = Modifier.align(moveAnchor)
             )
 
-            // Draggable Combat Cluster controls (same base anchor positions as Gameplay!)
-            val sideSign = if (settings.leftHandedMode) 1f else -1f
-
-            // Aim Stick
+            // Aim Stick (exact 1:1 metrics matching Gameplay)
+            val aimBaseX = sideSign * CombatControlLayoutMetrics.AIM_BASE_X_DP
+            val aimBaseY = CombatControlLayoutMetrics.AIM_BASE_Y_DP
             DraggableControlPreview(
                 label = "攻击摇杆",
                 accent = CrimsonMoon,
                 size = aimStickSize,
-                offsetX = sideSign * 8f + settings.aimStickOffsetX,
-                offsetY = -8f + settings.aimStickOffsetY,
+                offsetX = aimBaseX + settings.aimStickOffsetX,
+                offsetY = aimBaseY + settings.aimStickOffsetY,
                 icon = null,
                 tag = "drag_aim_stick",
                 onDragDelta = { dx, dy ->
                     onUpdateSettings {
                         it.copy(
-                            aimStickOffsetX = (it.aimStickOffsetX + dx).coerceIn(-260f, 260f),
-                            aimStickOffsetY = (it.aimStickOffsetY + dy).coerceIn(-220f, 80f)
+                            aimStickOffsetX = clampXFor(aimStickSize, aimBaseX, it.aimStickOffsetX + dx, combatRight),
+                            aimStickOffsetY = clampYFor(aimStickSize, aimBaseY, it.aimStickOffsetY + dy)
                         )
                     }
                 },
@@ -239,19 +275,21 @@ fun KeybindEditorModal(
             )
 
             // Skill 1 Button
+            val skillBaseX = sideSign * (CombatControlLayoutMetrics.SKILL_BASE_X_DP * scale)
+            val skillBaseY = CombatControlLayoutMetrics.SKILL_BASE_Y_DP
             DraggableControlPreview(
                 label = "技能一",
                 accent = CyberCyan,
                 size = skillSize,
-                offsetX = sideSign * (142f * scale) + settings.skillBtnOffsetX,
-                offsetY = -6f + settings.skillBtnOffsetY,
+                offsetX = skillBaseX + settings.skillBtnOffsetX,
+                offsetY = skillBaseY + settings.skillBtnOffsetY,
                 icon = Icons.Default.AutoAwesome,
                 tag = "drag_skill_btn",
                 onDragDelta = { dx, dy ->
                     onUpdateSettings {
                         it.copy(
-                            skillBtnOffsetX = (it.skillBtnOffsetX + dx).coerceIn(-240f, 240f),
-                            skillBtnOffsetY = (it.skillBtnOffsetY + dy).coerceIn(-220f, 80f)
+                            skillBtnOffsetX = clampXFor(skillSize, skillBaseX, it.skillBtnOffsetX + dx, combatRight),
+                            skillBtnOffsetY = clampYFor(skillSize, skillBaseY, it.skillBtnOffsetY + dy)
                         )
                     }
                 },
@@ -259,19 +297,21 @@ fun KeybindEditorModal(
             )
 
             // Skill 2 (Ultimate) Button
+            val ultBaseX = sideSign * (CombatControlLayoutMetrics.ULT_BASE_X_DP * scale)
+            val ultBaseY = CombatControlLayoutMetrics.ULT_BASE_Y_DP * scale
             DraggableControlPreview(
                 label = "奥义",
                 accent = AmberGold,
                 size = ultSize,
-                offsetX = sideSign * (142f * scale) + settings.skill2BtnOffsetX,
-                offsetY = -(82f * scale) + settings.skill2BtnOffsetY,
+                offsetX = ultBaseX + settings.skill2BtnOffsetX,
+                offsetY = ultBaseY + settings.skill2BtnOffsetY,
                 icon = Icons.Default.Whatshot,
                 tag = "drag_skill2_btn",
                 onDragDelta = { dx, dy ->
                     onUpdateSettings {
                         it.copy(
-                            skill2BtnOffsetX = (it.skill2BtnOffsetX + dx).coerceIn(-240f, 240f),
-                            skill2BtnOffsetY = (it.skill2BtnOffsetY + dy).coerceIn(-220f, 140f)
+                            skill2BtnOffsetX = clampXFor(ultSize, ultBaseX, it.skill2BtnOffsetX + dx, combatRight),
+                            skill2BtnOffsetY = clampYFor(ultSize, ultBaseY, it.skill2BtnOffsetY + dy)
                         )
                     }
                 },
@@ -279,19 +319,21 @@ fun KeybindEditorModal(
             )
 
             // Dash Button
+            val dashBaseX = sideSign * (CombatControlLayoutMetrics.DASH_BASE_X_DP * scale)
+            val dashBaseY = CombatControlLayoutMetrics.DASH_BASE_Y_DP
             DraggableControlPreview(
                 label = "闪避",
                 accent = EmeraldVital,
                 size = dashSize,
-                offsetX = sideSign * (216f * scale) + settings.dashBtnOffsetX,
-                offsetY = -6f + settings.dashBtnOffsetY,
+                offsetX = dashBaseX + settings.dashBtnOffsetX,
+                offsetY = dashBaseY + settings.dashBtnOffsetY,
                 icon = Icons.Default.Bolt,
                 tag = "drag_dash_btn",
                 onDragDelta = { dx, dy ->
                     onUpdateSettings {
                         it.copy(
-                            dashBtnOffsetX = (it.dashBtnOffsetX + dx).coerceIn(-240f, 240f),
-                            dashBtnOffsetY = (it.dashBtnOffsetY + dy).coerceIn(-220f, 80f)
+                            dashBtnOffsetX = clampXFor(dashSize, dashBaseX, it.dashBtnOffsetX + dx, combatRight),
+                            dashBtnOffsetY = clampYFor(dashSize, dashBaseY, it.dashBtnOffsetY + dy)
                         )
                     }
                 },
@@ -299,19 +341,21 @@ fun KeybindEditorModal(
             )
 
             // Bag Button (muted slate-steel utility priority)
+            val bagBaseX = sideSign * (CombatControlLayoutMetrics.BAG_BASE_X_DP * scale)
+            val bagBaseY = CombatControlLayoutMetrics.BAG_BASE_Y_DP * scale
             DraggableControlPreview(
                 label = "背包",
                 accent = Color(0xFF7D88A8),
                 size = bagSize,
-                offsetX = sideSign * (216f * scale) + settings.bagBtnOffsetX,
-                offsetY = -(72f * scale) + settings.bagBtnOffsetY,
+                offsetX = bagBaseX + settings.bagBtnOffsetX,
+                offsetY = bagBaseY + settings.bagBtnOffsetY,
                 icon = Icons.Default.Inventory2,
                 tag = "drag_bag_btn",
                 onDragDelta = { dx, dy ->
                     onUpdateSettings {
                         it.copy(
-                            bagBtnOffsetX = (it.bagBtnOffsetX + dx).coerceIn(-240f, 240f),
-                            bagBtnOffsetY = (it.bagBtnOffsetY + dy).coerceIn(-220f, 120f)
+                            bagBtnOffsetX = clampXFor(bagSize, bagBaseX, it.bagBtnOffsetX + dx, combatRight),
+                            bagBtnOffsetY = clampYFor(bagSize, bagBaseY, it.bagBtnOffsetY + dy)
                         )
                     }
                 },
@@ -334,6 +378,7 @@ private fun DraggableControlPreview(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
+    val latestOnDragDelta by rememberUpdatedState(onDragDelta)
     Surface(
         shape = CircleShape,
         color = SpireSurface.copy(alpha = 0.85f),
@@ -352,7 +397,7 @@ private fun DraggableControlPreview(
                     change.consume()
                     val dxDp = with(density) { dragAmount.x.toDp().value }
                     val dyDp = with(density) { dragAmount.y.toDp().value }
-                    onDragDelta(dxDp, dyDp)
+                    latestOnDragDelta(dxDp, dyDp)
                 }
             }
     ) {

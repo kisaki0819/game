@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
@@ -46,7 +49,7 @@ import com.example.game.engine.RoguelikeEngine
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.SpireBorder
 import com.example.ui.theme.SpireVoid
-import kotlin.math.roundToInt
+import com.example.ui.theme.TextSecondary
 import kotlin.math.sin
 
 enum class RpgTier(val bg: Color) {
@@ -270,15 +273,19 @@ fun RpgGameButton(
             },
         contentAlignment = Alignment.Center
     ) {
-        Row(
-            modifier = Modifier
-                .padding(contentPadding)
-                .padding(bottom = 2.dp)
-                .offset { IntOffset(0, pressShiftDp.roundToPx()) },
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-            content = content
-        )
+        CompositionLocalProvider(
+            LocalContentColor provides if (enabled) contentColor else TextSecondary
+        ) {
+            Row(
+                modifier = Modifier
+                    .padding(contentPadding)
+                    .padding(bottom = 2.dp)
+                    .offset { IntOffset(0, pressShiftDp.roundToPx()) },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                content = content
+            )
+        }
     }
 }
 
@@ -461,6 +468,16 @@ fun PixelTacticalMinimap(
                 topLeft = Offset(plx - ps * 0.5f, ply - ps * 0.5f),
                 size = Size(ps, ps)
             )
+        }
+    }
+}
+
+/** Consumes all pointer events on full-screen modal scrims so touches never leak to controls beneath. */
+fun Modifier.consumeAllPointerEvents(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val event = awaitPointerEvent()
+            event.changes.forEach { it.consume() }
         }
     }
 }

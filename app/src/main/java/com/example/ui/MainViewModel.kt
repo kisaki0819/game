@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -16,6 +17,7 @@ import com.example.data.PlayerControlSettings
 import com.example.data.RemotePeerPacket
 import com.example.data.SavedRunState
 import com.example.data.UserProfile
+import com.example.data.addDroppedEquipmentToStorage
 import com.example.game.catalog.EquipRarity
 import com.example.game.catalog.EquipSlot
 import com.example.game.catalog.EquipmentCatalog
@@ -41,7 +43,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.math.pow
 import kotlin.math.roundToLong
 
@@ -63,10 +66,11 @@ class MainViewModel(
     private val repository: GameStore,
     val currentUserId: String,
     private val initialDisplayName: String,
-    private val settingsStore: LocalSettingsAndSaveStore? = null
+    private val settingsStore: LocalSettingsAndSaveStore? = null,
+    appContext: Context? = null
 ) : ViewModel() {
 
-    val lanManager = LanCoopManager()
+    val lanManager = LanCoopManager(appContext)
 
     private val _fallbackSettings = MutableStateFlow(PlayerControlSettings())
     val controlSettings: StateFlow<PlayerControlSettings> =
@@ -124,15 +128,17 @@ class MainViewModel(
         _celebrationEvent.value = null
     }
 
-    private val economyOpInFlight = AtomicBoolean(false)
+    private val profileMutex = Mutex()
+    @Volatile
+    private var lastAuthoritativeProfile: UserProfile? = null
+
+    private fun latestProfileOrNull(): UserProfile? =
+        lastAuthoritativeProfile ?: (profileState.value as? UiState.Success)?.data
 
     private inline fun launchEconomyOp(crossinline block: suspend () -> Unit) {
-        if (!economyOpInFlight.compareAndSet(false, true)) return
         viewModelScope.launch {
-            try {
+            profileMutex.withLock {
                 block()
-            } finally {
-                economyOpInFlight.set(false)
             }
         }
     }
@@ -143,14 +149,24 @@ class MainViewModel(
 
     private val _onlineTeammates = MutableStateFlow<Map<String, CoopPlayerState>>(emptyMap())
     private var activeRoomJob: Job? = null
+    private var onlineTelemetryJob: Job? = null
     private val teammateJobs = HashMap<String, Job>()
-    private var wroteCoopPlayerDocOnce = false
     private var playedCoopInSession = false
 
-    val profileState: StateFlow<UiState<UserProfile>> = repository.observeProfile(currentUserId)
-        .map<UserProfile?, UiState<UserProfile>> { profile ->
-            if (profile != null) UiState.Success(profile) else UiState.Loading
+    private val _profileInitError = MutableStateFlow<String?>(null)
+    val profileState: StateFlow<UiState<UserProfile>> = combine(
+        repository.observeProfile(currentUserId),
+        _profileInitError
+    ) { profile, initErr ->
+        when {
+            profile != null -> {
+                if (!profileMutex.isLocked) lastAuthoritativeProfile = profile
+                UiState.Success(profile)
+            }
+            initErr != null -> UiState.Error(initErr)
+            else -> UiState.Loading
         }
+    }
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
@@ -203,7 +219,6 @@ class MainViewModel(
             out.add(
                 RemoteTeammateRender(
                     uid = uid,
-                    name = st.playerName,
                     heroId = st.heroId,
                     skinId = st.skinId,
                     x = st.x.toFloat(),
@@ -211,10 +226,7 @@ class MainViewModel(
                     aimAngle = st.aimAngle.toFloat(),
                     hp = st.hp.toInt(),
                     maxHp = st.maxHp.toInt(),
-                    weaponName = st.weaponName,
                     firing = st.firing,
-                    skillActive = st.skillActive,
-                    kills = st.kills.toInt(),
                     alive = st.alive
                 )
             )
@@ -224,7 +236,6 @@ class MainViewModel(
             out.add(
                 RemoteTeammateRender(
                     uid = peerId,
-                    name = p.playerName,
                     heroId = p.heroId,
                     skinId = p.skinId,
                     x = p.x,
@@ -232,10 +243,7 @@ class MainViewModel(
                     aimAngle = p.aimAngle,
                     hp = p.hp,
                     maxHp = p.maxHp,
-                    weaponName = p.weaponName,
                     firing = p.firing,
-                    skillActive = p.skillActive,
-                    kills = p.kills,
                     alive = p.alive
                 )
             )
@@ -244,15 +252,30 @@ class MainViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     init {
-        viewModelScope.launch {
-            val res = repository.ensureProfileExists(currentUserId, initialDisplayName)
-            res.onFailure { _statusToast.value = "初始化档案失败：${it.localizedMessage}" }
-        }
+        retryProfileInit()
         lanManager.startDiscovery()
     }
 
+    fun retryProfileInit() {
+        _profileInitError.value = null
+        viewModelScope.launch {
+            val res = repository.ensureProfileExists(currentUserId, initialDisplayName)
+            res.onSuccess { ensured ->
+                profileMutex.withLock {
+                    if (lastAuthoritativeProfile == null) {
+                        lastAuthoritativeProfile = ensured
+                    }
+                }
+            }.onFailure {
+                val msg = "初始化档案失败：${it.localizedMessage}"
+                _profileInitError.value = msg
+                _statusToast.value = msg
+            }
+        }
+    }
+
     fun currentProfileOrDefault(): UserProfile =
-        (profileState.value as? UiState.Success)?.data
+        latestProfileOrNull()
             ?: UserProfile(id = currentUserId, userId = currentUserId, displayName = initialDisplayName)
 
     fun computeMetaBonuses(profile: UserProfile): MetaBonuses {
@@ -286,9 +309,7 @@ class MainViewModel(
         if (settingsStore != null) {
             settingsStore.addDroppedEquipment(item)
         } else {
-            updateEquipmentStorage { cur ->
-                cur.copy(stash = (listOf(item) + cur.stash).take(EquipmentCatalog.MAX_STASH_SIZE))
-            }
+            updateEquipmentStorage { cur -> addDroppedEquipmentToStorage(cur, item) }
         }
     }
 
@@ -308,41 +329,56 @@ class MainViewModel(
     }
 
     fun enhanceEquipment(uid: String) {
-        val item = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return
-        if (item.enhanceLevel >= EquipmentItem.MAX_ENHANCE_LEVEL) {
-            _statusToast.value = "「${item.displayName}」已强化至满级 +10"
-            return
-        }
-        val profile = currentProfileOrDefault()
-        val cost = item.enhanceCost()
-        if (profile.soulShards < cost) {
-            _statusToast.value = "魂晶不足（强化需要 $cost 魂晶）"
-            return
-        }
-        val upgraded = item.copy(enhanceLevel = item.enhanceLevel + 1)
         launchEconomyOp {
-            repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - cost)))
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val item = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return@launchEconomyOp
+            if (item.enhanceLevel >= EquipmentItem.MAX_ENHANCE_LEVEL) {
+                _statusToast.value = "「${item.displayName}」已强化至满级 +10"
+                return@launchEconomyOp
+            }
+            val cost = item.enhanceCost()
+            if (profile.soulShards < cost) {
+                _statusToast.value = "魂晶不足（强化需要 $cost 魂晶）"
+                return@launchEconomyOp
+            }
+            val nextShards = (profile.soulShards - cost).coerceAtLeast(0L)
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to nextShards))
                 .onSuccess {
+                    lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
+                    var upgraded: EquipmentItem? = null
                     updateEquipmentStorage { cur ->
-                        cur.copy(stash = cur.stash.map { if (it.uid == uid) upgraded else it })
+                        cur.copy(
+                            stash = cur.stash.map { entry ->
+                                if (entry.uid == uid) {
+                                    entry.copy(enhanceLevel = (entry.enhanceLevel + 1).coerceAtMost(EquipmentItem.MAX_ENHANCE_LEVEL))
+                                        .also { upgraded = it }
+                                } else entry
+                            }
+                        )
                     }
+                    val up = upgraded ?: item.copy(enhanceLevel = item.enhanceLevel + 1)
                     emitCelebration(
                         kind = CelebrationKind.UPGRADE,
-                        title = "✦ 装备强化 +${upgraded.enhanceLevel}！",
-                        subtitle = "${upgraded.name}  ${upgraded.primaryDisplayText()}",
-                        accentColor = upgraded.rarity.color
+                        title = "✦ 装备强化 +${up.enhanceLevel}！",
+                        subtitle = "${up.name}  ${up.primaryDisplayText()}",
+                        accentColor = up.rarity.color
                     )
-                    _statusToast.value = "强化成功！「${upgraded.displayName}」主属性提升"
+                    _statusToast.value = "强化成功！「${up.displayName}」主属性提升"
                 }
                 .onFailure { _statusToast.value = "强化失败：${it.localizedMessage}" }
         }
     }
 
     fun toggleLockAffix(uid: String, affixIndex: Int) {
+        val target = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return
+        if (target.affixes.size <= 1) {
+            _statusToast.value = "单词条装备无需锁定，直接重铸即可"
+            return
+        }
         updateEquipmentStorage { cur ->
             cur.copy(
                 stash = cur.stash.map { item ->
-                    if (item.uid != uid || affixIndex !in item.affixes.indices) item
+                    if (item.uid != uid || affixIndex !in item.affixes.indices || item.affixes.size <= 1) item
                     else item.copy(lockedAffixIndex = if (item.lockedAffixIndex == affixIndex) -1 else affixIndex)
                 }
             )
@@ -350,18 +386,20 @@ class MainViewModel(
     }
 
     fun rerollEquipmentAffixes(uid: String) {
-        val item = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return
-        val profile = currentProfileOrDefault()
-        val cost = item.rerollCost()
-        if (profile.soulShards < cost) {
-            _statusToast.value = "魂晶不足（洗炼词条需要 $cost 魂晶）"
-            return
-        }
-        val rerolled = EquipmentCatalog.rerollAffixes(item)
-        val hasGodRoll = rerolled.affixes.any { it.tier >= 4 }
         launchEconomyOp {
-            repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - cost)))
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val item = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return@launchEconomyOp
+            val cost = item.rerollCost()
+            if (profile.soulShards < cost) {
+                _statusToast.value = "魂晶不足（洗炼词条需要 $cost 魂晶）"
+                return@launchEconomyOp
+            }
+            val nextShards = (profile.soulShards - cost).coerceAtLeast(0L)
+            val rerolled = EquipmentCatalog.rerollAffixes(item)
+            val hasGodRoll = rerolled.affixes.any { it.tier >= 4 }
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to nextShards))
                 .onSuccess {
+                    lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
                     updateEquipmentStorage { cur ->
                         cur.copy(stash = cur.stash.map { if (it.uid == uid) rerolled else it })
                     }
@@ -382,12 +420,14 @@ class MainViewModel(
     }
 
     fun dismantleEquipment(uid: String) {
-        val item = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return
-        val profile = currentProfileOrDefault()
-        val refund = item.rarity.dismantleShards + item.enhanceLevel * 20L
         launchEconomyOp {
-            repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards + refund)))
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val item = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return@launchEconomyOp
+            val refund = item.rarity.dismantleShards + item.enhanceLevel * 20L
+            val nextShards = (profile.soulShards + refund).coerceIn(0L, 1_000_000_000L)
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to nextShards))
                 .onSuccess {
+                    lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
                     updateEquipmentStorage { cur ->
                         val nextEquipped = cur.equippedBySlot.filterValues { it != uid }
                         cur.copy(
@@ -402,21 +442,23 @@ class MainViewModel(
     }
 
     fun buyMysteryGearBox(onObtained: ((EquipmentItem) -> Unit)? = null) {
-        val cur = equipmentState.value
-        if (cur.stash.size >= EquipmentCatalog.MAX_STASH_SIZE) {
-            _statusToast.value = "装备仓库已满 (${EquipmentCatalog.MAX_STASH_SIZE}件)，请先分解多余装备"
-            return
-        }
-        val profile = currentProfileOrDefault()
-        val cost = EquipmentCatalog.MYSTERY_BOX_PRICE
-        if (profile.soulShards < cost) {
-            _statusToast.value = "魂晶不足（深渊秘匣需要 $cost 魂晶）"
-            return
-        }
-        val rolled = EquipmentCatalog.rollMysteryBox()
         launchEconomyOp {
-            repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - cost)))
+            val cur = equipmentState.value
+            if (cur.stash.size >= EquipmentCatalog.MAX_STASH_SIZE) {
+                _statusToast.value = "装备仓库已满 (${EquipmentCatalog.MAX_STASH_SIZE}件)，请先分解多余装备"
+                return@launchEconomyOp
+            }
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val cost = EquipmentCatalog.MYSTERY_BOX_PRICE
+            if (profile.soulShards < cost) {
+                _statusToast.value = "魂晶不足（深渊秘匣需要 $cost 魂晶）"
+                return@launchEconomyOp
+            }
+            val nextShards = (profile.soulShards - cost).coerceAtLeast(0L)
+            val rolled = EquipmentCatalog.rollMysteryBox()
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to nextShards))
                 .onSuccess {
+                    lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
                     updateEquipmentStorage { st ->
                         st.copy(stash = listOf(rolled) + st.stash)
                     }
@@ -434,20 +476,22 @@ class MainViewModel(
     }
 
     fun buyShopEquipment(offerId: String, onObtained: ((EquipmentItem) -> Unit)? = null) {
-        val cur = equipmentState.value
-        if (cur.stash.size >= EquipmentCatalog.MAX_STASH_SIZE) {
-            _statusToast.value = "装备仓库已满，请先分解多余装备"
-            return
-        }
-        val offer = cur.shopOffers.firstOrNull { it.offerId == offerId && !it.sold } ?: return
-        val profile = currentProfileOrDefault()
-        if (profile.soulShards < offer.priceShards) {
-            _statusToast.value = "魂晶不足（需要 ${offer.priceShards} 魂晶）"
-            return
-        }
         launchEconomyOp {
-            repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - offer.priceShards)))
+            val cur = equipmentState.value
+            if (cur.stash.size >= EquipmentCatalog.MAX_STASH_SIZE) {
+                _statusToast.value = "装备仓库已满，请先分解多余装备"
+                return@launchEconomyOp
+            }
+            val offer = cur.shopOffers.firstOrNull { it.offerId == offerId && !it.sold } ?: return@launchEconomyOp
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            if (profile.soulShards < offer.priceShards) {
+                _statusToast.value = "魂晶不足（需要 ${offer.priceShards} 魂晶）"
+                return@launchEconomyOp
+            }
+            val nextShards = (profile.soulShards - offer.priceShards).coerceAtLeast(0L)
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to nextShards))
                 .onSuccess {
+                    lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
                     updateEquipmentStorage { st ->
                         st.copy(
                             stash = listOf(offer.item) + st.stash,
@@ -468,16 +512,18 @@ class MainViewModel(
     }
 
     fun refreshBlackMarket() {
-        val profile = currentProfileOrDefault()
-        val cost = EquipmentCatalog.SHOP_REFRESH_PRICE
-        if (profile.soulShards < cost) {
-            _statusToast.value = "魂晶不足（刷新黑市需要 $cost 魂晶）"
-            return
-        }
-        val nextStock = EquipmentCatalog.generateBlackMarketStock()
         launchEconomyOp {
-            repository.updateProfileFields(currentUserId, mapOf("soulShards" to (profile.soulShards - cost)))
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val cost = EquipmentCatalog.SHOP_REFRESH_PRICE
+            if (profile.soulShards < cost) {
+                _statusToast.value = "魂晶不足（刷新黑市需要 $cost 魂晶）"
+                return@launchEconomyOp
+            }
+            val nextShards = (profile.soulShards - cost).coerceAtLeast(0L)
+            val nextStock = EquipmentCatalog.generateBlackMarketStock()
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to nextShards))
                 .onSuccess {
+                    lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
                     updateEquipmentStorage { st -> st.copy(shopOffers = nextStock) }
                     _statusToast.value = "黑市秘宝已刷新！"
                 }
@@ -504,6 +550,7 @@ class MainViewModel(
             _fallbackSettings.value = _fallbackSettings.value.copy(
                 controlScale = 1.0f,
                 leftHandedMode = false,
+                floatingMoveJoystick = true,
                 moveStickOffsetX = 0f,
                 moveStickOffsetY = 0f,
                 aimStickOffsetX = 0f,
@@ -514,8 +561,6 @@ class MainViewModel(
                 skill2BtnOffsetY = 0f,
                 dashBtnOffsetX = 0f,
                 dashBtnOffsetY = 0f,
-                swapBtnOffsetX = 0f,
-                swapBtnOffsetY = 0f,
                 bagBtnOffsetX = 0f,
                 bagBtnOffsetY = 0f
             )
@@ -572,24 +617,26 @@ class MainViewModel(
     fun backpackUpgradeCost(bagLevel: Int): Long = computeBackpackUpgradeCost(bagLevel)
 
     fun upgradeBackpack() {
-        val current = controlSettings.value
-        if (current.bagLevel >= PlayerControlSettings.MAX_BAG_LEVEL) {
-            _statusToast.value = "次元行囊已扩充至最大容量 (${current.maxBagSlots}格)"
-            return
-        }
-        val profile = currentProfileOrDefault()
-        val cost = backpackUpgradeCost(current.bagLevel)
-        if (profile.soulShards < cost) {
-            _statusToast.value = "魂晶不足（扩充背包需要 $cost 魂晶）"
-            return
-        }
-        val nextLevel = current.bagLevel + 1
-        val nextSlots = PlayerControlSettings.BASE_BAG_SLOTS + nextLevel
         launchEconomyOp {
+            val current = controlSettings.value
+            if (current.bagLevel >= PlayerControlSettings.MAX_BAG_LEVEL) {
+                _statusToast.value = "次元行囊已扩充至最大容量 (${current.maxBagSlots}格)"
+                return@launchEconomyOp
+            }
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val cost = backpackUpgradeCost(current.bagLevel)
+            if (profile.soulShards < cost) {
+                _statusToast.value = "魂晶不足（扩充背包需要 $cost 魂晶）"
+                return@launchEconomyOp
+            }
+            val nextLevel = current.bagLevel + 1
+            val nextSlots = PlayerControlSettings.BASE_BAG_SLOTS + nextLevel
+            val nextShards = (profile.soulShards - cost).coerceAtLeast(0L)
             repository.updateProfileFields(
                 currentUserId,
-                mapOf("soulShards" to (profile.soulShards - cost))
+                mapOf("soulShards" to nextShards)
             ).onSuccess {
+                lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
                 updateControlSettings { it.copy(bagLevel = nextLevel) }
                 emitCelebration(
                     kind = CelebrationKind.UPGRADE,
@@ -607,46 +654,55 @@ class MainViewModel(
     fun talentCost(currentLevel: Long): Long = computeTalentCost(currentLevel)
 
     fun upgradeTalent(kind: TalentKind) {
-        val profile = currentProfileOrDefault()
-        val level = when (kind) {
-            TalentKind.ATK -> profile.atkLevel
-            TalentKind.HP -> profile.hpLevel
-            TalentKind.CRIT -> profile.critLevel
-            TalentKind.ENERGY -> profile.energyLevel
-            TalentKind.GREED -> profile.greedLevel
-        }
-        if (level >= kind.maxLevel) {
-            _statusToast.value = "${kind.title}已达最高等级"
-            return
-        }
-        val cost = talentCost(level)
-        if (profile.soulShards < cost) {
-            _statusToast.value = "魂晶不足（需要 $cost 魂晶）"
-            return
-        }
-        val nextLevel = level + 1
-        val remainingShards = profile.soulShards - cost
-        val maxTalent = maxOf(
-            if (kind == TalentKind.ATK) nextLevel else profile.atkLevel,
-            if (kind == TalentKind.HP) nextLevel else profile.hpLevel,
-            if (kind == TalentKind.CRIT) nextLevel else profile.critLevel,
-            if (kind == TalentKind.ENERGY) nextLevel else profile.energyLevel,
-            if (kind == TalentKind.GREED) nextLevel else profile.greedLevel
-        )
-        val (newAch, bonusShards) = evaluateAchievements(
-            profile = profile.copy(soulShards = remainingShards),
-            maxTalentOverride = maxTalent
-        )
         launchEconomyOp {
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val level = when (kind) {
+                TalentKind.ATK -> profile.atkLevel
+                TalentKind.HP -> profile.hpLevel
+                TalentKind.CRIT -> profile.critLevel
+                TalentKind.ENERGY -> profile.energyLevel
+                TalentKind.GREED -> profile.greedLevel
+            }
+            if (level >= kind.maxLevel) {
+                _statusToast.value = "${kind.title}已达最高等级"
+                return@launchEconomyOp
+            }
+            val cost = talentCost(level)
+            if (profile.soulShards < cost) {
+                _statusToast.value = "魂晶不足（需要 $cost 魂晶）"
+                return@launchEconomyOp
+            }
+            val nextLevel = level + 1
+            val remainingShards = (profile.soulShards - cost).coerceAtLeast(0L)
+            val maxTalent = maxOf(
+                if (kind == TalentKind.ATK) nextLevel else profile.atkLevel,
+                if (kind == TalentKind.HP) nextLevel else profile.hpLevel,
+                if (kind == TalentKind.CRIT) nextLevel else profile.critLevel,
+                if (kind == TalentKind.ENERGY) nextLevel else profile.energyLevel,
+                if (kind == TalentKind.GREED) nextLevel else profile.greedLevel
+            )
+            val (newAch, newlyUnlocked) = evaluateAchievements(
+                profile = profile.copy(soulShards = remainingShards),
+                maxTalentOverride = maxTalent
+            )
             val updates = mutableMapOf<String, Any>(
                 kind.fieldKey to nextLevel,
-                "soulShards" to (remainingShards + bonusShards)
+                "soulShards" to remainingShards
             )
             if (newAch != profile.unlockedAchievementIds) {
                 updates["unlockedAchievementIds"] = newAch
             }
             repository.updateProfileFields(currentUserId, updates)
                 .onSuccess {
+                    lastAuthoritativeProfile = profile.copy(
+                        soulShards = remainingShards,
+                        atkLevel = if (kind == TalentKind.ATK) nextLevel else profile.atkLevel,
+                        hpLevel = if (kind == TalentKind.HP) nextLevel else profile.hpLevel,
+                        critLevel = if (kind == TalentKind.CRIT) nextLevel else profile.critLevel,
+                        energyLevel = if (kind == TalentKind.ENERGY) nextLevel else profile.energyLevel,
+                        greedLevel = if (kind == TalentKind.GREED) nextLevel else profile.greedLevel,
+                        unlockedAchievementIds = newAch
+                    )
                     emitCelebration(
                         kind = CelebrationKind.UPGRADE,
                         title = "✦ 天赋进阶 Lv.$nextLevel！",
@@ -654,48 +710,56 @@ class MainViewModel(
                         accentColor = AmberGold
                     )
                     _statusToast.value = "${kind.title} 升级至 Lv.$nextLevel" +
-                        if (bonusShards > 0) "（达成成就 +$bonusShards 魂晶）" else ""
+                        if (newlyUnlocked > 0) "（★ 解锁 $newlyUnlocked 项新成就，前往【成就】领取魂晶）" else ""
                 }
                 .onFailure { _statusToast.value = "升级失败：${it.localizedMessage}" }
         }
     }
 
     fun selectOrUnlockHero(heroId: String) {
-        val profile = currentProfileOrDefault()
-        val hero = HeroCatalog.heroById(heroId)
-        val defaultSkin = HeroCatalog.defaultSkinForHero(heroId)
+        launchEconomyOp {
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val hero = HeroCatalog.heroById(heroId)
+            val defaultSkin = HeroCatalog.defaultSkinForHero(heroId)
 
-        if (heroId in profile.unlockedHeroIds) {
-            val skinToUse = if (HeroCatalog.skinById(profile.selectedSkinId).heroId == heroId) {
-                profile.selectedSkinId
-            } else defaultSkin.id
-            viewModelScope.launch {
+            if (heroId in profile.unlockedHeroIds) {
+                val skinToUse = if (HeroCatalog.skinById(profile.selectedSkinId).heroId == heroId) {
+                    profile.selectedSkinId
+                } else defaultSkin.id
                 repository.updateProfileFields(
                     currentUserId,
                     mapOf("selectedHeroId" to heroId, "selectedSkinId" to skinToUse)
-                )
+                ).onSuccess {
+                    lastAuthoritativeProfile = profile.copy(selectedHeroId = heroId, selectedSkinId = skinToUse)
+                }
+                return@launchEconomyOp
             }
-            return
-        }
 
-        if (profile.soulShards < hero.unlockCostShards) {
-            _statusToast.value = "解锁 ${hero.name} 需要 ${hero.unlockCostShards} 魂晶"
-            return
-        }
+            if (profile.soulShards < hero.unlockCostShards) {
+                _statusToast.value = "解锁 ${hero.name} 需要 ${hero.unlockCostShards} 魂晶"
+                return@launchEconomyOp
+            }
 
-        val updatedHeroes = (profile.unlockedHeroIds + heroId).distinct()
-        val updatedSkins = (profile.unlockedSkinIds + defaultSkin.id).distinct()
-        launchEconomyOp {
+            val nextShards = (profile.soulShards - hero.unlockCostShards).coerceAtLeast(0L)
+            val updatedHeroes = (profile.unlockedHeroIds + heroId).distinct()
+            val updatedSkins = (profile.unlockedSkinIds + defaultSkin.id).distinct()
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
-                    "soulShards" to (profile.soulShards - hero.unlockCostShards),
+                    "soulShards" to nextShards,
                     "unlockedHeroIds" to updatedHeroes,
                     "unlockedSkinIds" to updatedSkins,
                     "selectedHeroId" to heroId,
                     "selectedSkinId" to defaultSkin.id
                 )
             ).onSuccess {
+                lastAuthoritativeProfile = profile.copy(
+                    soulShards = nextShards,
+                    unlockedHeroIds = updatedHeroes,
+                    unlockedSkinIds = updatedSkins,
+                    selectedHeroId = heroId,
+                    selectedSkinId = defaultSkin.id
+                )
                 emitCelebration(
                     kind = CelebrationKind.UNLOCK_OR_BUY,
                     title = "★ 新角色加入小队！",
@@ -710,72 +774,88 @@ class MainViewModel(
     }
 
     fun selectOrUnlockSkin(skinId: String) {
-        val profile = currentProfileOrDefault()
-        val skin = HeroCatalog.skinById(skinId)
-        if (skin.heroId !in profile.unlockedHeroIds) {
-            _statusToast.value = "请先解锁角色 ${HeroCatalog.heroById(skin.heroId).name}"
-            return
-        }
-        if (skinId in profile.unlockedSkinIds) {
-            viewModelScope.launch {
+        launchEconomyOp {
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val skin = HeroCatalog.skinById(skinId)
+            if (skin.heroId !in profile.unlockedHeroIds) {
+                _statusToast.value = "请先解锁角色 ${HeroCatalog.heroById(skin.heroId).name}"
+                return@launchEconomyOp
+            }
+            if (skinId in profile.unlockedSkinIds) {
                 repository.updateProfileFields(
                     currentUserId,
                     mapOf("selectedHeroId" to skin.heroId, "selectedSkinId" to skinId)
-                )
+                ).onSuccess {
+                    lastAuthoritativeProfile = profile.copy(selectedHeroId = skin.heroId, selectedSkinId = skinId)
+                }
+                return@launchEconomyOp
             }
-            return
-        }
-        if (profile.soulShards < skin.costShards) {
-            _statusToast.value = "解锁皮肤需要 ${skin.costShards} 魂晶"
-            return
-        }
-        val updatedSkins = (profile.unlockedSkinIds + skinId).distinct()
-        val remShards = profile.soulShards - skin.costShards
-        val (achIds, bonus) = evaluateAchievements(profile.copy(unlockedSkinIds = updatedSkins))
-        launchEconomyOp {
+            if (profile.soulShards < skin.costShards) {
+                _statusToast.value = "解锁皮肤需要 ${skin.costShards} 魂晶"
+                return@launchEconomyOp
+            }
+            val updatedSkins = (profile.unlockedSkinIds + skinId).distinct()
+            val remShards = (profile.soulShards - skin.costShards).coerceAtLeast(0L)
+            val (achIds, newlyUnlocked) = evaluateAchievements(profile.copy(unlockedSkinIds = updatedSkins))
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
-                    "soulShards" to (remShards + bonus),
+                    "soulShards" to remShards,
                     "unlockedSkinIds" to updatedSkins,
                     "selectedHeroId" to skin.heroId,
                     "selectedSkinId" to skinId,
                     "unlockedAchievementIds" to achIds
                 )
             ).onSuccess {
+                lastAuthoritativeProfile = profile.copy(
+                    soulShards = remShards,
+                    unlockedSkinIds = updatedSkins,
+                    selectedHeroId = skin.heroId,
+                    selectedSkinId = skinId,
+                    unlockedAchievementIds = achIds
+                )
                 emitCelebration(
                     kind = CelebrationKind.UNLOCK_OR_BUY,
                     title = "★ 新装扮解锁！",
                     subtitle = "${skin.name}  ${skin.subtitle}",
                     accentColor = skin.accentColor
                 )
-                _statusToast.value = "已换上「${skin.name}」"
+                _statusToast.value = "已换上「${skin.name}」" +
+                    if (newlyUnlocked > 0) "（★ 解锁 $newlyUnlocked 项新成就）" else ""
+            }.onFailure {
+                _statusToast.value = "解锁失败：${it.localizedMessage}"
             }
         }
     }
 
     fun selectOrUnlockPet(petId: String) {
-        val profile = currentProfileOrDefault()
-        val pet = HeroCatalog.petById(petId)
-        if (petId in profile.unlockedPetIds) {
-            viewModelScope.launch {
-                repository.updateProfileFields(currentUserId, mapOf("selectedPetId" to petId))
-            }
-            return
-        }
-        if (profile.soulShards < pet.unlockCostShards) {
-            _statusToast.value = "契约宠物需要 ${pet.unlockCostShards} 魂晶"
-            return
-        }
         launchEconomyOp {
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val pet = HeroCatalog.petById(petId)
+            if (petId in profile.unlockedPetIds) {
+                repository.updateProfileFields(currentUserId, mapOf("selectedPetId" to petId))
+                    .onSuccess { lastAuthoritativeProfile = profile.copy(selectedPetId = petId) }
+                return@launchEconomyOp
+            }
+            if (profile.soulShards < pet.unlockCostShards) {
+                _statusToast.value = "契约宠物需要 ${pet.unlockCostShards} 魂晶"
+                return@launchEconomyOp
+            }
+            val nextShards = (profile.soulShards - pet.unlockCostShards).coerceAtLeast(0L)
+            val nextPets = (profile.unlockedPetIds + petId).distinct()
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
-                    "soulShards" to (profile.soulShards - pet.unlockCostShards),
-                    "unlockedPetIds" to (profile.unlockedPetIds + petId).distinct(),
+                    "soulShards" to nextShards,
+                    "unlockedPetIds" to nextPets,
                     "selectedPetId" to petId
                 )
             ).onSuccess {
+                lastAuthoritativeProfile = profile.copy(
+                    soulShards = nextShards,
+                    unlockedPetIds = nextPets,
+                    selectedPetId = petId
+                )
                 emitCelebration(
                     kind = CelebrationKind.UNLOCK_OR_BUY,
                     title = "★ 伙伴契约缔结！",
@@ -783,33 +863,37 @@ class MainViewModel(
                     accentColor = pet.accentColor
                 )
                 _statusToast.value = "已契约伙伴：${pet.name}！"
+            }.onFailure {
+                _statusToast.value = "契约失败：${it.localizedMessage}"
             }
         }
     }
 
     fun upgradePet(petId: String) {
-        val profile = currentProfileOrDefault()
-        val pet = HeroCatalog.petById(petId)
-        if (petId !in profile.unlockedPetIds) {
-            _statusToast.value = "请先契约解锁 ${pet.name}"
-            return
-        }
-        val curLv = petProgressState.value.levelOf(petId)
-        if (curLv >= PetProgressState.MAX_PET_LEVEL) {
-            _statusToast.value = "${pet.name} 已培养至满级 Lv.${PetProgressState.MAX_PET_LEVEL}"
-            return
-        }
-        val cost = HeroCatalog.petUpgradeCost(curLv)
-        if (profile.soulShards < cost) {
-            _statusToast.value = "魂晶不足（培养 ${pet.name} 至 Lv.${curLv + 1} 需要 $cost 魂晶）"
-            return
-        }
-        val nextLv = curLv + 1
         launchEconomyOp {
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val pet = HeroCatalog.petById(petId)
+            if (petId !in profile.unlockedPetIds) {
+                _statusToast.value = "请先契约解锁 ${pet.name}"
+                return@launchEconomyOp
+            }
+            val curLv = petProgressState.value.levelOf(petId)
+            if (curLv >= PetProgressState.MAX_PET_LEVEL) {
+                _statusToast.value = "${pet.name} 已培养至满级 Lv.${PetProgressState.MAX_PET_LEVEL}"
+                return@launchEconomyOp
+            }
+            val cost = HeroCatalog.petUpgradeCost(curLv)
+            if (profile.soulShards < cost) {
+                _statusToast.value = "魂晶不足（培养 ${pet.name} 至 Lv.${curLv + 1} 需要 $cost 魂晶）"
+                return@launchEconomyOp
+            }
+            val nextLv = curLv + 1
+            val nextShards = (profile.soulShards - cost).coerceAtLeast(0L)
             repository.updateProfileFields(
                 currentUserId,
-                mapOf("soulShards" to (profile.soulShards - cost))
+                mapOf("soulShards" to nextShards)
             ).onSuccess {
+                lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
                 updatePetProgress { st ->
                     st.copy(petLevels = st.petLevels + (petId to nextLv))
                 }
@@ -827,30 +911,32 @@ class MainViewModel(
     }
 
     fun selectOrUnlockPetSkin(petSkinId: String) {
-        val profile = currentProfileOrDefault()
-        val skin = HeroCatalog.petSkinById(petSkinId)
-        val pet = HeroCatalog.petById(skin.petId)
-        if (skin.petId !in profile.unlockedPetIds) {
-            _statusToast.value = "请先契约解锁伙伴 ${pet.name}"
-            return
-        }
-        val progress = petProgressState.value
-        if (progress.isSkinUnlocked(skin)) {
-            updatePetProgress { st ->
-                st.copy(equippedPetSkinByPet = st.equippedPetSkinByPet + (skin.petId to skin.id))
-            }
-            _statusToast.value = "${pet.name} 已换上「${skin.displayName}」"
-            return
-        }
-        if (profile.soulShards < skin.costShards) {
-            _statusToast.value = "魂晶不足（解锁「${skin.displayName}」需要 ${skin.costShards} 魂晶）"
-            return
-        }
         launchEconomyOp {
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val skin = HeroCatalog.petSkinById(petSkinId)
+            val pet = HeroCatalog.petById(skin.petId)
+            if (skin.petId !in profile.unlockedPetIds) {
+                _statusToast.value = "请先契约解锁伙伴 ${pet.name}"
+                return@launchEconomyOp
+            }
+            val progress = petProgressState.value
+            if (progress.isSkinUnlocked(skin)) {
+                updatePetProgress { st ->
+                    st.copy(equippedPetSkinByPet = st.equippedPetSkinByPet + (skin.petId to skin.id))
+                }
+                _statusToast.value = "${pet.name} 已换上「${skin.displayName}」"
+                return@launchEconomyOp
+            }
+            if (profile.soulShards < skin.costShards) {
+                _statusToast.value = "魂晶不足（解锁「${skin.displayName}」需要 ${skin.costShards} 魂晶）"
+                return@launchEconomyOp
+            }
+            val nextShards = (profile.soulShards - skin.costShards).coerceAtLeast(0L)
             repository.updateProfileFields(
                 currentUserId,
-                mapOf("soulShards" to (profile.soulShards - skin.costShards))
+                mapOf("soulShards" to nextShards)
             ).onSuccess {
+                lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
                 updatePetProgress { st ->
                     st.copy(
                         unlockedPetSkinIds = st.unlockedPetSkinIds + skin.id,
@@ -872,39 +958,49 @@ class MainViewModel(
 
     fun updateTargetFps(fps: Int) {
         val safeFps = fps.coerceIn(60, 240).toLong()
-        viewModelScope.launch {
+        launchEconomyOp {
+            val profile = latestProfileOrNull()
             repository.updateProfileFields(currentUserId, mapOf("targetFps" to safeFps))
-                .onSuccess { _statusToast.value = "目标帧率已设为 ${safeFps}Hz" }
+                .onSuccess {
+                    if (profile != null) lastAuthoritativeProfile = profile.copy(targetFps = safeFps)
+                    _statusToast.value = "目标帧率已设为 ${safeFps}Hz"
+                }
         }
     }
 
     fun updateDisplayName(newName: String) {
         val trimmed = newName.trim().take(30)
         if (trimmed.isEmpty()) return
-        viewModelScope.launch {
+        launchEconomyOp {
+            val profile = latestProfileOrNull()
             repository.updateProfileFields(currentUserId, mapOf("displayName" to trimmed))
-                .onSuccess { _statusToast.value = "昵称已改为「$trimmed」" }
+                .onSuccess {
+                    if (profile != null) lastAuthoritativeProfile = profile.copy(displayName = trimmed)
+                    _statusToast.value = "昵称已改为「$trimmed」"
+                }
         }
     }
 
     fun recordRunCompleted(summary: RunSummary) {
-        val profile = currentProfileOrDefault()
-        val newBestFloor = maxOf(profile.bestEndlessFloor, summary.floorReached.toLong())
-        val newBestScore = maxOf(profile.bestScore, summary.score)
-        val newTotalKills = profile.totalKills + summary.kills
-        val newTotalRuns = profile.totalRuns + 1L
-        val newTotalSynth = profile.totalSyntheses + summary.synthesesPerformed.toLong()
-        val updatedPreview = profile.copy(
-            bestEndlessFloor = newBestFloor,
-            bestScore = newBestScore,
-            totalKills = newTotalKills,
-            totalRuns = newTotalRuns,
-            totalSyntheses = newTotalSynth
-        )
-        val (newAch, achShards) = evaluateAchievements(updatedPreview)
-        val totalShards = profile.soulShards + summary.shardsEarned + achShards
+        launchEconomyOp {
+            val profile = latestProfileOrNull()
+                ?: repository.ensureProfileExists(currentUserId, initialDisplayName).getOrNull()
+                ?: return@launchEconomyOp
+            val newBestFloor = maxOf(profile.bestEndlessFloor, summary.floorReached.toLong()).coerceIn(0L, 9999L)
+            val newBestScore = maxOf(profile.bestScore, summary.score).coerceIn(0L, 1_000_000_000L)
+            val newTotalKills = (profile.totalKills + summary.kills).coerceIn(0L, 1_000_000_000L)
+            val newTotalRuns = (profile.totalRuns + 1L).coerceIn(0L, 1_000_000L)
+            val newTotalSynth = (profile.totalSyntheses + summary.synthesesPerformed.toLong()).coerceIn(0L, 1_000_000L)
+            val updatedPreview = profile.copy(
+                bestEndlessFloor = newBestFloor,
+                bestScore = newBestScore,
+                totalKills = newTotalKills,
+                totalRuns = newTotalRuns,
+                totalSyntheses = newTotalSynth
+            )
+            val (newAch, newlyUnlocked) = evaluateAchievements(updatedPreview)
+            val totalShards = (profile.soulShards + summary.shardsEarned).coerceIn(0L, 1_000_000_000L)
 
-        viewModelScope.launch {
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
@@ -916,43 +1012,50 @@ class MainViewModel(
                     "totalSyntheses" to newTotalSynth,
                     "unlockedAchievementIds" to newAch
                 )
-            )
+            ).onSuccess {
+                lastAuthoritativeProfile = updatedPreview.copy(
+                    soulShards = totalShards,
+                    unlockedAchievementIds = newAch
+                )
+                if (newlyUnlocked > 0) {
+                    _statusToast.value = "★ 解锁 $newlyUnlocked 项新成就！前往【成就】页面领取魂晶奖励"
+                }
+            }
             repository.submitLeaderboardRecord(
                 playerName = profile.displayName,
                 heroId = summary.heroId,
                 skinId = summary.skinId,
                 mode = summary.mode.cloudValue,
-                endlessFloor = summary.floorReached.toLong(),
-                score = summary.score,
-                kills = summary.kills
+                endlessFloor = summary.floorReached.toLong().coerceIn(1L, 9999L),
+                score = summary.score.coerceIn(0L, 1_000_000_000L),
+                kills = summary.kills.toLong().coerceIn(0L, 10_000_000L)
             )
-            if (achShards > 0L) {
-                _statusToast.value = "解锁新成就！额外奖励 +$achShards 魂晶"
-            }
         }
     }
 
     fun claimAchievementReward(achId: String) {
-        val ach = EventAndAchievementCatalog.achievements.firstOrNull { it.id == achId } ?: return
-        val profile = currentProfileOrDefault()
-        if (achId !in profile.unlockedAchievementIds && !isAchievementConditionMet(profile, ach)) {
-            _statusToast.value = "该成就尚未达成"
-            return
-        }
-        if (achId in claimedAchievementIds.value) {
-            _statusToast.value = "该成就奖励已领取"
-            return
-        }
-        val nextUnlocked = (profile.unlockedAchievementIds + achId).distinct()
-        val reward = ach.rewardShards
         launchEconomyOp {
+            val ach = EventAndAchievementCatalog.achievements.firstOrNull { it.id == achId } ?: return@launchEconomyOp
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            if (achId !in profile.unlockedAchievementIds && !isAchievementConditionMet(profile, ach)) {
+                _statusToast.value = "该成就尚未达成"
+                return@launchEconomyOp
+            }
+            if (achId in claimedAchievementIds.value) {
+                _statusToast.value = "该成就奖励已领取"
+                return@launchEconomyOp
+            }
+            val nextUnlocked = (profile.unlockedAchievementIds + achId).distinct()
+            val reward = ach.rewardShards
+            val nextShards = (profile.soulShards + reward).coerceIn(0L, 1_000_000_000L)
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
-                    "soulShards" to (profile.soulShards + reward),
+                    "soulShards" to nextShards,
                     "unlockedAchievementIds" to nextUnlocked
                 )
             ).onSuccess {
+                lastAuthoritativeProfile = profile.copy(soulShards = nextShards, unlockedAchievementIds = nextUnlocked)
                 markAchievementsClaimedLocal(listOf(achId))
                 emitCelebration(
                     kind = CelebrationKind.UPGRADE,
@@ -968,26 +1071,28 @@ class MainViewModel(
     }
 
     fun claimAllAchievementRewards() {
-        val profile = currentProfileOrDefault()
-        val claimed = claimedAchievementIds.value
-        val claimable = EventAndAchievementCatalog.achievements.filter { ach ->
-            ach.id !in claimed && (ach.id in profile.unlockedAchievementIds || isAchievementConditionMet(profile, ach))
-        }
-        if (claimable.isEmpty()) {
-            _statusToast.value = "暂无可领取的成就奖励"
-            return
-        }
-        val totalReward = claimable.sumOf { it.rewardShards }
-        val ids = claimable.map { it.id }
-        val nextUnlocked = (profile.unlockedAchievementIds + ids).distinct()
         launchEconomyOp {
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val claimed = claimedAchievementIds.value
+            val claimable = EventAndAchievementCatalog.achievements.filter { ach ->
+                ach.id !in claimed && (ach.id in profile.unlockedAchievementIds || isAchievementConditionMet(profile, ach))
+            }
+            if (claimable.isEmpty()) {
+                _statusToast.value = "暂无可领取的成就奖励"
+                return@launchEconomyOp
+            }
+            val totalReward = claimable.sumOf { it.rewardShards }
+            val ids = claimable.map { it.id }
+            val nextUnlocked = (profile.unlockedAchievementIds + ids).distinct()
+            val nextShards = (profile.soulShards + totalReward).coerceIn(0L, 1_000_000_000L)
             repository.updateProfileFields(
                 currentUserId,
                 mapOf(
-                    "soulShards" to (profile.soulShards + totalReward),
+                    "soulShards" to nextShards,
                     "unlockedAchievementIds" to nextUnlocked
                 )
             ).onSuccess {
+                lastAuthoritativeProfile = profile.copy(soulShards = nextShards, unlockedAchievementIds = nextUnlocked)
                 markAchievementsClaimedLocal(ids)
                 emitCelebration(
                     kind = CelebrationKind.FORGE_MYTHIC,
@@ -1033,7 +1138,7 @@ class MainViewModel(
     private fun evaluateAchievements(
         profile: UserProfile,
         maxTalentOverride: Long? = null
-    ): Pair<List<String>, Long> {
+    ): Pair<List<String>, Int> {
         val maxTalent = maxTalentOverride ?: maxOf(
             profile.atkLevel, profile.hpLevel, profile.critLevel, profile.energyLevel, profile.greedLevel
         )
@@ -1060,10 +1165,7 @@ class MainViewModel(
                 newlyUnlockedCount++
             }
         }
-        if (newlyUnlockedCount > 0) {
-            _statusToast.value = "★ 解锁 $newlyUnlockedCount 项新成就！前往【成就】页面领取魂晶奖励"
-        }
-        return owned to 0L
+        return owned to newlyUnlockedCount
     }
 
     // --- ONLINE CO-OP ---
@@ -1073,7 +1175,7 @@ class MainViewModel(
         viewModelScope.launch {
             repository.createCoopRoom(profile.displayName, mode.cloudValue)
                 .onSuccess { room ->
-                    attachToOnlineRoom(room.id)
+                    attachToOnlineRoom(room.id, room)
                     _statusToast.value = "在线房间已创建，房间码 ${room.roomCode}"
                 }
                 .onFailure { _statusToast.value = "创建房间失败：${it.localizedMessage}" }
@@ -1085,7 +1187,7 @@ class MainViewModel(
         viewModelScope.launch {
             repository.joinCoopRoom(room)
                 .onSuccess {
-                    attachToOnlineRoom(room.id)
+                    attachToOnlineRoom(room.id, room)
                     _statusToast.value = "已加入 ${room.hostName} 的房间"
                 }
                 .onFailure { _statusToast.value = "加入房间失败：${it.localizedMessage}" }
@@ -1111,10 +1213,20 @@ class MainViewModel(
         }
     }
 
-    private fun attachToOnlineRoom(roomId: String) {
+    suspend fun prepareForSignOut() {
+        val room = _activeRoom.value
+        detachOnlineRoomListeners()
+        if (room != null) {
+            runCatching { repository.leaveCoopRoom(room) }
+        }
+        lanManager.stopSession()
+        lanManager.stopDiscovery()
+    }
+
+    private fun attachToOnlineRoom(roomId: String, initialRoom: CoopRoom? = null) {
         detachOnlineRoomListeners()
         _activeRoomId.value = roomId
-        wroteCoopPlayerDocOnce = false
+        _activeRoom.value = initialRoom
         activeRoomJob = viewModelScope.launch {
             repository.observeRoom(roomId)
                 .catch { error ->
@@ -1161,10 +1273,11 @@ class MainViewModel(
     private fun detachOnlineRoomListeners() {
         activeRoomJob?.cancel()
         activeRoomJob = null
+        onlineTelemetryJob?.cancel()
+        onlineTelemetryJob = null
         clearTeammateJobs()
         _activeRoomId.value = null
         _activeRoom.value = null
-        wroteCoopPlayerDocOnce = false
     }
 
     private fun clearTeammateJobs() {
@@ -1206,11 +1319,10 @@ class MainViewModel(
                 )
             )
         }
-        // Online Firestore sync
+        // Online Firestore sync (single in-flight write to avoid overlapping out-of-order updates)
         val roomId = _activeRoomId.value ?: return
-        val firstWrite = !wroteCoopPlayerDocOnce
-        wroteCoopPlayerDocOnce = true
-        viewModelScope.launch {
+        if (onlineTelemetryJob?.isActive == true) return
+        onlineTelemetryJob = viewModelScope.launch {
             repository.upsertPlayerState(
                 roomId = roomId,
                 state = CoopPlayerState(
@@ -1228,8 +1340,7 @@ class MainViewModel(
                     skillActive = skillActive,
                     kills = kills.toLong(),
                     alive = hp > 0
-                ),
-                isFirstWrite = firstWrite
+                )
             )
         }
     }

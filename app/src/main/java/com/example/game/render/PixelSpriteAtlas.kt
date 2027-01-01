@@ -39,17 +39,9 @@ enum class EnemyKind {
     BOSS_VOID_ARCHITECT
 }
 
-enum class HeroAnimPose(val frameIndex: Int) {
-    IDLE(0),
-    WALK(1),
-    RUN(2),
-    ATTACK(3),
-    SKILL(4)
-}
-
 /**
- * Loads and caches high-detail transparent pixel-art PNG sprites (all 12 custom-outfit unarmed heroine skins
- * with 4-pose IDLE/WALK/RUN/ATTACK animation strips, 4 anime-girl pets, 17+ weapons, and 16 enemies/bosses)
+ * Loads and caches high-detail transparent pixel-art PNG sprites (all 20 custom-outfit unarmed heroine skins
+ * with 5-pose animation strips, 4 anime-girl pets + 12 skins, 17+ weapons, and 18 enemies/bosses)
  * with zero per-frame allocations.
  */
 object PixelSpriteAtlas {
@@ -103,26 +95,20 @@ object PixelSpriteAtlas {
             }
             val sheet = BitmapFactory.decodeResource(res, sheetResId, opts)
                 ?: return listOf(fallbackPixel, fallbackPixel, fallbackPixel, fallbackPixel)
-            val frameCount = if (sheet.height > 0 && sheet.width >= sheet.height * 5) 5 else 4
-            val fw = (sheet.width / frameCount).coerceAtLeast(1)
-            val fh = sheet.height.coerceAtLeast(1)
-            val frames = List(frameCount) { idx ->
-                val x = (idx * fw).coerceIn(0, (sheet.width - fw).coerceAtLeast(0))
-                Bitmap.createBitmap(sheet, x, 0, fw, fh).asImageBitmap()
+            val frames = try {
+                val frameCount = if (sheet.height > 0 && sheet.width >= sheet.height * 5) 5 else 4
+                val fw = (sheet.width / frameCount).coerceAtLeast(1)
+                val fh = sheet.height.coerceAtLeast(1)
+                List(frameCount) { idx ->
+                    val x = (idx * fw).coerceIn(0, (sheet.width - fw).coerceAtLeast(0))
+                    Bitmap.createBitmap(sheet, x, 0, fw, fh).asImageBitmap()
+                }
+            } finally {
+                sheet.recycle()
             }
             animFramesCache[sheetResId] = frames
             return frames
         }
-    }
-
-    /** Returns the specific unarmed animation pose (IDLE, WALK, RUN, ATTACK) for the equipped heroine & skin. */
-    fun heroineAnimFrame(heroId: String, skinId: String = "", pose: HeroAnimPose = HeroAnimPose.IDLE): ImageBitmap {
-        val skin = if (skinId.isNotBlank()) {
-            HeroCatalog.skins.firstOrNull { it.id == skinId }
-        } else null
-        val resolvedSkin = skin ?: HeroCatalog.defaultSkinForHero(heroId)
-        val frames = loadAnimFrames(resolvedSkin.animSheetRes)
-        return frames[pose.frameIndex.coerceIn(0, frames.lastIndex)]
     }
 
     /** Returns a specific animation strip frame by raw index (0..4), clamped safely for legacy 4-frame sheets. */
@@ -136,7 +122,7 @@ object PixelSpriteAtlas {
     }
 
     /** Loads the unarmed portrait sprite for the equipped skin (for Lobby/HUD avatars). */
-    fun heroineSprite(heroId: String, skinId: String = "", @Suppress("UNUSED_PARAMETER") frame: Int = 0): ImageBitmap {
+    fun heroineSprite(heroId: String, skinId: String = ""): ImageBitmap {
         val skin = if (skinId.isNotBlank()) {
             HeroCatalog.skins.firstOrNull { it.id == skinId }
         } else null
@@ -194,81 +180,86 @@ object PixelSpriteAtlas {
         return loadDrawable(resId)
     }
 
-    /** Every skin now has its own bespoke costume artwork, so no color tint override is needed. */
-    fun skinColorFilter(@Suppress("UNUSED_PARAMETER") skinId: String): ColorFilter? = null
-
     fun enemyColorFilter(kind: EnemyKind): ColorFilter? {
-        return enemyFilterCache.getOrPut(kind) {
-            when (kind) {
-                EnemyKind.CRIMSON_SLIME -> ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            1.35f, 0f, 0f, 0f, 36f,
-                            0f, 0.58f, 0f, 0f, 0f,
-                            0f, 0f, 0.85f, 0f, 14f,
-                            0f, 0f, 0f, 1f, 0f
+        synchronized(enemyFilterCache) {
+            return enemyFilterCache.getOrPut(kind) {
+                when (kind) {
+                    EnemyKind.CRIMSON_SLIME -> ColorFilter.colorMatrix(
+                        ColorMatrix(
+                            floatArrayOf(
+                                1.35f, 0f, 0f, 0f, 36f,
+                                0f, 0.58f, 0f, 0f, 0f,
+                                0f, 0f, 0.85f, 0f, 14f,
+                                0f, 0f, 0f, 1f, 0f
+                            )
                         )
                     )
-                )
-                EnemyKind.RAIL_SNIPER -> ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            0.72f, 0f, 0f, 0f, 0f,
-                            0f, 1.08f, 0f, 0f, 12f,
-                            0f, 0f, 1.32f, 0f, 28f,
-                            0f, 0f, 0f, 1f, 0f
+                    EnemyKind.RAIL_SNIPER -> ColorFilter.colorMatrix(
+                        ColorMatrix(
+                            floatArrayOf(
+                                0.72f, 0f, 0f, 0f, 0f,
+                                0f, 1.08f, 0f, 0f, 12f,
+                                0f, 0f, 1.32f, 0f, 28f,
+                                0f, 0f, 0f, 1f, 0f
+                            )
                         )
                     )
-                )
-                EnemyKind.MAGMA_GEOMANCER -> ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            1.45f, 0f, 0f, 0f, 38f,
-                            0f, 0.72f, 0f, 0f, 12f,
-                            0f, 0f, 0.42f, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
+                    EnemyKind.MAGMA_GEOMANCER -> ColorFilter.colorMatrix(
+                        ColorMatrix(
+                            floatArrayOf(
+                                1.45f, 0f, 0f, 0f, 38f,
+                                0f, 0.72f, 0f, 0f, 12f,
+                                0f, 0f, 0.42f, 0f, 0f,
+                                0f, 0f, 0f, 1f, 0f
+                            )
                         )
                     )
-                )
-                EnemyKind.FROST_WEAVER -> ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            0.62f, 0f, 0f, 0f, 0f,
-                            0f, 1.12f, 0f, 0f, 16f,
-                            0f, 0f, 1.42f, 0f, 36f,
-                            0f, 0f, 0f, 1f, 0f
+                    EnemyKind.FROST_WEAVER -> ColorFilter.colorMatrix(
+                        ColorMatrix(
+                            floatArrayOf(
+                                0.62f, 0f, 0f, 0f, 0f,
+                                0f, 1.12f, 0f, 0f, 16f,
+                                0f, 0f, 1.42f, 0f, 36f,
+                                0f, 0f, 0f, 1f, 0f
+                            )
                         )
                     )
-                )
-                EnemyKind.ELITE_VALKYRIE -> ColorFilter.colorMatrix(
-                    ColorMatrix(
-                        floatArrayOf(
-                            1.18f, 0f, 0f, 0f, 22f,
-                            0f, 0.98f, 0f, 0f, 14f,
-                            0f, 0f, 0.72f, 0f, 0f,
-                            0f, 0f, 0f, 1f, 0f
+                    EnemyKind.ELITE_VALKYRIE -> ColorFilter.colorMatrix(
+                        ColorMatrix(
+                            floatArrayOf(
+                                1.18f, 0f, 0f, 0f, 22f,
+                                0f, 0.98f, 0f, 0f, 14f,
+                                0f, 0f, 0.72f, 0f, 0f,
+                                0f, 0f, 0f, 1f, 0f
+                            )
                         )
                     )
-                )
-                else -> null
+                    else -> null
+                }
             }
         }
     }
 
     fun propSprite(propKey: String): ImageBitmap {
-        return propCache.getOrPut(propKey) { buildPropSprite(propKey) }
+        synchronized(propCache) {
+            return propCache.getOrPut(propKey) { buildPropSprite(propKey) }
+        }
     }
 
     /** Crisp 20x20 animated pixel-art floor zone tiles (2 frames per kind). */
     fun hazardTileSprite(kind: com.example.game.engine.HazardTileKind, frame: Int): ImageBitmap {
         val f = frame and 1
-        return propCache.getOrPut("hazard_${kind.name}_$f") { buildHazardTileSprite(kind, f) }
+        synchronized(propCache) {
+            return propCache.getOrPut("hazard_${kind.name}_$f") { buildHazardTileSprite(kind, f) }
+        }
     }
 
     /** Crisp 28x28 animated 4-frame pixel-art archway portal with swirling vortex. */
     fun portalSprite(frame: Int): ImageBitmap {
         val f = frame and 3
-        return propCache.getOrPut("portal_$f") { buildPortalSprite(f) }
+        synchronized(propCache) {
+            return propCache.getOrPut("portal_$f") { buildPortalSprite(f) }
+        }
     }
 
     private fun buildHazardTileSprite(kind: com.example.game.engine.HazardTileKind, frame: Int): ImageBitmap {
@@ -615,12 +606,13 @@ object PixelSpriteAtlas {
 
     /** Crisp pixel-art HUD icons rendered with FilterQuality.None. */
     fun hudIcon(iconKey: String): ImageBitmap {
-        return propCache.getOrPut("hud_$iconKey") { buildHudIcon(iconKey) }
+        synchronized(propCache) {
+            return propCache.getOrPut("hud_$iconKey") { buildHudIcon(iconKey) }
+        }
     }
 
     private fun buildHudIcon(key: String): ImageBitmap {
         val o = 0xFF0A0714.toInt()
-        val w = 0xFFFFFFFF.toInt()
         return when (key) {
             "heart" -> renderGrid(
                 listOf(
@@ -941,7 +933,7 @@ object PixelSpriteAtlas {
                     "oDDDDDDDDDDo",
                     ".oooooooooo."
                 ),
-                mapOf('o' to o, 'G' to 0xFFFFB830.toInt(), 'L' to 0xFFFFF3B0.toInt(), 'D' to 0xFFB45309.toInt(), 'W' to w)
+                mapOf('o' to o, 'G' to 0xFFFFB830.toInt(), 'L' to 0xFFFFF3B0.toInt(), 'D' to 0xFFB45309.toInt())
             )
         }
     }

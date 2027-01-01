@@ -5,13 +5,11 @@ import androidx.compose.ui.graphics.Color
 data class BiomeTheme(
     val id: String,
     val name: String,
-    val subtitle: String,
     val floorBgHex: Long,
     val tileDarkHex: Long,
     val tileLightHex: Long,
     val wallHex: Long,
-    val accentHex: Long,
-    val hazardLabel: String
+    val accentHex: Long
 )
 
 enum class EventOutcomeType {
@@ -101,68 +99,56 @@ object EventAndAchievementCatalog {
         BiomeTheme(
             id = "neon_ruins",
             name = "霓虹废墟",
-            subtitle = "断电街区",
             floorBgHex = 0xFF0B0A18,
             tileDarkHex = 0xFF121126,
             tileLightHex = 0xFF1A1836,
             wallHex = 0xFF232048,
-            accentHex = 0xFF00F0FF,
-            hazardLabel = "故障光流"
+            accentHex = 0xFF00F0FF
         ),
         BiomeTheme(
             id = "crimson_spire",
             name = "猩红回廊",
-            subtitle = "血月地牢",
             floorBgHex = 0xFF140912,
             tileDarkHex = 0xFF1F0E1B,
             tileLightHex = 0xFF2B1325,
             wallHex = 0xFF421831,
-            accentHex = 0xFFFF2E63,
-            hazardLabel = "猩红符文"
+            accentHex = 0xFFFF2E63
         ),
         BiomeTheme(
             id = "void_foundry",
             name = "熔炉工坊",
-            subtitle = "失控锻炉",
             floorBgHex = 0xFF120F0A,
             tileDarkHex = 0xFF1D1811,
             tileLightHex = 0xFF292117,
             wallHex = 0xFF3E3120,
-            accentHex = 0xFFFFB830,
-            hazardLabel = "超频电弧"
+            accentHex = 0xFFFFB830
         ),
         BiomeTheme(
             id = "frost_sanctum",
             name = "霜冻密室",
-            subtitle = "寒晶遗迹",
             floorBgHex = 0xFF07131C,
             tileDarkHex = 0xFF0D202F,
             tileLightHex = 0xFF142E42,
             wallHex = 0xFF1D435E,
-            accentHex = 0xFF67E8F9,
-            hazardLabel = "寒霜裂隙"
+            accentHex = 0xFF67E8F9
         ),
         BiomeTheme(
             id = "venom_crypt",
             name = "翠毒地穴",
-            subtitle = "幽蚀巢窟",
             floorBgHex = 0xFF08140E,
             tileDarkHex = 0xFF0F241A,
             tileLightHex = 0xFF173325,
             wallHex = 0xFF224B36,
-            accentHex = 0xFF2EE59D,
-            hazardLabel = "腐毒沼泽"
+            accentHex = 0xFF2EE59D
         ),
         BiomeTheme(
             id = "astral_core",
             name = "星界王座",
-            subtitle = "尖塔之巅",
             floorBgHex = 0xFF0E081F,
             tileDarkHex = 0xFF170E33,
             tileLightHex = 0xFF221547,
             wallHex = 0xFF342069,
-            accentHex = 0xFFB366FF,
-            hazardLabel = "星界裂隙"
+            accentHex = 0xFFB366FF
         )
     )
 

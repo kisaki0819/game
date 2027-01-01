@@ -45,7 +45,7 @@ object SkillExecutor {
                 val dmg = (96 * atkMult).toInt()
                 for (i in -2..2) {
                     val angle = engine.playerAimAngle + i * 0.24f
-                    engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, angle, 166f, glow, 0.30f, 0.30f, i % 2 == 0))
+                    engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, angle, 166f, glow, 0.30f, 0.30f))
                     engine.projectiles.add(
                         Projectile(
                             x = engine.playerX, y = engine.playerY,
@@ -66,7 +66,7 @@ object SkillExecutor {
                 val dmg = (128 * atkMult).toInt()
                 for (k in 0 until 12) {
                     val angle = engine.playerAimAngle + k * (PI.toFloat() * 2f / 12f)
-                    engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, angle, 185f, glow, 0.36f, 0.36f, k % 2 == 0))
+                    engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, angle, 185f, glow, 0.36f, 0.36f))
                     engine.projectiles.add(
                         Projectile(
                             x = engine.playerX + cos(angle) * 24f,
@@ -145,6 +145,7 @@ object SkillExecutor {
                 val dmg = (118 * atkMult).toInt()
                 var hitCount = 0
                 for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
                     val d = hypot(enemy.x - engine.playerX, enemy.y - engine.playerY)
                     if (d <= 390f) {
                         val hitAngle = atan2(enemy.y - engine.playerY, enemy.x - engine.playerX)
@@ -166,6 +167,7 @@ object SkillExecutor {
                 val dmg = (148 * atkMult).toInt()
                 var pulled = 0
                 for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
                     val dx = cx - enemy.x
                     val dy = cy - enemy.y
                     val dist = hypot(dx, dy)
@@ -184,7 +186,7 @@ object SkillExecutor {
                     }
                 }
                 engine.slashArcs.add(SlashArc(cx, cy, 0f, 220f, 0xFFB366FF.toInt(), 0.44f, 0.44f))
-                engine.slashArcs.add(SlashArc(cx, cy, PI.toFloat(), 150f, 0xFF00F0FF.toInt(), 0.38f, 0.38f, true))
+                engine.slashArcs.add(SlashArc(cx, cy, PI.toFloat(), 150f, 0xFF00F0FF.toInt(), 0.38f, 0.38f))
                 engine.spawnBurstInternal(cx, cy, 0xFFB366FF.toInt(), 30)
                 engine.addImpactShakeInternal(15f)
                 engine.triggerScreenFlashInternal(0xFFB366FF.toInt(), 0.22f)
@@ -209,6 +211,7 @@ object SkillExecutor {
                 val dmg = (132 * atkMult).toInt()
                 var hits = 0
                 for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
                     if (hypot(enemy.x - engine.playerX, enemy.y - engine.playerY) <= 295f) {
                         val hitAngle = atan2(enemy.y - engine.playerY, enemy.x - engine.playerX)
                         engine.applyDamageToEnemyInternal(enemy, dmg, isCrit = true, frost = false, ignite = true, vampiric = true, hitAngle = hitAngle, knockForce = 300f, accentColorHex = 0xFFFF2E63.toInt())
@@ -231,7 +234,7 @@ object SkillExecutor {
                 if (healHp > 0) engine.hp += healHp
                 engine.energy = min(engine.maxEnergy, engine.energy + 36 + hits * 12)
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle, 280f, 0xFFFF2E63.toInt(), 0.40f, 0.40f))
-                engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle + PI.toFloat(), 215f, 0xFFFFB830.toInt(), 0.36f, 0.36f, true))
+                engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle + PI.toFloat(), 215f, 0xFFFFB830.toInt(), 0.36f, 0.36f))
                 engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFFFF2E63.toInt(), 28)
                 engine.addImpactShakeInternal(14f)
                 engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.22f)
@@ -303,6 +306,7 @@ object SkillExecutor {
                 val dmg = (146 * atkMult).toInt()
                 var hitCount = 0
                 for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
                     engine.applyDamageToEnemyInternal(
                         enemy = enemy,
                         dmg = dmg,
@@ -331,6 +335,7 @@ object SkillExecutor {
                 engine.projectiles.removeAll { !it.fromPlayer }
                 val dmg = (165 * atkMult).toInt()
                 for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
                     if (hypot(enemy.x - engine.playerX, enemy.y - engine.playerY) <= 420f) {
                         enemy.slowTimer = max(enemy.slowTimer, 4.0f)
                         engine.applyDamageToEnemyInternal(enemy, dmg, isCrit = true, frost = true, ignite = false, vampiric = false, hitAngle = atan2(enemy.y - engine.playerY, enemy.x - engine.playerX), knockForce = 120f, accentColorHex = 0xFF00F0FF.toInt())
@@ -338,7 +343,7 @@ object SkillExecutor {
                 }
                 for (k in 0 until 6) {
                     val a = k * (PI.toFloat() / 3f)
-                    engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, a, 280f, 0xFF00F0FF.toInt(), 0.44f, 0.44f, k % 2 == 0))
+                    engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, a, 280f, 0xFF00F0FF.toInt(), 0.44f, 0.44f))
                 }
                 engine.spawnBurstInternal(engine.playerX, engine.playerY, 0xFF00F0FF.toInt(), 30)
                 engine.addImpactShakeInternal(15f)
@@ -376,11 +381,14 @@ object SkillExecutor {
                 setActive(3.8f)
                 engine.invulnTimer = max(engine.invulnTimer, 1.2f)
                 engine.projectiles.removeAll { !it.fromPlayer }
-                val cx = engine.playerX + cos(engine.playerAimAngle) * 160f
-                val cy = engine.playerY + sin(engine.playerAimAngle) * 160f
+                val cx = (engine.playerX + cos(engine.playerAimAngle) * 160f)
+                    .coerceIn(engine.wallThickness + 44f, engine.worldWidth - engine.wallThickness - 44f)
+                val cy = (engine.playerY + sin(engine.playerAimAngle) * 160f)
+                    .coerceIn(engine.wallThickness + 44f, engine.worldHeight - engine.wallThickness - 44f)
                 val dmg = (245 * atkMult).toInt()
                 var victims = 0
                 for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
                     if (!enemy.isBoss) {
                         val nx = (enemy.x + (cx - enemy.x) * 0.72f).coerceIn(engine.wallThickness + 24f, engine.worldWidth - engine.wallThickness - 24f)
                         val ny = (enemy.y + (cy - enemy.y) * 0.72f).coerceIn(engine.wallThickness + 24f, engine.worldHeight - engine.wallThickness - 24f)
@@ -406,7 +414,7 @@ object SkillExecutor {
                     )
                 }
                 engine.slashArcs.add(SlashArc(cx, cy, 0f, 320f, 0xFFFF2E63.toInt(), 0.48f, 0.48f))
-                engine.slashArcs.add(SlashArc(cx, cy, PI.toFloat(), 240f, 0xFFFFB830.toInt(), 0.44f, 0.44f, true))
+                engine.slashArcs.add(SlashArc(cx, cy, PI.toFloat(), 240f, 0xFFFFB830.toInt(), 0.44f, 0.44f))
                 engine.spawnBurstInternal(cx, cy, 0xFFFF2E63.toInt(), 36)
                 engine.addImpactShakeInternal(18f)
                 engine.triggerScreenFlashInternal(0xFFFF2E63.toInt(), 0.28f)

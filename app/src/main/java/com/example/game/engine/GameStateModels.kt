@@ -19,7 +19,6 @@ enum class GameMode(val label: String, val cloudValue: String) {
 
 enum class PlayerActionState {
     IDLE,
-    WALK,
     RUN,
     DASH,
     ATTACK,
@@ -76,7 +75,7 @@ object HeroPoseMapper {
         val p = profileFor(skinId)
         return when (actionState) {
             PlayerActionState.IDLE -> p.idleFrame
-            PlayerActionState.WALK, PlayerActionState.RUN -> p.runFrame
+            PlayerActionState.RUN -> p.runFrame
             PlayerActionState.DASH -> p.dashFrame
             PlayerActionState.ATTACK -> p.attackFrame
             PlayerActionState.SKILL -> if (isUltimateSkill) p.skill2Frame else p.skill1Frame
@@ -111,8 +110,7 @@ data class FloorHazardZone(
     val y: Float,
     val radius: Float,
     val kind: HazardTileKind,
-    var lifeTimer: Float = -1f,
-    val maxLife: Float = -1f
+    var lifeTimer: Float = -1f
 )
 
 data class MetaBonuses(
@@ -137,8 +135,6 @@ data class ObstacleRect(
     val w: Float,
     val h: Float,
     val destructible: Boolean = false,
-    var hp: Int = 9999,
-    val maxHp: Int = 9999,
     val isCrystalWall: Boolean = false,
     var lifeTimer: Float = -1f
 )
@@ -211,8 +207,7 @@ data class SlashArc(
     val radius: Float,
     val colorHex: Int,
     var life: Float,
-    val maxLife: Float,
-    val flipSwing: Boolean = false
+    val maxLife: Float
 )
 
 data class HitImpactFx(
@@ -315,10 +310,11 @@ data class EnemyEntity(
     val kind: EnemyKind,
     var x: Float,
     var y: Float,
-    var vx: Float = 0f,
-    var vy: Float = 0f,
     var knockVx: Float = 0f,
     var knockVy: Float = 0f,
+    var chargeVx: Float = 0f,
+    var chargeVy: Float = 0f,
+    var chargeDamage: Int = 0,
     val radius: Float,
     var hp: Int,
     val maxHp: Int,
@@ -356,7 +352,6 @@ data class PetRuntime(
 
 data class RemoteTeammateRender(
     val uid: String,
-    val name: String,
     val heroId: String,
     val skinId: String,
     val x: Float,
@@ -364,10 +359,7 @@ data class RemoteTeammateRender(
     val aimAngle: Float,
     val hp: Int,
     val maxHp: Int,
-    val weaponName: String,
     val firing: Boolean,
-    val skillActive: Boolean,
-    val kills: Int,
     val alive: Boolean
 )
 
@@ -386,7 +378,6 @@ data class RunSummary(
     val floorReached: Int,
     val score: Long,
     val kills: Long,
-    val goldCollected: Int,
     val shardsEarned: Long,
     val synthesesPerformed: Int,
     val heroId: String,
@@ -405,9 +396,6 @@ data class HudSnapshot(
     val wave: Int = 1,
     val totalWaves: Int = 2,
     val biomeName: String = "霓虹废墟",
-    val roomLayoutName: String = "四柱殿堂",
-    val mode: GameMode = GameMode.ENDLESS,
-    val score: Long = 0L,
     val kills: Int = 0,
     val gold: Int = 0,
     val runShards: Int = 0,
@@ -418,10 +406,8 @@ data class HudSnapshot(
     val maxBagSlots: Int = 3,
     val skillCooldownRemaining: Float = 0f,
     val skillCooldownTotal: Float = 4.5f,
-    val skillActiveTimer: Float = 0f,
     val skill2CooldownRemaining: Float = 0f,
     val skill2CooldownTotal: Float = 9.5f,
-    val skill2ActiveTimer: Float = 0f,
     val dashCooldownRemaining: Float = 0f,
     val dashCooldownTotal: Float = 2.8f,
     val bossName: String? = null,
@@ -429,25 +415,21 @@ data class HudSnapshot(
     val bossMaxHp: Int = 1,
     val bossPhase: Int = 1,
     val bossShieldHp: Int = 0,
+    val bossMaxShieldHp: Int = 1,
     val bossInvulnerable: Boolean = false,
     val chargeRatio: Float = 0f,
-    val isManualAiming: Boolean = false,
     val nearbyPrompt: String? = null,
     val nearbyWeaponDrop: GroundWeaponDrop? = null,
     val nearbySkillBookDrop: GroundSkillBookDrop? = null,
     val activeEvent: SpireRandomEvent? = null,
     val relicChoices: List<RoguelikeRelic> = emptyList(),
     val relicsOwned: List<RoguelikeRelic> = emptyList(),
-    val equipmentFoundCount: Int = 0,
     val bannerMessage: String? = null,
     val isPaused: Boolean = false,
     val runSummary: RunSummary? = null,
     val fps: Int = 120,
     val hero: HeroSpec = HeroCatalog.heroes.first(),
-    val skinId: String = "iceya_default",
-    val petName: String = "露娜",
     val teammateCount: Int = 0,
-    val synthesesCount: Int = 0,
     val equippedSkill1: SkillSpec = SkillCatalog.defaultSkill1ForHero("iceya"),
     val equippedSkill2: SkillSpec = SkillCatalog.defaultSkill2ForHero("iceya"),
     val pendingSkillBook: SkillSpec? = null,

@@ -81,9 +81,7 @@ import com.example.data.UserProfile
 import com.example.game.catalog.AchievementSpec
 import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
-import com.example.game.catalog.HeroSpec
 import com.example.game.catalog.SkinFxStyle
-import com.example.game.catalog.WeaponCatalog
 import com.example.game.engine.GameMode
 import com.example.game.render.DisplayRefreshInfo
 import com.example.game.render.PixelSpriteAtlas
@@ -97,62 +95,6 @@ import com.example.ui.theme.SpireSurfaceElevated
 import com.example.ui.theme.SpireVoid
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-
-@Composable
-fun HeroPortraitBox(hero: HeroSpec, skinId: String, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    remember(context) { PixelSpriteAtlas.init(context) }
-    val skin = HeroCatalog.skinById(skinId)
-    // Load the skin's bespoke custom-outfit sprite directly (no color-swap filter!)
-    val heroBitmap = remember(hero.id, skinId) { PixelSpriteAtlas.heroineSprite(hero.id, skinId) }
-    val starterWeapon = remember(hero.startingWeaponId) { WeaponCatalog.templateById(hero.startingWeaponId) }
-    val weaponBitmap = remember(starterWeapon.id) { PixelSpriteAtlas.weaponSprite(starterWeapon) }
-
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                Brush.radialGradient(
-                    colors = listOf(
-                        skin.accentColor.copy(alpha = 0.30f),
-                        Color(0xFF17132B),
-                        SpireVoid
-                    )
-                )
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Image(
-            bitmap = heroBitmap,
-            contentDescription = "${hero.name} - ${skin.name}",
-            contentScale = ContentScale.Fit,
-            filterQuality = FilterQuality.None,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(2.dp)
-        )
-        // Signature starter weapon badge in bottom-right corner
-        Surface(
-            color = SpireVoid.copy(alpha = 0.90f),
-            border = BorderStroke(1.dp, skin.accentColor.copy(alpha = 0.85f)),
-            shape = RoundedCornerShape(7.dp),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(4.dp)
-                .size(34.dp)
-        ) {
-            Image(
-                bitmap = weaponBitmap,
-                contentDescription = starterWeapon.name,
-                contentScale = ContentScale.Fit,
-                filterQuality = FilterQuality.None,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(3.dp)
-            )
-        }
-    }
-}
 
 @Composable
 fun HeroAndSkinPanel(
@@ -177,13 +119,19 @@ fun HeroAndSkinPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("出战角色", style = MaterialTheme.typography.titleMedium, color = AmberGold, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        modifier = Modifier.weight(1f, fill = false),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         PixelRpgFrame(
                             tier = RpgTier.CANVAS,
                             borderColor = CyberCyan.copy(alpha = 0.65f),
                             accentStripeColor = CyberCyan,
                             cutSize = 3.dp,
-                            showRivets = false
+                            showRivets = false,
+                            modifier = Modifier.weight(1f, fill = false)
                         ) {
                             Text(
                                 text = "技能一 ${selectedHero.skillName}：${selectedHero.skillDesc}",
@@ -901,13 +849,18 @@ fun CoopHubPanel(
                                             Text(
                                                 "[${room.roomCode}] ${room.hostName} (${room.memberUids.size}/${room.maxPlayers})",
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                color = TextPrimary
+                                                color = TextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp)
                                             )
+                                            val isFull = room.memberUids.size >= room.maxPlayers
                                             Button(
                                                 onClick = { onJoinOnline(room) },
+                                                enabled = !isFull,
                                                 modifier = Modifier.height(48.dp).testTag("join_room_${room.roomCode}")
                                             ) {
-                                                Text("加入")
+                                                Text(if (isFull) "已满" else "加入")
                                             }
                                         }
                                     }
@@ -987,7 +940,14 @@ fun CoopHubPanel(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("${beacon.hostName} (${beacon.hostIp})", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                                Text(
+                                    "${beacon.hostName} (${beacon.hostIp})",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
                                 Button(
                                     onClick = { onJoinLan(beacon.hostIp, beacon.seed, beacon.mode) },
                                     modifier = Modifier.height(48.dp)
@@ -1407,7 +1367,7 @@ fun SettingsPanel(
                             Text("Boss 战音乐（随机轮播）", style = MaterialTheme.typography.titleMedium, color = Color(0xFFD8B4FE), fontWeight = FontWeight.Bold)
                         }
                         Button(
-                            onClick = { audioPickerLauncher.launch(arrayOf("audio/*")) },
+                            onClick = { runCatching { audioPickerLauncher.launch(arrayOf("audio/*")) } },
                             colors = ButtonDefaults.buttonColors(containerColor = ArcaneViolet, contentColor = TextPrimary),
                             modifier = Modifier.height(48.dp).testTag("import_boss_bgm_button")
                         ) {

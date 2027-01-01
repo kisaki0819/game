@@ -3,7 +3,6 @@ package com.example.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,8 +28,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.Upgrade
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.layout.ContentScale
@@ -83,11 +79,7 @@ fun EquipmentPanel(
     viewModel: MainViewModel
 ) {
     var subTab by remember { mutableIntStateOf(0) } // 0 = 装备仓库/词条洗炼, 1 = 秘境黑市
-    var selectedUid by remember(equipmentState.stash) {
-        mutableStateOf(
-            equipmentState.stash.firstOrNull()?.uid
-        )
-    }
+    var selectedUid by remember { mutableStateOf<String?>(null) }
     val selectedItem = equipmentState.stash.firstOrNull { it.uid == selectedUid }
         ?: equipmentState.stash.firstOrNull()
     val totals = remember(equipmentState.equippedBySlot, equipmentState.stash) {
@@ -419,9 +411,12 @@ private fun EquipmentInspectorPane(
 ) {
     Column(
         modifier = Modifier.fillMaxSize().padding(10.dp),
-        verticalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             val insBmp = remember(item.slot, item.rarity) { PixelSpriteAtlas.equipSlotIcon(item.slot, item.rarity) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -466,22 +461,24 @@ private fun EquipmentInspectorPane(
                 )
             }
 
+            val canLock = item.affixes.size > 1
             Text(
-                text = "随机词条（可锁定 1 条后重铸）",
+                text = if (canLock) "随机词条（可锁定 1 条后重铸）" else "随机词条（单词条装备无需锁定，直接重铸）",
                 style = MaterialTheme.typography.labelSmall,
                 color = TextSecondary
             )
 
             LazyColumn(
-                modifier = Modifier.weight(1f, fill = false).height(118.dp),
+                modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 items(item.affixes.indices.toList()) { idx ->
                     val af = item.affixes[idx]
-                    val locked = item.lockedAffixIndex == idx
+                    val locked = canLock && item.lockedAffixIndex == idx
                     AffixRowCard(
                         affix = af,
                         locked = locked,
+                        canLock = canLock,
                         onToggleLock = { onToggleLock(idx) },
                         index = idx
                     )
@@ -553,6 +550,7 @@ private fun EquipmentInspectorPane(
 private fun AffixRowCard(
     affix: EquipAffixRoll,
     locked: Boolean,
+    canLock: Boolean,
     onToggleLock: () -> Unit,
     index: Int
 ) {
@@ -564,6 +562,7 @@ private fun AffixRowCard(
     }
     Surface(
         onClick = onToggleLock,
+        enabled = canLock,
         color = if (locked) AmberGold.copy(alpha = 0.14f) else SpireSurfaceElevated,
         border = BorderStroke(1.dp, if (locked) AmberGold else tierColor.copy(alpha = 0.45f)),
         shape = RoundedCornerShape(7.dp),
@@ -591,18 +590,20 @@ private fun AffixRowCard(
                     fontWeight = if (affix.tier >= 3) FontWeight.Bold else FontWeight.Medium
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = if (locked) Icons.Default.Lock else Icons.Default.LockOpen,
-                    contentDescription = if (locked) "已锁定" else "锁定词条",
-                    tint = if (locked) AmberGold else TextSecondary,
-                    modifier = Modifier.size(16.dp)
-                )
-                Text(
-                    text = if (locked) "已锁" else "锁定",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (locked) AmberGold else TextSecondary
-                )
+            if (canLock) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (locked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = if (locked) "已锁定" else "锁定词条",
+                        tint = if (locked) AmberGold else TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = if (locked) "已锁" else "锁定",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (locked) AmberGold else TextSecondary
+                    )
+                }
             }
         }
     }

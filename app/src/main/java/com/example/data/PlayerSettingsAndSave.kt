@@ -37,8 +37,6 @@ data class PlayerControlSettings(
     val skill2BtnOffsetY: Float = 0f,
     val dashBtnOffsetX: Float = 0f,
     val dashBtnOffsetY: Float = 0f,
-    val swapBtnOffsetX: Float = 0f,
-    val swapBtnOffsetY: Float = 0f,
     val bagBtnOffsetX: Float = 0f,
     val bagBtnOffsetY: Float = 0f,
     val bagLevel: Int = 0
@@ -123,7 +121,14 @@ data class SavedRunState(
     val equippedSkill1Id: String = "",
     val equippedSkill2Id: String = "",
     val petLevel: Int = 1,
-    val petSkinId: String = ""
+    val petSkinId: String = "",
+    val eventAtkBonus: Float = 0f,
+    val eventCritBonus: Float = 0f,
+    val eventFireRateBonus: Float = 0f,
+    val pendingSkillBookId: String = "",
+    val activeEventId: String = "",
+    val usedPropKinds: List<String> = emptyList(),
+    val merchantRefreshCount: Int = 0
 ) {
     val gameMode: GameMode
         get() = GameMode.entries.firstOrNull { it.name == modeName } ?: GameMode.ENDLESS
@@ -228,10 +233,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     }
 
     fun addDroppedEquipment(item: com.example.game.catalog.EquipmentItem) {
-        updateEquipmentState { cur ->
-            val updated = (listOf(item) + cur.stash).take(com.example.game.catalog.EquipmentCatalog.MAX_STASH_SIZE)
-            cur.copy(stash = updated)
-        }
+        updateEquipmentState { cur -> addDroppedEquipmentToStorage(cur, item) }
     }
 
     fun resetKeybinds() {
@@ -239,6 +241,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             cur.copy(
                 controlScale = 1.0f,
                 leftHandedMode = false,
+                floatingMoveJoystick = true,
                 moveStickOffsetX = 0f,
                 moveStickOffsetY = 0f,
                 aimStickOffsetX = 0f,
@@ -249,8 +252,6 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 skill2BtnOffsetY = 0f,
                 dashBtnOffsetX = 0f,
                 dashBtnOffsetY = 0f,
-                swapBtnOffsetX = 0f,
-                swapBtnOffsetY = 0f,
                 bagBtnOffsetX = 0f,
                 bagBtnOffsetY = 0f
             )
@@ -289,8 +290,6 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("skill2BtnOffsetY", s.skill2BtnOffsetY.toDouble())
             put("dashBtnOffsetX", s.dashBtnOffsetX.toDouble())
             put("dashBtnOffsetY", s.dashBtnOffsetY.toDouble())
-            put("swapBtnOffsetX", s.swapBtnOffsetX.toDouble())
-            put("swapBtnOffsetY", s.swapBtnOffsetY.toDouble())
             put("bagBtnOffsetX", s.bagBtnOffsetX.toDouble())
             put("bagBtnOffsetY", s.bagBtnOffsetY.toDouble())
             put("bagLevel", s.bagLevel)
@@ -323,8 +322,6 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 skill2BtnOffsetY = o.optDouble("skill2BtnOffsetY", 0.0).toFloat(),
                 dashBtnOffsetX = o.optDouble("dashBtnOffsetX", 0.0).toFloat(),
                 dashBtnOffsetY = o.optDouble("dashBtnOffsetY", 0.0).toFloat(),
-                swapBtnOffsetX = o.optDouble("swapBtnOffsetX", 0.0).toFloat(),
-                swapBtnOffsetY = o.optDouble("swapBtnOffsetY", 0.0).toFloat(),
                 bagBtnOffsetX = o.optDouble("bagBtnOffsetX", 0.0).toFloat(),
                 bagBtnOffsetY = o.optDouble("bagBtnOffsetY", 0.0).toFloat(),
                 bagLevel = o.optInt("bagLevel", 0).coerceIn(0, PlayerControlSettings.MAX_BAG_LEVEL)
@@ -379,6 +376,13 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("equippedSkill2Id", r.equippedSkill2Id)
             put("petLevel", r.petLevel.coerceIn(1, PetProgressState.MAX_PET_LEVEL))
             put("petSkinId", r.petSkinId)
+            put("eventAtkBonus", r.eventAtkBonus.toDouble())
+            put("eventCritBonus", r.eventCritBonus.toDouble())
+            put("eventFireRateBonus", r.eventFireRateBonus.toDouble())
+            put("pendingSkillBookId", r.pendingSkillBookId)
+            put("activeEventId", r.activeEventId)
+            put("usedPropKinds", JSONArray(r.usedPropKinds))
+            put("merchantRefreshCount", r.merchantRefreshCount)
         }
         prefs.edit().putString(saveKey, obj.toString()).apply()
     }
@@ -390,8 +394,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             val wpnArr = o.optJSONArray("weapons") ?: JSONArray()
             val weapons = buildList {
                 for (i in 0 until wpnArr.length()) {
-                    val wo = wpnArr.getJSONObject(i)
-                    add(
+                    val wo = wpnArr.optJSONObject(i) ?: continue
+                    runCatching {
                         SavedWeaponRecord(
                             uid = wo.optString("uid", "saved_$i"),
                             templateId = wo.optString("templateId", "wpn_pulse_katana"),
@@ -400,7 +404,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                             upgradeLevel = wo.optInt("upgradeLevel", 0),
                             isSignature = wo.optBoolean("isSignature", i == 0)
                         )
-                    )
+                    }.getOrNull()?.let { add(it) }
                 }
             }
             if (weapons.isEmpty()) return null
@@ -436,7 +440,14 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 equippedSkill1Id = o.optString("equippedSkill1Id", ""),
                 equippedSkill2Id = o.optString("equippedSkill2Id", ""),
                 petLevel = o.optInt("petLevel", 1).coerceIn(1, PetProgressState.MAX_PET_LEVEL),
-                petSkinId = o.optString("petSkinId", "")
+                petSkinId = o.optString("petSkinId", ""),
+                eventAtkBonus = o.optDouble("eventAtkBonus", 0.0).toFloat().coerceAtLeast(0f),
+                eventCritBonus = o.optDouble("eventCritBonus", 0.0).toFloat().coerceAtLeast(0f),
+                eventFireRateBonus = o.optDouble("eventFireRateBonus", 0.0).toFloat().coerceAtLeast(0f),
+                pendingSkillBookId = o.optString("pendingSkillBookId", ""),
+                activeEventId = o.optString("activeEventId", ""),
+                usedPropKinds = o.optJSONArray("usedPropKinds").toStringList(),
+                merchantRefreshCount = o.optInt("merchantRefreshCount", 0).coerceAtLeast(0)
             )
         }.getOrNull()
     }
@@ -483,7 +494,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             val stashArr = o.optJSONArray("stash") ?: JSONArray()
             val stash = buildList {
                 for (i in 0 until stashArr.length()) {
-                    parseEquipmentItem(stashArr.getJSONObject(i))?.let { add(it) }
+                    val itemObj = stashArr.optJSONObject(i) ?: continue
+                    runCatching { parseEquipmentItem(itemObj) }.getOrNull()?.let { add(it) }
                 }
             }
             val eqObj = o.optJSONObject("equippedBySlot") ?: JSONObject()
@@ -497,16 +509,16 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             val shopArr = o.optJSONArray("shopOffers") ?: JSONArray()
             val offers = buildList {
                 for (i in 0 until shopArr.length()) {
-                    val so = shopArr.getJSONObject(i)
-                    val item = so.optJSONObject("item")?.let { parseEquipmentItem(it) } ?: continue
-                    add(
+                    val so = shopArr.optJSONObject(i) ?: continue
+                    runCatching {
+                        val item = so.optJSONObject("item")?.let { parseEquipmentItem(it) } ?: return@runCatching null
                         com.example.game.catalog.ShopEquipmentOffer(
                             offerId = so.optString("offerId", "shop_$i"),
                             item = item,
                             priceShards = so.optLong("priceShards", item.rarity.shopPrice),
                             sold = so.optBoolean("sold", false)
                         )
-                    )
+                    }.getOrNull()?.let { add(it) }
                 }
             }.ifEmpty { com.example.game.catalog.EquipmentCatalog.generateBlackMarketStock() }
             EquipmentStorageState(stash = stash, equippedBySlot = equipped, shopOffers = offers)
@@ -546,16 +558,16 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
         val afArr = o.optJSONArray("affixes") ?: JSONArray()
         val affixes = buildList {
             for (i in 0 until afArr.length()) {
-                val ao = afArr.getJSONObject(i)
-                val type = com.example.game.catalog.EquipAffixType.entries.firstOrNull { it.name == ao.optString("type") }
-                    ?: continue
-                add(
+                val ao = afArr.optJSONObject(i) ?: continue
+                runCatching {
+                    val type = com.example.game.catalog.EquipAffixType.entries.firstOrNull { it.name == ao.optString("type") }
+                        ?: return@runCatching null
                     com.example.game.catalog.EquipAffixRoll(
                         type = type,
                         value = ao.optDouble("value", type.minVal.toDouble()).toFloat(),
                         tier = ao.optInt("tier", 1).coerceIn(1, 4)
                     )
-                )
+                }.getOrNull()?.let { add(it) }
             }
         }
         return com.example.game.catalog.EquipmentItem(
@@ -616,5 +628,32 @@ data class EquipmentStorageState(
         val uid = equippedBySlot[slot] ?: return null
         return stash.firstOrNull { it.uid == uid }
     }
+}
+
+/**
+ * Adds a dropped equipment item without ever evicting an equipped item when the stash is full.
+ * When full, drops the single lowest-priority unequipped item (lowest rarity, lowest enhance level, oldest).
+ */
+fun addDroppedEquipmentToStorage(
+    cur: EquipmentStorageState,
+    item: com.example.game.catalog.EquipmentItem
+): EquipmentStorageState {
+    if (cur.stash.size < com.example.game.catalog.EquipmentCatalog.MAX_STASH_SIZE) {
+        return cur.copy(stash = listOf(item) + cur.stash)
+    }
+    val equippedUids = cur.equippedBySlot.values.toSet()
+    val evictIdx = cur.stash.withIndex()
+        .filter { (_, entry) -> entry.uid !in equippedUids }
+        .minWithOrNull(
+            compareBy<IndexedValue<com.example.game.catalog.EquipmentItem>>(
+                { it.value.rarity.ordinal },
+                { it.value.enhanceLevel },
+                { -it.index }
+            )
+        )?.index ?: return cur
+    val retained = cur.stash.filterIndexed { index, _ -> index != evictIdx }
+    return cur.copy(
+        stash = (listOf(item) + retained).take(com.example.game.catalog.EquipmentCatalog.MAX_STASH_SIZE)
+    )
 }
 

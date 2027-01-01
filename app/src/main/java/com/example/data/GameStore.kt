@@ -35,7 +35,7 @@ interface GameStore {
     suspend fun joinCoopRoom(room: CoopRoom): Result<Unit>
     suspend fun leaveCoopRoom(room: CoopRoom): Result<Unit>
     suspend fun updateRoomState(roomId: String, status: String, floor: Long, seed: Long): Result<Unit>
-    suspend fun upsertPlayerState(roomId: String, state: CoopPlayerState, isFirstWrite: Boolean): Result<Unit>
+    suspend fun upsertPlayerState(roomId: String, state: CoopPlayerState, isFirstWrite: Boolean = false): Result<Unit>
 }
 
 class LocalGameStore(context: Context) : GameStore {
@@ -228,8 +228,8 @@ class LocalGameStore(context: Context) : GameStore {
             val arr = JSONArray(raw)
             buildList {
                 for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    add(
+                    val obj = arr.optJSONObject(i) ?: continue
+                    runCatching {
                         LeaderboardEntry(
                             id = obj.optString("id", "local_$i"),
                             userId = obj.optString("userId", "local_commander"),
@@ -241,7 +241,7 @@ class LocalGameStore(context: Context) : GameStore {
                             score = obj.optLong("score", 0L),
                             kills = obj.optLong("kills", 0L)
                         )
-                    )
+                    }.getOrNull()?.let { add(it) }
                 }
             }
         }.getOrDefault(emptyList())

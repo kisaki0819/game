@@ -1,7 +1,5 @@
 package com.example.data
 
-import android.content.Context
-import com.example.R
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -23,11 +21,6 @@ class GameRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) : GameStore {
-    constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
-    )
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid
@@ -140,7 +133,7 @@ class GameRepository(
         emitAll(
             db.collection("leaderboard")
                 .whereEqualTo("visibility", "public")
-                .limit(50)
+                .limit(200)
                 .snapshots()
                 .map { snap ->
                     snap.toObjects(
@@ -366,12 +359,13 @@ class GameRepository(
             ?: return Result.failure(IllegalStateException("未登录"))
         val path = "coop_rooms/${room.id}"
         return try {
+            if (room.status != "WAITING") return Result.failure(IllegalStateException("房间已开始或已结束"))
             if (uid in room.memberUids) return Result.success(Unit)
-            val updatedMembers = room.memberUids + uid
+            if (room.memberUids.size >= room.maxPlayers) return Result.failure(IllegalStateException("房间人数已满"))
             db.collection("coop_rooms").document(room.id)
                 .update(
                     mapOf(
-                        "memberUids" to updatedMembers,
+                        "memberUids" to FieldValue.arrayUnion(uid),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -389,7 +383,14 @@ class GameRepository(
             ?: return Result.failure(IllegalStateException("未登录"))
         val path = "coop_rooms/${room.id}"
         return try {
+            if (room.status == "FINISHED") return Result.success(Unit)
             val docRef = db.collection("coop_rooms").document(room.id)
+            runCatching {
+                docRef.collection("players").document(uid).delete().await()
+            }.onFailure { err ->
+                if (err is CancellationException) throw err
+                if (err is Exception) handleFirestoreError(err, OperationType.DELETE, "$path/players/$uid")
+            }
             if (room.hostUid == uid) {
                 docRef.update(
                     mapOf(
@@ -400,7 +401,7 @@ class GameRepository(
             } else if (uid in room.memberUids) {
                 docRef.update(
                     mapOf(
-                        "memberUids" to room.memberUids.filter { it != uid },
+                        "memberUids" to FieldValue.arrayRemove(uid),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -460,12 +461,16 @@ class GameRepository(
                 "alive" to state.alive,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            if (isFirstWrite) {
-                baseMap["userId"] = uid
-                baseMap["createdAt"] = FieldValue.serverTimestamp()
-                docRef.set(baseMap).await()
-            } else {
+            try {
                 docRef.update(baseMap).await()
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                    baseMap["userId"] = uid
+                    baseMap["createdAt"] = FieldValue.serverTimestamp()
+                    docRef.set(baseMap).await()
+                } else {
+                    throw e
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

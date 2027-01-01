@@ -9,6 +9,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -198,6 +200,7 @@ fun signOutUser(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuthScreen(onAuthSuccess: () -> Unit) {
     val context = LocalContext.current
@@ -207,11 +210,15 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
+        isLoading = true
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
+            onAuthSuccess = {
+                isLoading = false
+                onAuthSuccess()
+            },
+            onUnauthenticated = { isLoading = false },
             scope = scope
         )
     }
@@ -266,7 +273,10 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                     color = TextSecondary
                 )
                 Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     FeatureChip(Icons.Default.Bolt, "高帧流畅战斗", CyberCyan)
                     FeatureChip(Icons.Default.AutoAwesome, "多套角色换装", ArcaneViolet)
                     FeatureChip(Icons.Default.Groups, "联机协力闯关", CrimsonMoon)

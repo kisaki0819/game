@@ -83,10 +83,10 @@ class ExampleRobolectricTest {
             assertTrue("Skin ${skin.id} should be high-res (>=64px), was ${bmp.width}x${bmp.height}", bmp.width >= 64 && bmp.height >= 64)
             val viaHero = com.example.game.render.PixelSpriteAtlas.heroineSprite(skin.heroId, skin.id)
             assertTrue("Hero+skin ${skin.id} should be high-res (>=64px)", viaHero.width >= 64 && viaHero.height >= 64)
-            for (pose in com.example.game.render.HeroAnimPose.entries) {
-                val frame = com.example.game.render.PixelSpriteAtlas.heroineAnimFrame(skin.heroId, skin.id, pose)
+            for (frameIdx in 0..4) {
+                val frame = com.example.game.render.PixelSpriteAtlas.heroineAnimFrameByIndex(skin.heroId, skin.id, frameIdx)
                 assertTrue(
-                    "Anim frame ${skin.id}/${pose.name} should be >=64px, was ${frame.width}x${frame.height}",
+                    "Anim frame ${skin.id}/$frameIdx should be >=64px, was ${frame.width}x${frame.height}",
                     frame.width >= 64 && frame.height >= 64
                 )
             }
@@ -355,7 +355,11 @@ class ExampleRobolectricTest {
                 assertTrue("Equip icon $slot/$rarity should be 16x16", bmp.width == 16 && bmp.height == 16)
             }
         }
-        for (key in listOf("bag", "mystery_box", "anvil_icon", "merchant_icon", "pause_icon")) {
+        for (key in listOf(
+            "bag", "mystery_box", "anvil_icon", "merchant_icon", "pause_icon",
+            "btn_move", "btn_attack", "btn_skill1", "btn_skill2", "btn_dash",
+            "heart", "shield", "energy", "coin", "shard", "lock"
+        )) {
             val bmp = com.example.game.render.PixelSpriteAtlas.hudIcon(key)
             assertTrue("HUD icon $key should be >=8px", bmp.width >= 8 && bmp.height >= 8)
         }

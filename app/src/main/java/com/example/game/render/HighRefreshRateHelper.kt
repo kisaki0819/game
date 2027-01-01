@@ -5,41 +5,41 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Display
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class DisplayRefreshInfo(
     val activeRefreshRate: Float,
-    val maxSupportedRefreshRate: Float,
-    val supportedRates: List<Int>
+    val maxSupportedRefreshRate: Float
 )
 
 /**
  * Configures native 120Hz / 144Hz / 240Hz+ display modes cleanly using DisplayManager and WindowManager.
  */
 object HighRefreshRateHelper {
-    fun inspectDisplay(activity: Activity): DisplayRefreshInfo {
-        val displayManager = activity.getSystemService(DisplayManager::class.java)
-        val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
-        if (display == null) {
-            return DisplayRefreshInfo(60f, 60f, listOf(60))
+    private fun resolveDisplay(activity: Activity): Display? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            activity.display?.let { return it }
         }
+        val displayManager = activity.getSystemService(DisplayManager::class.java)
+        return displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
+    }
+
+    fun inspectDisplay(activity: Activity): DisplayRefreshInfo {
+        val display = resolveDisplay(activity) ?: return DisplayRefreshInfo(60f, 60f)
         val currentMode = display.mode
         val modes = display.supportedModes
             .filter { it.physicalWidth == currentMode.physicalWidth && it.physicalHeight == currentMode.physicalHeight }
             .ifEmpty { display.supportedModes.toList() }
 
-        val rates = modes.map { it.refreshRate.toInt() }.distinct().sorted()
         val maxRate = modes.maxOfOrNull { it.refreshRate } ?: display.refreshRate
         return DisplayRefreshInfo(
-            activeRefreshRate = display.refreshRate,
-            maxSupportedRefreshRate = maxRate,
-            supportedRates = rates.ifEmpty { listOf(display.refreshRate.toInt().coerceAtLeast(60)) }
+            activeRefreshRate = display.refreshRate.roundToInt().toFloat(),
+            maxSupportedRefreshRate = maxRate.roundToInt().toFloat()
         )
     }
 
     fun applyTargetRefreshRate(activity: Activity, targetFps: Int): DisplayRefreshInfo {
-        val displayManager = activity.getSystemService(DisplayManager::class.java)
-        val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)
-            ?: return DisplayRefreshInfo(60f, 60f, listOf(60))
+        val display = resolveDisplay(activity) ?: return DisplayRefreshInfo(60f, 60f)
 
         val currentMode = display.mode
         val sameResModes = display.supportedModes.filter {
@@ -56,19 +56,22 @@ object HighRefreshRateHelper {
         val window = activity.window
         if (window != null && preferredMode != null) {
             val params = window.attributes
-            params.preferredDisplayModeId = preferredMode.modeId
+            if (preferredMode.physicalWidth == currentMode.physicalWidth &&
+                preferredMode.physicalHeight == currentMode.physicalHeight
+            ) {
+                params.preferredDisplayModeId = preferredMode.modeId
+            } else {
+                params.preferredDisplayModeId = 0
+            }
             params.preferredRefreshRate = preferredMode.refreshRate
             window.attributes = params
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            try {
-                // Request seamless high-refresh frame scheduling when supported
-                activity.window?.decorView?.keepScreenOn = true
-            } catch (_: Exception) {
-            }
-        }
-
-        return inspectDisplay(activity)
+        val maxRate = sameResModes.maxOfOrNull { it.refreshRate } ?: display.refreshRate
+        val appliedRate = preferredMode?.refreshRate ?: display.refreshRate
+        return DisplayRefreshInfo(
+            activeRefreshRate = appliedRate.roundToInt().toFloat(),
+            maxSupportedRefreshRate = maxRate.roundToInt().toFloat()
+        )
     }
 }

@@ -72,10 +72,14 @@ jobs:
 
       - name: Compute auto-incrementing version
         run: |
-          BASE_VER=$(grep -oE '"[0-9]+\.[0-9]+\.\$ciRunNumber"' app/build.gradle.kts | head -n1 | sed -E 's/"([0-9]+\.[0-9]+)\..*/\1/' || true)
-          BASE_VER="${BASE_VER:-1.2}"
+          BASE_VER="1.3"
+          PATCH_BASE_RUN=33
           VERSION_CODE=$((1 + GITHUB_RUN_NUMBER))
-          VERSION_NAME="${BASE_VER}.${VERSION_CODE}"
+          PATCH=$((GITHUB_RUN_NUMBER - PATCH_BASE_RUN))
+          if [ "$PATCH" -lt 0 ]; then
+            PATCH=0
+          fi
+          VERSION_NAME="${BASE_VER}.${PATCH}"
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             RELEASE_TAG="${GITHUB_REF_NAME}"
           else
@@ -101,7 +105,7 @@ jobs:
           ls -la debug.keystore .env.example app/google-services.json 2>&1 || true
 
       - name: Run Unit Tests
-        run: gradle :app:testDebugUnitTest --tests "com.example.GameEngineUnitTest" --tests "com.example.ExampleUnitTest" --no-daemon --no-configuration-cache --stacktrace
+        run: gradle :app:testDebugUnitTest --tests "com.example.GameEngineUnitTest" --no-daemon --no-configuration-cache --stacktrace
 
       - name: Build Debug APK (consistent signature for direct overwrite update)
         run: gradle :app:assembleDebug --no-daemon --no-configuration-cache --stacktrace

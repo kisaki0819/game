@@ -1341,6 +1341,315 @@ class GameEngineUnitTest {
         assertEquals(2, mapper.resolveFrameIndex("unmapped_legacy_skin", com.example.game.engine.PlayerActionState.RUN))
         assertEquals(3, mapper.resolveFrameIndex("unmapped_legacy_skin", com.example.game.engine.PlayerActionState.ATTACK))
     }
+
+    @Test
+    fun `boss and escort spawns on diamond arena and four pillars never overlap obstacles`() {
+        val base = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 13001L
+        )
+        for (layout in listOf(
+            com.example.game.engine.MapLayoutKind.DIAMOND_ARENA,
+            com.example.game.engine.MapLayoutKind.FOUR_PILLARS,
+            com.example.game.engine.MapLayoutKind.MAZE_BLOCKS
+        )) {
+            val save = base.exportSaveState().copy(
+                floor = 2,
+                wave = 2,
+                totalWaves = 2,
+                floorCleared = false,
+                mapLayoutIndex = layout.ordinal
+            )
+            val eng = RoguelikeEngine(
+                hero = HeroCatalog.heroById("iceya"),
+                skinId = "iceya_default",
+                petSpec = HeroCatalog.petById("pet_wisp"),
+                mode = GameMode.ENDLESS,
+                meta = MetaBonuses(),
+                seed = 13001L,
+                savedState = save
+            )
+            for (e in eng.enemies) {
+                val overlaps = eng.obstacles.any { o ->
+                    val cx = e.x.coerceIn(o.x, o.x + o.w)
+                    val cy = e.y.coerceIn(o.y, o.y + o.h)
+                    kotlin.math.hypot(e.x - cx, e.y - cy) < e.radius * 0.8f
+                }
+                assertFalse("Enemy ${e.kind} on $layout must not overlap obstacle at (${e.x},${e.y})", overlaps)
+            }
+        }
+    }
+
+    @Test
+    fun `dead enemies are excluded from boss hud and lob projectiles apply elemental procs`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 13002L
+        )
+        engine.obstacles.clear()
+        engine.enemies.clear()
+        engine.pet.attackTimer = 999f
+        val corpseBoss = com.example.game.engine.EnemyEntity(
+            id = 91001,
+            kind = com.example.game.render.EnemyKind.BOSS_OVERLORD,
+            x = engine.playerX + 100f,
+            y = engine.playerY,
+            radius = 48f,
+            hp = -50,
+            maxHp = 2000,
+            speed = 0f,
+            contactDamage = 0,
+            scoreValue = 100,
+            isBoss = true,
+            attackTimer = 999f,
+            specialTimer = 999f
+        )
+        engine.enemies.add(corpseBoss)
+        val hud = engine.snapshotHud(60)
+        assertEquals("Dead boss must not show negative HP", 0, hud.bossHp)
+        assertEquals("Dead boss name must be omitted", null, hud.bossName)
+
+        // Lobbing an ignite+frost projectile applies both burnTimer and slowTimer on impact
+        engine.enemies.clear()
+        val liveTarget = com.example.game.engine.EnemyEntity(
+            id = 91002,
+            kind = com.example.game.render.EnemyKind.VOID_KNIGHT,
+            x = engine.playerX + 180f,
+            y = engine.playerY,
+            radius = 24f,
+            hp = 5000,
+            maxHp = 5000,
+            speed = 0f,
+            contactDamage = 0,
+            scoreValue = 10,
+            attackTimer = 999f,
+            specialTimer = 999f
+        )
+        engine.enemies.add(liveTarget)
+        engine.projectiles.add(
+            com.example.game.engine.Projectile(
+                x = engine.playerX,
+                y = engine.playerY,
+                vx = 0f,
+                vy = 0f,
+                radius = 12f,
+                damage = 40,
+                fromPlayer = true,
+                colorHex = 0xFFFF6B35.toInt(),
+                life = 0.02f,
+                maxLife = 0.2f,
+                frost = true,
+                ignite = true,
+                motionKind = com.example.game.engine.ProjectileMotionKind.LOB_ARC,
+                startX = engine.playerX,
+                startY = engine.playerY,
+                targetX = liveTarget.x,
+                targetY = liveTarget.y,
+                explosionRadius = 110f
+            )
+        )
+        engine.step(0.03f)
+        assertTrue("LOB_ARC impact must apply frost slow", liveTarget.slowTimer > 1.0f)
+        assertTrue("LOB_ARC impact must apply ignite burn", liveTarget.burnTimer > 1.0f)
+    }
+
+    @Test
+    fun `shield juggernaut flanking, release cancel, time fracture slow, and void cataclysm clamping work`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 13003L
+        )
+        engine.obstacles.clear()
+        engine.enemies.clear()
+        engine.pet.attackTimer = 999f
+
+        // 1. Release-to-fire cancel parameter must cancel shot even when prior frame was not in cancel zone
+        val mortar = WeaponInstance("m_cancel", WeaponCatalog.templateById("wpn_blast_shotgun"), WeaponRarity.RARE, emptyList())
+        engine.weapons[0] = mortar
+        engine.activeWeaponIndex = 0
+        engine.updateManualAimStick(1f, 0f, 0.8f, active = true, inCancelZone = false)
+        engine.updateManualAimStick(0f, 0f, 0f, active = false, inCancelZone = true)
+        engine.step(0.016f)
+        assertTrue("Release with inCancelZone=true must suppress shot", engine.projectiles.isEmpty())
+
+        // 2. SHIELD_JUGGERNAUT hit from behind must bypass frontal reduction
+        val jug = com.example.game.engine.EnemyEntity(
+            id = 92001,
+            kind = com.example.game.render.EnemyKind.SHIELD_JUGGERNAUT,
+            x = engine.playerX + 120f,
+            y = engine.playerY,
+            radius = 30f,
+            hp = 5000,
+            maxHp = 5000,
+            speed = 0f,
+            contactDamage = 0,
+            scoreValue = 10,
+            facingAngle = kotlin.math.PI.toFloat(), // Facing left toward player
+            attackTimer = 999f,
+            specialTimer = 999f
+        )
+        engine.enemies.add(jug)
+        // Rear attack travelling leftward from right side -> hitAngle = PI -> attackFromAngle = 0 != PI
+        engine.applyDamageToEnemyInternal(
+            enemy = jug, dmg = 100, isCrit = false, frost = false, ignite = false, vampiric = false,
+            hitAngle = kotlin.math.PI.toFloat(), knockForce = 0f
+        )
+        val backDmg = 5000 - jug.hp
+        jug.hp = 5000
+        // Front attack travelling rightward -> hitAngle = 0 -> attackFromAngle = PI == facingAngle
+        engine.applyDamageToEnemyInternal(
+            enemy = jug, dmg = 100, isCrit = false, frost = false, ignite = false, vampiric = false,
+            hitAngle = 0f, knockForce = 0f
+        )
+        val frontDmg = 5000 - jug.hp
+        assertTrue("Flanking from behind ($backDmg) must beat frontal shield block ($frontDmg)", backDmg > frontDmg * 1.8f)
+
+        // 3. sk_time_fracture 4.0s slow must not be clobbered down to 2.6s
+        jug.hp = 5000
+        jug.slowTimer = 0f
+        engine.equippedSkill1 = com.example.game.catalog.SkillCatalog.byId("sk_time_fracture")
+        engine.skillCooldown = 0f
+        engine.triggerSkill()
+        assertTrue("sk_time_fracture slowTimer (${jug.slowTimer}) must remain >= 3.9f", jug.slowTimer >= 3.9f)
+
+        // 4. sk_void_cataclysm near arena wall clamps singularity inside bounds so projectiles survive
+        engine.playerX = engine.wallThickness + 24f
+        engine.playerY = engine.worldHeight * 0.5f
+        engine.playerAimAngle = kotlin.math.PI.toFloat() // Aim straight into left wall!
+        engine.projectiles.clear()
+        engine.equippedSkill2 = com.example.game.catalog.SkillCatalog.byId("sk_void_cataclysm")
+        engine.skill2Cooldown = 0f
+        engine.triggerSkill2()
+        engine.step(0.016f)
+        assertTrue("sk_void_cataclysm projectiles near wall must stay inside arena and survive", engine.projectiles.isNotEmpty())
+    }
+
+    @Test
+    fun `saved run preserves event bonuses, pending skill book, used props, and mid-wave vitals`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 13004L
+        )
+        // Trigger permanent event buffs & use floor-clear chest/shrine
+        engine.resolveEventOption(
+            com.example.game.catalog.EventOption("超频", "暴击攻速", androidx.compose.ui.graphics.Color.Cyan, com.example.game.catalog.EventOutcomeType.GLITCH_OVERCLOCK)
+        )
+        engine.pendingSkillBook = com.example.game.catalog.SkillCatalog.byId("sk_dragon_breath")
+        engine.shield = 17
+        engine.energy = 23
+
+        val midWaveSave = engine.exportSaveState()
+        val restoredMid = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = midWaveSave.seed,
+            savedState = midWaveSave
+        )
+        assertEquals("Restored mid-wave shield must not be reset to full", 17, restoredMid.shield)
+        assertEquals("Restored mid-wave energy must not get +55", 23, restoredMid.energy)
+        assertEquals("sk_dragon_breath", restoredMid.pendingSkillBook?.id)
+        assertTrue("Event crit bonus must persist across save", restoredMid.relicCritBonus >= 0.069f)
+        assertTrue("Event fire-rate bonus must persist across save", restoredMid.relicFireRateBonus >= 0.079f)
+
+        // Used chest & shrine must not respawn on reload of cleared floor
+        val clearedSave = midWaveSave.copy(floorCleared = true, usedPropKinds = listOf("chest", "shrine"))
+        val restoredCleared = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = clearedSave.seed,
+            savedState = clearedSave
+        )
+        assertTrue("Used chest must not respawn", restoredCleared.props.none { it.kind == "chest" })
+        assertTrue("Used shrine must not respawn", restoredCleared.props.none { it.kind == "shrine" })
+    }
+
+    @Test
+    fun `equipment rare lock guard, mythic refine template preservation, and full-stash protection hold`() {
+        val rare = com.example.game.catalog.EquipmentCatalog.generateEquipment(
+            slot = com.example.game.catalog.EquipSlot.HELMET,
+            rarity = com.example.game.catalog.EquipRarity.RARE,
+            rng = Random(42)
+        ).copy(lockedAffixIndex = 0)
+        assertEquals(
+            "1-affix RARE item must not charge +180 lock surcharge",
+            com.example.game.catalog.EquipRarity.RARE.rerollBaseCost,
+            rare.rerollCost()
+        )
+        assertEquals(
+            "rollWeaponDrop with minRarity=LEGENDARY must always drop LEGENDARY+",
+            WeaponRarity.LEGENDARY,
+            WeaponCatalog.rollWeaponDrop(floor = 1, luckBonus = 0f, rng = Random(1), minRarity = WeaponRarity.LEGENDARY).rarity
+        )
+
+        // Refining an existing MYTHIC weapon preserves its template
+        val mythicTwin = WeaponInstance(
+            uid = "m_keep",
+            template = WeaponCatalog.templateById("wpn_mythic_twin_icey"),
+            rarity = WeaponRarity.MYTHIC,
+            affixes = listOf(WeaponAffix.FURY)
+        )
+        val mythicOther = WeaponInstance(
+            uid = "m_cat",
+            template = WeaponCatalog.templateById("wpn_mythic_spire_tome"),
+            rarity = WeaponRarity.MYTHIC,
+            affixes = listOf(WeaponAffix.IGNITE)
+        )
+        for (s in 1..40) {
+            val res = WeaponCatalog.attemptForge(mythicTwin, mythicOther, Random(s))
+            if (res.success) {
+                assertEquals("wpn_mythic_twin_icey", res.forgedWeapon!!.template.id)
+            }
+        }
+
+        // Full stash never evicts an equipped item
+        val equippedMythic = com.example.game.catalog.EquipmentCatalog.generateEquipment(
+            slot = com.example.game.catalog.EquipSlot.CORE,
+            rarity = com.example.game.catalog.EquipRarity.MYTHIC,
+            rng = Random(9)
+        ).copy(uid = "equipped_mythic_oldest")
+        val filler = List(com.example.game.catalog.EquipmentCatalog.MAX_STASH_SIZE - 1) { idx ->
+            com.example.game.catalog.EquipmentCatalog.generateEquipment(
+                slot = com.example.game.catalog.EquipSlot.RING,
+                rarity = com.example.game.catalog.EquipRarity.RARE,
+                rng = Random(100 + idx)
+            ).copy(uid = "filler_$idx")
+        }
+        val state = com.example.data.EquipmentStorageState(
+            stash = filler + equippedMythic,
+            equippedBySlot = mapOf(com.example.game.catalog.EquipSlot.CORE to equippedMythic.uid)
+        )
+        val incoming = com.example.game.catalog.EquipmentCatalog.generateEquipment(
+            slot = com.example.game.catalog.EquipSlot.HELMET,
+            rarity = com.example.game.catalog.EquipRarity.EPIC,
+            rng = Random(777)
+        ).copy(uid = "new_drop")
+        val afterDrop = com.example.data.addDroppedEquipmentToStorage(state, incoming)
+        assertEquals(com.example.game.catalog.EquipmentCatalog.MAX_STASH_SIZE, afterDrop.stash.size)
+        assertTrue("Equipped oldest mythic must survive full-stash drop", afterDrop.stash.any { it.uid == equippedMythic.uid })
+        assertTrue("Incoming drop must be added", afterDrop.stash.any { it.uid == incoming.uid })
+    }
 }
 
 

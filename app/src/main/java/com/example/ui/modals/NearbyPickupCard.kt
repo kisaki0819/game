@@ -21,8 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -213,7 +211,7 @@ private fun WeaponPickupCard(
         borderColor = rarityColor,
         accentStripeColor = rarityColor,
         backgroundColor = Color(0xF4120E20),
-        modifier = modifier.widthIn(min = 310.dp, max = 420.dp)
+        modifier = modifier.widthIn(min = 250.dp, max = 310.dp)
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),

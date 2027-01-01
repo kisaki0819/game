@@ -18,7 +18,6 @@ val EmeraldVital = Color(0xFF2EE59D)
 
 val TextPrimary = Color(0xFFF2F0FF)
 val TextSecondary = Color(0xFFA8A0C8)
-val TextMuted = Color(0xFF6E6591)
 
 // Weapon Rarity Colors
 val RarityCommon = Color(0xFFB0B8C8)

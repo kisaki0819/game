@@ -11,8 +11,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,8 +48,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +81,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -93,6 +95,7 @@ import com.example.game.audio.CombatFeedbackManager
 import com.example.game.catalog.EquipmentCatalog
 import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
+import com.example.game.catalog.PetAbilityType
 import com.example.game.catalog.SkinFxStyle
 import com.example.game.catalog.WeaponCatalog
 import com.example.game.engine.GameMode
@@ -104,8 +107,6 @@ import com.example.ui.theme.CrimsonMoon
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.EmeraldVital
 import com.example.ui.theme.SpireBorder
-import com.example.ui.theme.SpireSurface
-import com.example.ui.theme.SpireSurfaceElevated
 import com.example.ui.theme.SpireVoid
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -246,42 +247,43 @@ fun LobbyScreen(
             }
             is UiState.Success -> {
                 val profile = st.data
-                LaunchedEffect(profile.targetFps) {
-                    onApplyFps(profile.targetFps.toInt())
+                LaunchedEffect(profile.targetFps, controlSettings.powerSaveMode) {
+                    onApplyFps(if (controlSettings.powerSaveMode) 60 else profile.targetFps.toInt())
                 }
 
-                val claimableAchCount = remember(profile, claimedAchievementIds) {
+                val claimableAchCount = remember(profile, claimedAchievementIds, controlSettings.bagLevel, equipmentState.stash.size) {
                     EventAndAchievementCatalog.achievements.count { ach ->
-                        ach.id !in claimedAchievementIds && viewModel.isAchievementConditionMet(profile, ach)
+                        ach.id !in claimedAchievementIds &&
+                            (ach.id in profile.unlockedAchievementIds || viewModel.isAchievementConditionMet(profile, ach))
                     }
                 }
 
-                // Scenic Full-Bleed Camp Home View
-                CampHomeScene(
-                    profile = profile,
-                    equipmentState = equipmentState,
-                    petProgressState = petProgressState,
-                    selectedMode = selectedMode,
-                    savedRun = savedRun,
-                    claimableAchCount = claimableAchCount,
-                    onCycleHero = { delta ->
-                        val unlocked = HeroCatalog.heroes.filter { it.id in profile.unlockedHeroIds }
-                        if (unlocked.size > 1) {
-                            val curIdx = unlocked.indexOfFirst { it.id == profile.selectedHeroId }.coerceAtLeast(0)
-                            val nextHero = unlocked[(curIdx + delta + unlocked.size) % unlocked.size]
-                            viewModel.selectOrUnlockHero(nextHero.id)
-                        }
-                    },
-                    onOpenPanel = { tab -> openPanel = tab },
-                    onSelectMode = { selectedMode = it },
-                    onLaunch = { onStartGame(selectedMode, System.currentTimeMillis()) },
-                    onResumeRun = { saved -> onResumeGame(saved) },
-                    onDiscardSave = { viewModel.clearSavedRun() }
-                )
-
-                // Full-Width Sub-Screen Overlay when inspecting Camp Modules
                 val currentPanel = openPanel
-                if (currentPanel != null) {
+                if (currentPanel == null) {
+                    // Scenic Full-Bleed Camp Home View (unmounted while an overlay is open to eliminate hidden recomposition & touch-through)
+                    CampHomeScene(
+                        profile = profile,
+                        equipmentState = equipmentState,
+                        petProgressState = petProgressState,
+                        selectedMode = selectedMode,
+                        savedRun = savedRun,
+                        claimableAchCount = claimableAchCount,
+                        onCycleHero = { delta ->
+                            val unlocked = HeroCatalog.heroes.filter { it.id in profile.unlockedHeroIds }
+                            if (unlocked.size > 1) {
+                                val curIdx = unlocked.indexOfFirst { it.id == profile.selectedHeroId }.coerceAtLeast(0)
+                                val nextHero = unlocked[(curIdx + delta + unlocked.size) % unlocked.size]
+                                viewModel.selectOrUnlockHero(nextHero.id)
+                            }
+                        },
+                        onOpenPanel = { tab -> openPanel = tab },
+                        onSelectMode = { selectedMode = it },
+                        onLaunch = { onStartGame(selectedMode, System.currentTimeMillis()) },
+                        onResumeRun = { saved -> onResumeGame(saved) },
+                        onDiscardSave = { viewModel.clearSavedRun() }
+                    )
+                } else {
+                    // Full-Width Sub-Screen Overlay when inspecting Camp Modules
                     CampSubScreenOverlay(
                         profile = profile,
                         activeTab = currentPanel,
@@ -326,13 +328,15 @@ fun LobbyScreen(
                                     if (room.hostUid == viewModel.currentUserId) {
                                         viewModel.startOnlineRoomMatch()
                                     }
-                                    onStartGame(GameMode.COOP, room.seed)
+                                    val mappedMode = if (room.mode == GameMode.CAMPAIGN.cloudValue) GameMode.CAMPAIGN else GameMode.COOP
+                                    onStartGame(mappedMode, room.seed)
                                 },
                                 onLeaveOnline = { viewModel.leaveOnlineRoom() },
                                 onHostLan = { viewModel.hostLanRoom(it) },
                                 onJoinLan = { ip, knownSeed, knownMode ->
                                     viewModel.joinLanRoom(ip, knownSeed, knownMode) { resolvedSeed ->
-                                        onStartGame(GameMode.COOP, resolvedSeed)
+                                        val mappedMode = if (knownMode == GameMode.CAMPAIGN.cloudValue) GameMode.CAMPAIGN else GameMode.COOP
+                                        onStartGame(mappedMode, resolvedSeed)
                                     }
                                 },
                                 onStopLan = { viewModel.stopLanSession() },
@@ -438,10 +442,12 @@ private fun CampHomeScene(
     val gearTotals = remember(equipmentState.equippedBySlot, equipmentState.stash) {
         EquipmentCatalog.aggregateTotals(equipmentState.equippedItems())
     }
+    val petBonusShield = if (pet.abilityType == PetAbilityType.INTERCEPT_LASER && petLevel > 1) (petLevel - 1) * 3 else 0
+    val petBonusCrit = if (pet.abilityType == PetAbilityType.SHADOW_CLAW) 0.08f + (petLevel - 1) * 0.007f else 0f
     val totalHp = hero.baseHp + (profile.hpLevel * 15).toInt() + gearTotals.bonusHp
-    val totalShield = hero.baseShield + (profile.hpLevel * 8).toInt() + gearTotals.bonusShield
+    val totalShield = hero.baseShield + (profile.hpLevel * 8).toInt() + gearTotals.bonusShield + petBonusShield
     val totalSpeed = (hero.moveSpeed * (1f + profile.critLevel * 0.02f + gearTotals.moveSpeedPct / 100f)).toInt()
-    val totalCrit = ((hero.baseCritRate + profile.critLevel * 0.025f + gearTotals.critRatePct / 100f) * 100f).toInt()
+    val totalCrit = ((hero.baseCritRate + profile.critLevel * 0.025f + gearTotals.critRatePct / 100f + petBonusCrit) * 100f).toInt()
     val unlockedHeroCount = profile.unlockedHeroIds.size
 
     // Subtle camp idle bobbing animation for Heroine & floating Pet
@@ -474,12 +480,17 @@ private fun CampHomeScene(
         label = "fx_orbit"
     )
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
+        val compactStage = maxHeight < 360.dp || maxWidth < 740.dp
+        val stageW = if (compactStage) 196.dp else 248.dp
+        val stageH = if (compactStage) 188.dp else 244.dp
+        val heroImgSize = if (compactStage) 178.dp else 232.dp
+        val petImgSize = if (compactStage) 54.dp else 66.dp
         // 1. TOP-LEFT: Clean Player Crest (Bust Face Portrait + Name + Best Record)
         PixelRpgFrame(
             onClick = { onOpenPanel(LobbyTab.HEROES) },
@@ -632,7 +643,7 @@ private fun CampHomeScene(
 
             // Heroine + Hovering Pet Pedestal Stage
             Box(
-                modifier = Modifier.size(width = 248.dp, height = 244.dp),
+                modifier = Modifier.size(width = stageW, height = stageH),
                 contentAlignment = Alignment.Center
             ) {
                 // Glowing runic ground shadow disc
@@ -657,7 +668,7 @@ private fun CampHomeScene(
                 if (skin.fxStyle != SkinFxStyle.NONE || petSkin.fxStyle != SkinFxStyle.NONE || petLevel >= 5) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val hcx = size.width * 0.44f
-                        val hcy = size.height * 0.48f + heroBob
+                        val hcy = size.height * 0.48f + heroBob.dp.toPx()
                         if (skin.fxStyle != SkinFxStyle.NONE) {
                             drawCircle(
                                 color = skin.accentColor.copy(alpha = 0.36f),
@@ -678,7 +689,7 @@ private fun CampHomeScene(
                         }
                         if (petSkin.fxStyle != SkinFxStyle.NONE || petLevel >= 5) {
                             val pcx = size.width - 37.dp.toPx()
-                            val pcy = 53.dp.toPx() + petBob
+                            val pcy = 53.dp.toPx() + petBob.dp.toPx()
                             val pCol = if (petSkin.fxStyle != SkinFxStyle.NONE) petSkin.accentColor else pet.accentColor
                             drawCircle(
                                 color = pCol.copy(alpha = 0.42f),
@@ -697,8 +708,8 @@ private fun CampHomeScene(
                     contentScale = ContentScale.Fit,
                     filterQuality = FilterQuality.None,
                     modifier = Modifier
-                        .size(232.dp)
-                        .offset(x = (-12).dp, y = heroBob.dp)
+                        .size(heroImgSize)
+                        .offset { IntOffset((-12).dp.roundToPx(), heroBob.dp.roundToPx()) }
                 )
 
                 // Hovering anime-girl companion pet
@@ -710,8 +721,8 @@ private fun CampHomeScene(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(top = 20.dp, end = 4.dp)
-                        .size(66.dp)
-                        .offset(y = petBob.dp)
+                        .size(petImgSize)
+                        .offset { IntOffset(0, petBob.dp.roundToPx()) }
                 )
             }
 
@@ -837,9 +848,11 @@ private fun CampHomeScene(
             }
         }
 
-        // 4. BOTTOM-LEFT: Commercial Game Function Dock (beveled RPG tiles opening full-width panels)
+        // 4. BOTTOM-LEFT: Commercial Game Function Dock (scrollable on narrow landscape widths)
         Row(
-            modifier = Modifier.align(Alignment.BottomStart),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1004,6 +1017,7 @@ private fun CampSubScreenOverlay(
                     listOf(Color(0xFC0C091B), Color(0xFE070510))
                 )
             )
+            .consumeAllPointerEvents()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {

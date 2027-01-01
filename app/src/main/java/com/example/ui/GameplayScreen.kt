@@ -1,5 +1,7 @@
 package com.example.ui
 
+import android.app.Activity
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -38,15 +40,12 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Handyman
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.OpenWith
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -116,7 +115,6 @@ import com.example.ui.theme.CrimsonMoon
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.EmeraldVital
 import com.example.ui.theme.SpireBorder
-import com.example.ui.theme.SpireSurface
 import com.example.ui.theme.SpireSurfaceElevated
 import com.example.ui.theme.SpireVoid
 import com.example.ui.theme.TextPrimary
@@ -193,17 +191,22 @@ fun GameplayScreen(
     var showKeybindEditor by remember { mutableStateOf(false) }
     var summarySubmitted by remember { mutableStateOf(false) }
 
+    // Keep screen awake strictly during active combat screens (API 1+, clears on exit)
+    DisposableEffect(context) {
+        val window = (context as? Activity)?.window
+        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     // Auto-save mid-run and pause/stop audio whenever app backgrounds or screen disposes!
     DisposableEffect(lifecycleOwner, engine, feedbackManager, bossBgmPlayer) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 feedbackManager.stopAll()
                 bossBgmPlayer.pauseBgm()
-                engine.isFiringInput = false
-                engine.aimInputX = 0f
-                engine.aimInputY = 0f
-                engine.moveInputX = 0f
-                engine.moveInputY = 0f
+                engine.clearActiveInputs()
                 if (engine.runSummary == null) {
                     engine.isPaused = true
                     engine.triggerAutoSave()
@@ -235,10 +238,17 @@ fun GameplayScreen(
         }
     }
 
-    LaunchedEffect(hud.isPaused, showBagModal, showForgeModal, showMerchantModal, showKeybindEditor, hud.pendingSkillBook != null, hud.runSummary != null) {
+    val hasMandatoryChoiceModal = hud.pendingSkillBook != null || hud.activeEvent != null || hud.relicChoices.isNotEmpty()
+    val hasBlockingModal = showBagModal || showForgeModal || showMerchantModal || showKeybindEditor ||
+        hud.isPaused || hasMandatoryChoiceModal || hud.runSummary != null
+
+    LaunchedEffect(
+        hud.isPaused, showBagModal, showForgeModal, showMerchantModal,
+        showKeybindEditor, hasMandatoryChoiceModal, hud.runSummary != null
+    ) {
         if (hud.runSummary != null) {
             bossBgmPlayer.stopBossBgm()
-        } else if (hud.isPaused || showBagModal || showForgeModal || showMerchantModal || showKeybindEditor || hud.pendingSkillBook != null) {
+        } else if (hud.isPaused || showBagModal || showForgeModal || showMerchantModal || showKeybindEditor || hasMandatoryChoiceModal) {
             bossBgmPlayer.pauseBgm()
         } else if (hud.bossName != null) {
             bossBgmPlayer.resumeBgm()
@@ -248,17 +258,20 @@ fun GameplayScreen(
     BackHandler {
         if (showKeybindEditor) {
             showKeybindEditor = false
-        } else if (hud.pendingSkillBook != null) {
-            // Keep Skill Book decision modal active until player chooses a slot or discards
+        } else if (hasMandatoryChoiceModal) {
+            // Keep Skill Book / Random Event / Relic Choice modal active until player makes a choice
         } else if (showBagModal) {
             showBagModal = false
             engine.isPaused = false
+            hud = engine.snapshotHud(measuredFps)
         } else if (showForgeModal) {
             showForgeModal = false
             engine.isPaused = false
+            hud = engine.snapshotHud(measuredFps)
         } else if (showMerchantModal) {
             showMerchantModal = false
             engine.isPaused = false
+            hud = engine.snapshotHud(measuredFps)
         } else if (hud.runSummary != null) {
             onExitToLobby()
         } else {
@@ -396,47 +409,31 @@ fun GameplayScreen(
                 weaponCount = hud.weapons.size,
                 maxBagSlots = hud.maxBagSlots,
                 releaseToFireMode = activeWeaponRef?.template?.trajectory?.releaseToFire == true,
-                nearbyPrompt = hud.nearbyPrompt,
+                enabled = !hasBlockingModal,
                 onMoveStickChanged = { x, y, _ ->
                     engine.moveInputX = x
                     engine.moveInputY = y
                 },
                 onAutoAimTap = {
-                    engine.triggerAutoAimTap()
+                    if (!hasBlockingModal) engine.triggerAutoAimTap()
                 },
                 onManualAimChanged = { nx, ny, mag, active, inCancelZone ->
-                    engine.updateManualAimStick(nx, ny, mag, active, inCancelZone)
+                    if (!hasBlockingModal || !active) {
+                        engine.updateManualAimStick(nx, ny, mag, active, inCancelZone)
+                    }
                     if (!active) {
                         feedbackManager.onStopAttacking()
                     }
                 },
-                onSkillClick = { engine.triggerSkill() },
-                onSkill2Click = { engine.triggerSkill2() },
-                onDashClick = { engine.triggerDash() },
-                onInteractClick = {
-                    val hasDrop = engine.findNearbySkillBookDrop() != null || engine.findNearbyWeaponDrop() != null
-                    val prop = engine.findNearbyProp()
-                    when {
-                        !hasDrop && prop?.kind == "anvil" -> {
-                            engine.isPaused = true
-                            feedbackManager.stopAll()
-                            showForgeModal = true
-                        }
-                        !hasDrop && prop?.kind == "merchant" -> {
-                            engine.isPaused = true
-                            feedbackManager.stopAll()
-                            showMerchantModal = true
-                        }
-                        else -> {
-                            engine.interactNearby()
-                        }
-                    }
-                    hud = engine.snapshotHud(measuredFps)
-                },
+                onSkillClick = { if (!hasBlockingModal) engine.triggerSkill() },
+                onSkill2Click = { if (!hasBlockingModal) engine.triggerSkill2() },
+                onDashClick = { if (!hasBlockingModal) engine.triggerDash() },
                 onOpenForgeClick = {
+                    if (hasBlockingModal) return@CustomizableCombatControls
                     engine.isPaused = true
                     feedbackManager.stopAll()
                     showBagModal = true
+                    hud = engine.snapshotHud(measuredFps)
                 }
             )
 
@@ -456,9 +453,11 @@ fun GameplayScreen(
                     val lockIcon = remember { PixelSpriteAtlas.hudIcon("lock") }
                     PixelRpgFrame(
                         onClick = {
+                            if (hasBlockingModal) return@PixelRpgFrame
                             engine.isPaused = true
                             feedbackManager.stopAll()
                             showBagModal = true
+                            hud = engine.snapshotHud(measuredFps)
                         },
                         tier = RpgTier.SECTION,
                         borderColor = activeWpn.rarity.color,
@@ -655,7 +654,7 @@ fun GameplayScreen(
                             if (hud.bossShieldHp > 0) {
                                 Spacer(Modifier.height(3.dp))
                                 LinearProgressIndicator(
-                                    progress = { (hud.bossShieldHp.toFloat() / (hud.bossMaxHp * 0.25f).coerceAtLeast(1f)).coerceIn(0f, 1f) },
+                                    progress = { (hud.bossShieldHp.toFloat() / hud.bossMaxShieldHp.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f) },
                                     color = CyberCyan,
                                     trackColor = Color(0xFF102030),
                                     modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp))
@@ -775,6 +774,7 @@ fun GameplayScreen(
                 ) {
                     IconButton(
                         onClick = {
+                            if (hasBlockingModal && !hud.isPaused) return@IconButton
                             engine.isPaused = !engine.isPaused
                             if (engine.isPaused) {
                                 feedbackManager.stopAll()
@@ -807,12 +807,13 @@ fun GameplayScreen(
                 weapons = hud.weapons,
                 activeIndex = hud.activeWeaponIndex,
                 onSelectWeapon = { targetIdx ->
+                    if (hasBlockingModal) return@QuickWeaponSwitchRail
                     engine.selectWeapon(targetIdx)
                     hud = engine.snapshotHud(measuredFps)
                 },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 52.dp)
+                    .padding(top = if (controlSettings.controlScale > 1.1f) 46.dp else 52.dp)
             )
 
             // Tactical Pixel Minimap (top-right, neatly left of weapon rail below currency pill)
@@ -842,6 +843,7 @@ fun GameplayScreen(
                 nearbyPrompt = hud.nearbyPrompt,
                 bagFull = hud.weapons.size >= hud.maxBagSlots,
                 onInteractClick = {
+                    if (hasBlockingModal) return@NearbyPickupInspectionOverlay
                     val hasDrop = engine.findNearbySkillBookDrop() != null || engine.findNearbyWeaponDrop() != null
                     val prop = engine.findNearbyProp()
                     when {
@@ -885,6 +887,7 @@ fun GameplayScreen(
                 onDismiss = {
                     showBagModal = false
                     engine.isPaused = false
+                    hud = engine.snapshotHud(measuredFps)
                 }
             )
         }
@@ -901,6 +904,7 @@ fun GameplayScreen(
                 onDismiss = {
                     showForgeModal = false
                     engine.isPaused = false
+                    hud = engine.snapshotHud(measuredFps)
                 }
             )
         }
@@ -924,6 +928,7 @@ fun GameplayScreen(
                 onDismiss = {
                     showMerchantModal = false
                     engine.isPaused = false
+                    hud = engine.snapshotHud(measuredFps)
                 }
             )
         }
@@ -1057,7 +1062,7 @@ private fun AnimatedComboCounter(
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Crisp dark stroke halo behind giant Bangers display numeral for 100% legibility over action
+            // Crisp dark stroke halo behind giant display numeral for 100% legibility over action
             Box(contentAlignment = Alignment.Center) {
                 val baseNumberStyle = TextStyle(
                     fontFamily = ComboDisplayFamily,
@@ -1378,7 +1383,10 @@ private fun BackpackModal(
     var selectedTab by remember { mutableIntStateOf(0) }
 
     Box(
-        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SpireVoid.copy(alpha = 0.84f))
+            .consumeAllPointerEvents(),
         contentAlignment = Alignment.Center
     ) {
         PixelRpgFrame(
@@ -1574,13 +1582,24 @@ private fun ForgeAnvilModal(
     onForge: (primaryIndex: Int, catalystIndex: Int) -> ForgeOutcome,
     onDismiss: () -> Unit
 ) {
-    var primaryIdx by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.isNotEmpty()) 0 else null) }
-    var catalystIdx by remember(weapons.size) { mutableStateOf<Int?>(if (weapons.size >= 2) 1 else null) }
+    var primaryIdx by remember { mutableStateOf<Int?>(if (weapons.isNotEmpty()) 0 else null) }
+    var catalystIdx by remember { mutableStateOf<Int?>(if (weapons.size >= 2) 1 else null) }
     var lastOutcome by remember { mutableStateOf<ForgeOutcome?>(null) }
     var forgeFxEvent by remember { mutableStateOf<CelebrationFxEvent?>(null) }
+    LaunchedEffect(weapons.size) {
+        if ((primaryIdx ?: -1) !in weapons.indices) {
+            primaryIdx = weapons.indices.firstOrNull()
+        }
+        if ((catalystIdx ?: -1) !in weapons.indices || catalystIdx == primaryIdx) {
+            catalystIdx = null
+        }
+    }
 
     Box(
-        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SpireVoid.copy(alpha = 0.84f))
+            .consumeAllPointerEvents(),
         contentAlignment = Alignment.Center
     ) {
         PixelRpgFrame(
@@ -1666,7 +1685,9 @@ private fun ForgeAnvilModal(
                                             primaryIdx == null -> primaryIdx = idx
                                             catalystIdx == null -> catalystIdx = idx
                                             else -> {
-                                                if (weapons.getOrNull(catalystIdx ?: -1)?.isSignature == true) {
+                                                if (weapons.getOrNull(primaryIdx ?: -1)?.isSignature == true ||
+                                                    weapons.getOrNull(catalystIdx ?: -1)?.isSignature == true
+                                                ) {
                                                     catalystIdx = idx
                                                 } else {
                                                     primaryIdx = catalystIdx
@@ -1911,7 +1932,10 @@ private fun MerchantShopModal(
     onDismiss: () -> Unit
 ) {
     Box(
-        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SpireVoid.copy(alpha = 0.84f))
+            .consumeAllPointerEvents(),
         contentAlignment = Alignment.Center
     ) {
         PixelRpgFrame(
@@ -1951,7 +1975,10 @@ private fun RandomEventModal(
     onChoose: (com.example.game.catalog.EventOption) -> Unit
 ) {
     Box(
-        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.86f)),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SpireVoid.copy(alpha = 0.86f))
+            .consumeAllPointerEvents(),
         contentAlignment = Alignment.Center
     ) {
         PixelRpgFrame(
@@ -1995,7 +2022,10 @@ private fun RelicPickModal(
     onPick: (RoguelikeRelic) -> Unit
 ) {
     Box(
-        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.86f)),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SpireVoid.copy(alpha = 0.86f))
+            .consumeAllPointerEvents(),
         contentAlignment = Alignment.Center
     ) {
         PixelRpgFrame(
@@ -2060,7 +2090,10 @@ private fun PauseOverlayModal(
     onSettleAndExit: () -> Unit
 ) {
     Box(
-        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.84f)),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SpireVoid.copy(alpha = 0.84f))
+            .consumeAllPointerEvents(),
         contentAlignment = Alignment.Center
     ) {
         PixelRpgFrame(
@@ -2206,7 +2239,10 @@ private fun RunSummaryModal(
     onBackToLobby: () -> Unit
 ) {
     Box(
-        modifier = Modifier.fillMaxSize().background(SpireVoid.copy(alpha = 0.88f)),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SpireVoid.copy(alpha = 0.88f))
+            .consumeAllPointerEvents(),
         contentAlignment = Alignment.Center
     ) {
         PixelRpgFrame(

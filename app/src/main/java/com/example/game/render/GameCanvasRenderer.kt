@@ -880,30 +880,32 @@ private fun DrawScope.drawGroundDrops(engine: RoguelikeEngine) {
     }
 
     // Ultra-rare Skill Book drops: gleaming pixel grimoire + arcane light pillar!
-    val bookBmp = PixelSpriteAtlas.skillBookDropSprite()
-    for (book in engine.groundSkillBooks) {
-        val rc = book.skill.rarity.color
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.Transparent, rc.copy(alpha = 0.28f), rc.copy(alpha = 0.72f)),
-                startY = book.y - 200f,
-                endY = book.y + 12f
-            ),
-            topLeft = Offset(book.x - 14f, book.y - 200f),
-            size = Size(28f, 212f)
-        )
-        drawOval(
-            color = rc.copy(alpha = 0.65f),
-            topLeft = Offset(book.x - 22f, book.y + 12f),
-            size = Size(44f, 11f),
-            style = Stroke(width = 2.5f)
-        )
-        drawImage(
-            image = bookBmp,
-            dstOffset = IntOffset((book.x - 22f).toInt(), (book.y - 24f + bob).toInt()),
-            dstSize = IntSize(44, 44),
-            filterQuality = FilterQuality.None
-        )
+    if (engine.groundSkillBooks.isNotEmpty()) {
+        val bookBmp = PixelSpriteAtlas.skillBookDropSprite()
+        for (book in engine.groundSkillBooks) {
+            val rc = book.skill.rarity.color
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, rc.copy(alpha = 0.28f), rc.copy(alpha = 0.72f)),
+                    startY = book.y - 200f,
+                    endY = book.y + 12f
+                ),
+                topLeft = Offset(book.x - 14f, book.y - 200f),
+                size = Size(28f, 212f)
+            )
+            drawOval(
+                color = rc.copy(alpha = 0.65f),
+                topLeft = Offset(book.x - 22f, book.y + 12f),
+                size = Size(44f, 11f),
+                style = Stroke(width = 2.5f)
+            )
+            drawImage(
+                image = bookBmp,
+                dstOffset = IntOffset((book.x - 22f).toInt(), (book.y - 24f + bob).toInt()),
+                dstSize = IntSize(44, 44),
+                filterQuality = FilterQuality.None
+            )
+        }
     }
 }
 
@@ -1191,21 +1193,21 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
     // State-driven secondary motion tailored to each real combat action
     val verticalBob = mythicFloat + when (actionState) {
         PlayerActionState.IDLE -> sin(engine.elapsedTime * 3.4f) * 1.4f
-        PlayerActionState.WALK, PlayerActionState.RUN -> -abs(sin(engine.playerAnimTime)) * 5.8f
+        PlayerActionState.RUN -> -abs(sin(engine.playerAnimTime)) * 5.8f
         PlayerActionState.DASH -> -4.2f
         PlayerActionState.ATTACK -> -2.2f
         PlayerActionState.SKILL -> if (engine.isUltimateSkillPose) -6.0f else -1.8f
     }
     val bodyScaleX = when (actionState) {
         PlayerActionState.IDLE -> 1f
-        PlayerActionState.WALK, PlayerActionState.RUN -> 1.04f
+        PlayerActionState.RUN -> 1.04f
         PlayerActionState.DASH -> 1.09f
         PlayerActionState.ATTACK -> 1.06f
         PlayerActionState.SKILL -> if (engine.isUltimateSkillPose) 1.04f else 1.03f
     }
     val bodyScaleY = when (actionState) {
         PlayerActionState.IDLE -> 1f + sin(engine.elapsedTime * 3.4f) * 0.025f
-        PlayerActionState.WALK, PlayerActionState.RUN -> 0.96f
+        PlayerActionState.RUN -> 0.96f
         PlayerActionState.DASH -> 0.93f
         PlayerActionState.ATTACK -> 0.97f
         PlayerActionState.SKILL -> if (engine.isUltimateSkillPose) 1.04f else 1.02f
@@ -1586,10 +1588,15 @@ private fun DrawScope.drawProjectiles(
     powerSaveMode: Boolean
 ) {
     for (p in engine.projectiles) {
-        if (p.x < viewLeft && p.targetX < viewLeft) continue
-        if (p.x > viewRight && p.targetX > viewRight) continue
-        if (p.y < viewTop && p.targetY < viewTop) continue
-        if (p.y > viewBottom && p.targetY > viewBottom) continue
+        val isLob = p.motionKind == ProjectileMotionKind.LOB_ARC || p.motionKind == ProjectileMotionKind.TERRAIN_CRYSTAL
+        if (isLob) {
+            if (p.x < viewLeft && p.targetX < viewLeft) continue
+            if (p.x > viewRight && p.targetX > viewRight) continue
+            if (p.y < viewTop && p.targetY < viewTop) continue
+            if (p.y > viewBottom && p.targetY > viewBottom) continue
+        } else {
+            if (p.x < viewLeft || p.x > viewRight || p.y < viewTop || p.y > viewBottom) continue
+        }
         val c = Color(p.colorHex)
         if (p.motionKind == ProjectileMotionKind.LOB_ARC || p.motionKind == ProjectileMotionKind.TERRAIN_CRYSTAL) {
             val progress = (1f - (p.life / p.maxLife.coerceAtLeast(0.05f))).coerceIn(0f, 1f)

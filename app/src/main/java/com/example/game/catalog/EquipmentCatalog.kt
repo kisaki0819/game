@@ -10,11 +10,11 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.random.Random
 
-enum class EquipSlot(val label: String, val primaryLabel: String, val primaryUnit: String) {
-    HELMET("战盔", "生命上限", ""),
-    ARMOR("战甲", "护盾上限", ""),
-    RING("徽戒", "基础攻击", "%"),
-    CORE("魂核", "暴击率", "%")
+enum class EquipSlot(val label: String, val primaryLabel: String) {
+    HELMET("战盔", "生命上限"),
+    ARMOR("战甲", "护盾上限"),
+    RING("徽戒", "基础攻击"),
+    CORE("魂核", "暴击率")
 }
 
 enum class EquipRarity(
@@ -95,7 +95,7 @@ data class EquipmentItem(
         return ((raw / 10.0).roundToLong() * 10L).coerceAtLeast(90L)
     }
 
-    fun rerollCost(): Long = rarity.rerollBaseCost + if (lockedAffixIndex in affixes.indices) 180L else 0L
+    fun rerollCost(): Long = rarity.rerollBaseCost + if (affixes.size > 1 && lockedAffixIndex in affixes.indices) 180L else 0L
 
     fun powerScore(): Int {
         val base = (rarity.ordinal + 1) * 120 + enhanceLevel * 28
@@ -262,7 +262,9 @@ object EquipmentCatalog {
     }
 
     fun rerollAffixes(item: EquipmentItem, rng: Random = Random.Default): EquipmentItem {
-        val lockIdx = item.lockedAffixIndex.takeIf { it in item.affixes.indices } ?: -1
+        val lockIdx = if (item.rarity.affixCount > 1 && item.lockedAffixIndex in item.affixes.indices) {
+            item.lockedAffixIndex
+        } else -1
         val lockedRoll = if (lockIdx >= 0) item.affixes[lockIdx] else null
         val availableTypes = EquipAffixType.entries
             .filter { lockedRoll == null || it != lockedRoll.type }

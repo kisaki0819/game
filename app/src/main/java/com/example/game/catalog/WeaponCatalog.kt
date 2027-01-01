@@ -8,7 +8,6 @@ import com.example.ui.theme.RarityEpic
 import com.example.ui.theme.RarityLegendary
 import com.example.ui.theme.RarityMythic
 import com.example.ui.theme.RarityRare
-import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -112,8 +111,7 @@ data class WeaponInstance(
 data class SynthesisRecipe(
     val ingredientA: String,
     val ingredientB: String,
-    val resultWeaponId: String,
-    val recipeName: String
+    val resultWeaponId: String
 )
 
 data class ForgeTierOutcome(
@@ -136,8 +134,6 @@ data class ForgePreview(
     val resultNamePreview: String,
     val outcomes: List<ForgeTierOutcome> = emptyList()
 ) {
-    val successPercent: Int get() = (successChance * 100f).roundToInt().coerceIn(0, 99)
-
     fun formattedTotalSuccess(): String = when {
         successChance >= 0.10f -> "${(successChance * 100f).roundToInt()}%"
         successChance >= 0.01f -> String.format(java.util.Locale.US, "%.1f%%", successChance * 100f)
@@ -193,13 +189,13 @@ object WeaponCatalog {
     )
 
     val recipes: List<SynthesisRecipe> = listOf(
-        SynthesisRecipe("wpn_pulse_katana", "wpn_thermal_blade", "wpn_mythic_twin_icey", "苍蓝脉冲刃 + 炽焰太刀 (专属共鸣)"),
-        SynthesisRecipe("wpn_crimson_pistols", "wpn_frost_shotgun", "wpn_mythic_frost_storm", "绯红双枪 + 霜蓝晶弓 (专属共鸣)"),
-        SynthesisRecipe("wpn_astral_staff", "wpn_thunder_scepter", "wpn_mythic_spire_tome", "星陨法杖 + 雷霆三叉戟 (专属共鸣)"),
-        SynthesisRecipe("wpn_shadow_scythe", "wpn_blood_greatsword", "wpn_mythic_crimson_reaper", "暗影巨镰 + 血月大剑 (专属共鸣)"),
-        SynthesisRecipe("wpn_prism_railgun", "wpn_void_smg", "wpn_mythic_hyperion_beam", "棱镜轨道炮 + 虚空冲锋枪 (专属共鸣)"),
-        SynthesisRecipe("wpn_blast_shotgun", "wpn_starlight_crossbow", "wpn_mythic_frost_storm", "爆裂迫击炮 + 星辉连弩 (专属共鸣)"),
-        SynthesisRecipe("wpn_thunder_hammer", "wpn_shadow_shuriken", "wpn_mythic_twin_icey", "裂地构筑锤 + 影刃手里剑 (专属共鸣)")
+        SynthesisRecipe("wpn_pulse_katana", "wpn_thermal_blade", "wpn_mythic_twin_icey"),
+        SynthesisRecipe("wpn_crimson_pistols", "wpn_frost_shotgun", "wpn_mythic_frost_storm"),
+        SynthesisRecipe("wpn_astral_staff", "wpn_thunder_scepter", "wpn_mythic_spire_tome"),
+        SynthesisRecipe("wpn_shadow_scythe", "wpn_blood_greatsword", "wpn_mythic_crimson_reaper"),
+        SynthesisRecipe("wpn_prism_railgun", "wpn_void_smg", "wpn_mythic_hyperion_beam"),
+        SynthesisRecipe("wpn_blast_shotgun", "wpn_starlight_crossbow", "wpn_mythic_frost_storm"),
+        SynthesisRecipe("wpn_thunder_hammer", "wpn_shadow_shuriken", "wpn_mythic_twin_icey")
     )
 
     fun templateById(id: String): WeaponTemplate =
@@ -223,16 +219,22 @@ object WeaponCatalog {
         )
     }
 
-    fun rollWeaponDrop(floor: Int, luckBonus: Float, rng: Random): WeaponInstance {
+    fun rollWeaponDrop(
+        floor: Int,
+        luckBonus: Float,
+        rng: Random,
+        minRarity: WeaponRarity = WeaponRarity.COMMON
+    ): WeaponInstance {
         val pool = templates.filter { !it.isSynthesizedOnly }
         val template = pool[rng.nextInt(pool.size)]
         val roll = rng.nextFloat() + floor * 0.032f + luckBonus
-        val rarity = when {
+        val rolledRarity = when {
             roll > 1.28f -> WeaponRarity.LEGENDARY
             roll > 0.88f -> WeaponRarity.EPIC
             roll > 0.48f -> WeaponRarity.RARE
             else -> WeaponRarity.COMMON
         }
+        val rarity = if (rolledRarity.ordinal < minRarity.ordinal) minRarity else rolledRarity
         val allAffixes = WeaponAffix.entries.shuffled(rng)
         val affixes = allAffixes.take(rarity.affixCount)
         return WeaponInstance(
@@ -370,8 +372,9 @@ object WeaponCatalog {
             .coerceIn(0f, 1f)
         val targetRarity = WeaponRarity.entries[maxTier]
         val resultName = when {
-            primary.isSignature -> "${primary.template.name}（专属）"
+            primary.isSignature || primary.rarity == WeaponRarity.MYTHIC -> primary.template.name + if (primary.isSignature) "（专属）" else ""
             targetRarity == WeaponRarity.MYTHIC && recipe != null -> templateById(recipe.resultWeaponId).name
+            targetRarity == WeaponRarity.MYTHIC -> "随机神话神兵"
             else -> primary.template.name
         }
         return ForgePreview(
@@ -439,7 +442,7 @@ object WeaponCatalog {
         val nextUpgrade = maxOf(primary.upgradeLevel, catalyst.upgradeLevel) + 1
 
         val resultTemplate = when {
-            primary.isSignature -> primary.template
+            primary.isSignature || primary.rarity == WeaponRarity.MYTHIC -> primary.template
             targetRarity == WeaponRarity.MYTHIC && preview.matchedRecipe != null ->
                 templateById(preview.matchedRecipe.resultWeaponId)
             targetRarity == WeaponRarity.MYTHIC ->
@@ -470,31 +473,6 @@ object WeaponCatalog {
             refundGold = 0,
             refundShards = 0,
             message = msg
-        )
-    }
-
-    /** Legacy helper kept for deterministic recipe preview / compatibility checks. */
-    fun synthesize(a: WeaponInstance, b: WeaponInstance, rng: Random = Random.Default): WeaponInstance {
-        val preview = previewForge(a, b)
-        val targetRarity = preview.targetRarity
-        val mergedAffixes = (a.affixes + b.affixes).distinct().toMutableList()
-        if (mergedAffixes.size < targetRarity.affixCount) {
-            val extra = WeaponAffix.entries.filter { it !in mergedAffixes }.shuffled(rng)
-            mergedAffixes.addAll(extra.take(targetRarity.affixCount - mergedAffixes.size))
-        }
-        val resultTemplate = when {
-            targetRarity == WeaponRarity.MYTHIC && preview.matchedRecipe != null ->
-                templateById(preview.matchedRecipe.resultWeaponId)
-            targetRarity == WeaponRarity.MYTHIC ->
-                templates.filter { it.isSynthesizedOnly }.let { it[rng.nextInt(it.size)] }
-            else -> a.template
-        }
-        return WeaponInstance(
-            uid = "synth_${System.nanoTime()}",
-            template = resultTemplate,
-            rarity = targetRarity,
-            affixes = mergedAffixes.take(targetRarity.affixCount),
-            upgradeLevel = maxOf(a.upgradeLevel, b.upgradeLevel) + 1
         )
     }
 }

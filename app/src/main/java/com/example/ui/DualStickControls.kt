@@ -14,14 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CutCornerShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Whatshot
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,7 +31,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -60,6 +53,27 @@ import com.example.ui.theme.TextPrimary
 import java.util.Locale
 import kotlin.math.hypot
 
+/** Single source of truth for combat control sizes and base anchor offsets (shared with KeybindEditorModal). */
+object CombatControlLayoutMetrics {
+    const val MOVE_SIZE_DP = 126f
+    const val AIM_SIZE_DP = 110f
+    const val SKILL_SIZE_DP = 60f
+    const val ULT_SIZE_DP = 58f
+    const val DASH_SIZE_DP = 52f
+    const val BAG_SIZE_DP = 48f
+
+    const val AIM_BASE_X_DP = 26f
+    const val AIM_BASE_Y_DP = -2f
+    const val SKILL_BASE_X_DP = 146f
+    const val SKILL_BASE_Y_DP = -4f
+    const val ULT_BASE_X_DP = 142f
+    const val ULT_BASE_Y_DP = -72f
+    const val DASH_BASE_X_DP = 214f
+    const val DASH_BASE_Y_DP = -4f
+    const val BAG_BASE_X_DP = 214f
+    const val BAG_BASE_Y_DP = -66f
+}
+
 /**
  * Floating left-half (or right-half in left-handed mode) movement joystick:
  * Touching ANY point inside the half-screen touch pad immediately spawns the joystick center
@@ -72,6 +86,7 @@ fun FloatingMoveJoystickZone(
     leftHanded: Boolean = false,
     restOffsetX: Float = 0f,
     restOffsetY: Float = 0f,
+    enabled: Boolean = true,
     testTagName: String,
     onVectorChanged: (x: Float, y: Float, active: Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -81,6 +96,8 @@ fun FloatingMoveJoystickZone(
     val knobMaxTravel = radiusPx * 0.62f
     val restOffXPx = with(density) { restOffsetX.dp.toPx() }
     val restOffYPx = with(density) { restOffsetY.dp.toPx() }
+    val restEdgeX = with(density) { 14.dp.toPx() }
+    val restEdgeY = with(density) { 10.dp.toPx() }
 
     var active by remember { mutableStateOf(false) }
     var touchOrigin by remember { mutableStateOf<Offset?>(null) }
@@ -97,7 +114,8 @@ fun FloatingMoveJoystickZone(
     Box(
         modifier = modifier
             .testTag(testTagName)
-            .pointerInput(outerSize) {
+            .pointerInput(outerSize, enabled) {
+                if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = true)
                     val origin = down.position
@@ -140,11 +158,11 @@ fun FloatingMoveJoystickZone(
             val maxCenterX = (size.width - radiusPx).coerceAtLeast(radiusPx)
             val maxCenterY = (size.height - radiusPx).coerceAtLeast(radiusPx)
             val restCenterX = if (leftHanded) {
-                (size.width - radiusPx - 14f + restOffXPx).coerceIn(radiusPx, maxCenterX)
+                (size.width - radiusPx - restEdgeX + restOffXPx).coerceIn(radiusPx, maxCenterX)
             } else {
-                (radiusPx + 14f + restOffXPx).coerceIn(radiusPx, maxCenterX)
+                (radiusPx + restEdgeX + restOffXPx).coerceIn(radiusPx, maxCenterX)
             }
-            val restCenterY = (size.height - radiusPx - 10f + restOffYPx).coerceIn(radiusPx, maxCenterY)
+            val restCenterY = (size.height - radiusPx - restEdgeY + restOffYPx).coerceIn(radiusPx, maxCenterY)
             val c = touchOrigin ?: Offset(restCenterX, restCenterY)
 
             // Pixel-styled outer ring & 4 cardinal diamond ticks
@@ -215,6 +233,7 @@ fun VirtualJoystick(
     label: String,
     accentColor: Color,
     outerSize: Dp = 132.dp,
+    enabled: Boolean = true,
     testTagName: String,
     onVectorChanged: (x: Float, y: Float, active: Boolean) -> Unit,
     modifier: Modifier = Modifier
@@ -237,7 +256,8 @@ fun VirtualJoystick(
         modifier = modifier
             .size(outerSize)
             .testTag(testTagName)
-            .pointerInput(outerSize) {
+            .pointerInput(outerSize, enabled) {
+                if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = true)
                     val center = Offset(radiusPx, radiusPx)
@@ -344,6 +364,7 @@ fun BrawlAimJoystick(
     accentColor: Color,
     outerSize: Dp = 132.dp,
     releaseToFireMode: Boolean = false,
+    enabled: Boolean = true,
     testTagName: String,
     onAutoAimTap: () -> Unit,
     onManualAimChanged: (nx: Float, ny: Float, mag: Float, active: Boolean, inCancelZone: Boolean) -> Unit,
@@ -369,27 +390,31 @@ fun BrawlAimJoystick(
         modifier = modifier
             .size(outerSize)
             .testTag(testTagName)
-            .pointerInput(outerSize, releaseToFireMode) {
+            .pointerInput(outerSize, releaseToFireMode, enabled) {
+                if (!enabled) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = true)
-                    val downTimeMs = System.currentTimeMillis()
+                    val downTimeMs = System.nanoTime() / 1_000_000L
                     val center = Offset(radiusPx, radiusPx)
-                    var maxDragDist = 0f
+                    var maxDragFromCenter = 0f
+                    var maxFingerTravel = 0f
                     var completedNormally = false
                     active = true
                     inCancel = false
 
                     fun update(pos: Offset) {
+                        val travel = hypot(pos.x - down.position.x, pos.y - down.position.y)
+                        if (travel > maxFingerTravel) maxFingerTravel = travel
                         val dx = pos.x - center.x
                         val dy = pos.y - center.y
                         val dist = hypot(dx, dy)
-                        if (dist > maxDragDist) maxDragDist = dist
+                        if (dist > maxDragFromCenter) maxDragFromCenter = dist
                         val clampedDist = dist.coerceAtMost(knobMaxTravel)
                         val nx = if (dist > 0.001f) dx / dist else 0f
                         val ny = if (dist > 0.001f) dy / dist else 0f
                         knobOffset = Offset(nx * clampedDist, ny * clampedDist)
                         val normMag = (clampedDist / knobMaxTravel).coerceIn(0f, 1f)
-                        val cancelNow = releaseToFireMode && normMag < 0.24f && maxDragDist > radiusPx * 0.28f
+                        val cancelNow = releaseToFireMode && normMag < 0.24f && maxDragFromCenter > radiusPx * 0.28f
                         inCancel = cancelNow
                         latestOnManualAimChanged(nx, ny, normMag, true, cancelNow)
                     }
@@ -400,14 +425,18 @@ fun BrawlAimJoystick(
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                            if (!change.pressed) break
+                            if (!change.pressed) {
+                                completedNormally = !change.isConsumed && event.type != PointerEventType.Cancel
+                                break
+                            }
+                            if (event.type == PointerEventType.Cancel) break
                             update(change.position)
                             change.consume()
                         }
-                        completedNormally = true
                     } finally {
-                        val elapsedMs = System.currentTimeMillis() - downTimeMs
-                        val wasQuickTap = completedNormally && elapsedMs <= 220L && maxDragDist < radiusPx * 0.30f
+                        val elapsedMs = System.nanoTime() / 1_000_000L - downTimeMs
+                        val wasQuickTap = completedNormally && elapsedMs <= 220L && maxFingerTravel < radiusPx * 0.30f
+                        val wasInCancel = inCancel
                         active = false
                         inCancel = false
                         knobOffset = Offset.Zero
@@ -417,7 +446,7 @@ fun BrawlAimJoystick(
                             latestOnManualAimChanged(0f, 0f, 0f, false, true)
                             latestOnAutoAimTap()
                         } else {
-                            latestOnManualAimChanged(0f, 0f, 0f, false, false)
+                            latestOnManualAimChanged(0f, 0f, 0f, false, wasInCancel)
                         }
                     }
                 }
@@ -519,24 +548,23 @@ fun BoxScope.CustomizableCombatControls(
     weaponCount: Int,
     maxBagSlots: Int,
     releaseToFireMode: Boolean = false,
-    nearbyPrompt: String?,
+    enabled: Boolean = true,
     onMoveStickChanged: (Float, Float, Boolean) -> Unit,
     onAutoAimTap: () -> Unit,
     onManualAimChanged: (nx: Float, ny: Float, mag: Float, active: Boolean, inCancelZone: Boolean) -> Unit,
     onSkillClick: () -> Unit,
     onSkill2Click: () -> Unit,
     onDashClick: () -> Unit,
-    onInteractClick: () -> Unit,
     onOpenForgeClick: () -> Unit
 ) {
     val density = LocalDensity.current
     val scale = settings.controlScale.coerceIn(0.8f, 1.3f)
-    val moveStickSize = (126f * scale).dp
-    val aimStickSize = (110f * scale).dp
-    val skillSize = (60f * scale).coerceAtLeast(48f).dp
-    val ultSize = (58f * scale).coerceAtLeast(48f).dp
-    val dashSize = (52f * scale).coerceAtLeast(48f).dp
-    val bagSize = 48.dp
+    val moveStickSize = (CombatControlLayoutMetrics.MOVE_SIZE_DP * scale).dp
+    val aimStickSize = (CombatControlLayoutMetrics.AIM_SIZE_DP * scale).dp
+    val skillSize = (CombatControlLayoutMetrics.SKILL_SIZE_DP * scale).coerceAtLeast(48f).dp
+    val ultSize = (CombatControlLayoutMetrics.ULT_SIZE_DP * scale).coerceAtLeast(48f).dp
+    val dashSize = (CombatControlLayoutMetrics.DASH_SIZE_DP * scale).coerceAtLeast(48f).dp
+    val bagSize = CombatControlLayoutMetrics.BAG_SIZE_DP.dp
 
     val moveAnchor = if (settings.leftHandedMode) Alignment.BottomEnd else Alignment.BottomStart
     val combatAnchor = if (settings.leftHandedMode) Alignment.BottomStart else Alignment.BottomEnd
@@ -555,6 +583,7 @@ fun BoxScope.CustomizableCombatControls(
             leftHanded = settings.leftHandedMode,
             restOffsetX = settings.moveStickOffsetX,
             restOffsetY = settings.moveStickOffsetY,
+            enabled = enabled,
             testTagName = "left_move_joystick",
             onVectorChanged = onMoveStickChanged,
             modifier = Modifier
@@ -567,6 +596,7 @@ fun BoxScope.CustomizableCombatControls(
             label = "移动",
             accentColor = CyberCyan,
             outerSize = moveStickSize,
+            enabled = enabled,
             testTagName = "left_move_joystick",
             onVectorChanged = onMoveStickChanged,
             modifier = Modifier
@@ -581,12 +611,18 @@ fun BoxScope.CustomizableCombatControls(
         accentColor = CrimsonMoon,
         outerSize = aimStickSize,
         releaseToFireMode = releaseToFireMode,
+        enabled = enabled,
         testTagName = "right_aim_joystick",
         onAutoAimTap = onAutoAimTap,
         onManualAimChanged = onManualAimChanged,
         modifier = Modifier
             .align(combatAnchor)
-            .offset { dpOffset(sideSign * 26f + settings.aimStickOffsetX, -2f + settings.aimStickOffsetY) }
+            .offset {
+                dpOffset(
+                    sideSign * CombatControlLayoutMetrics.AIM_BASE_X_DP + settings.aimStickOffsetX,
+                    CombatControlLayoutMetrics.AIM_BASE_Y_DP + settings.aimStickOffsetY
+                )
+            }
     )
 
     // Active Hero Skill 1 Pixel-Art Button
@@ -599,13 +635,14 @@ fun BoxScope.CustomizableCombatControls(
         cooldownRemaining = skillCooldownRemaining,
         cooldownTotal = skillCooldownTotal,
         size = skillSize,
+        enabled = enabled,
         onClick = onSkillClick,
         modifier = Modifier
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (146f * scale) + settings.skillBtnOffsetX,
-                    -4f + settings.skillBtnOffsetY
+                    sideSign * (CombatControlLayoutMetrics.SKILL_BASE_X_DP * scale) + settings.skillBtnOffsetX,
+                    CombatControlLayoutMetrics.SKILL_BASE_Y_DP + settings.skillBtnOffsetY
                 )
             }
     )
@@ -620,13 +657,14 @@ fun BoxScope.CustomizableCombatControls(
         cooldownRemaining = skill2CooldownRemaining,
         cooldownTotal = skill2CooldownTotal,
         size = ultSize,
+        enabled = enabled,
         onClick = onSkill2Click,
         isUltimate = true,
         modifier = Modifier
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (142f * scale) + settings.skill2BtnOffsetX,
+                    sideSign * (CombatControlLayoutMetrics.ULT_BASE_X_DP * scale) + settings.skill2BtnOffsetX,
                     -(72f * scale) + settings.skill2BtnOffsetY
                 )
             }
@@ -640,13 +678,14 @@ fun BoxScope.CustomizableCombatControls(
         iconKey = "btn_dash",
         size = dashSize,
         tag = "dash_button",
+        enabled = enabled,
         onClick = onDashClick,
         modifier = Modifier
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (214f * scale) + settings.dashBtnOffsetX,
-                    -4f + settings.dashBtnOffsetY
+                    sideSign * (CombatControlLayoutMetrics.DASH_BASE_X_DP * scale) + settings.dashBtnOffsetX,
+                    CombatControlLayoutMetrics.DASH_BASE_Y_DP + settings.dashBtnOffsetY
                 )
             }
     )
@@ -656,13 +695,14 @@ fun BoxScope.CustomizableCombatControls(
         label = "$weaponCount/$maxBagSlots",
         size = bagSize,
         tag = "open_forge_button",
+        enabled = enabled,
         onClick = onOpenForgeClick,
         modifier = Modifier
             .align(combatAnchor)
             .offset {
                 dpOffset(
-                    sideSign * (214f * scale) + settings.bagBtnOffsetX,
-                    -(66f * scale) + settings.bagBtnOffsetY
+                    sideSign * (CombatControlLayoutMetrics.BAG_BASE_X_DP * scale) + settings.bagBtnOffsetX,
+                    CombatControlLayoutMetrics.BAG_BASE_Y_DP * scale + settings.bagBtnOffsetY
                 )
             }
     )
@@ -673,12 +713,13 @@ private fun BagUtilityButton(
     label: String,
     size: Dp,
     tag: String,
+    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val bagBmp = remember { PixelSpriteAtlas.hudIcon("bag") }
     PixelRpgFrame(
-        onClick = onClick,
+        onClick = if (enabled) onClick else null,
         tier = RpgTier.CANVAS,
         borderColor = Color(0xFF7D88A8),
         backgroundColor = Color(0xCC141224),
@@ -719,12 +760,13 @@ private fun ActionRoundButton(
     iconKey: String,
     size: Dp,
     tag: String,
+    enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val iconBmp = remember(iconKey) { PixelSpriteAtlas.hudIcon(iconKey) }
     PixelRpgFrame(
-        onClick = onClick,
+        onClick = if (enabled) onClick else null,
         tier = RpgTier.SECTION,
         backgroundColor = if (cooldownText == null) Color(0xE2161229) else Color(0xD8100D1E),
         borderColor = if (cooldownText == null) accent.copy(alpha = 0.92f) else Color(0xFF55506A),
@@ -764,6 +806,7 @@ private fun SkillRingButton(
     cooldownRemaining: Float,
     cooldownTotal: Float,
     size: Dp,
+    enabled: Boolean,
     onClick: () -> Unit,
     isUltimate: Boolean = false,
     modifier: Modifier = Modifier
@@ -773,6 +816,7 @@ private fun SkillRingButton(
     val iconBmp = remember(iconKey) { PixelSpriteAtlas.hudIcon(iconKey) }
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = CutCornerShape(16.dp),
         color = if (ready) Color(0xE6181230) else Color(0xD8100D1E),
         border = BorderStroke(

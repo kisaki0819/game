@@ -20,9 +20,11 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.launch
 import com.example.data.GameRepository
 import com.example.data.LocalGameStore
 import com.example.data.LocalSettingsAndSaveStore
@@ -35,6 +37,7 @@ import com.example.ui.AuthScreen
 import com.example.ui.GameplayScreen
 import com.example.ui.LobbyScreen
 import com.example.ui.MainViewModel
+import com.example.ui.UiState
 import com.example.ui.signOutUser
 import com.example.ui.theme.SpireBladeTheme
 import com.google.firebase.Firebase
@@ -52,7 +55,7 @@ class MainActivity : ComponentActivity() {
         val initialDisplayInfo = runCatching {
             HighRefreshRateHelper.applyTargetRefreshRate(this, 120)
         }.getOrElse {
-            DisplayRefreshInfo(60f, 60f, listOf(60))
+            DisplayRefreshInfo(60f, 60f)
         }
 
         setContent {
@@ -67,6 +70,13 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            runCatching { configureImmersiveLandscapeBars() }
         }
     }
 
@@ -184,10 +194,13 @@ private fun GameRoot(
                     LocalGameStore(app)
                 }
                 val settingsStore = LocalSettingsAndSaveStore(app, currentUserId)
-                MainViewModel(store, currentUserId, initialDisplayName, settingsStore)
+                MainViewModel(store, currentUserId, initialDisplayName, settingsStore, app.applicationContext)
             }
         }
     )
+
+    // Keep profileState subscribed across both Lobby and Playing so consecutive replays never read stale state.
+    val profileUiState by viewModel.profileState.collectAsStateWithLifecycle()
 
     var activeScreen by remember { mutableStateOf<ActiveScreen>(ActiveScreen.Lobby) }
     var restartNonce by remember { mutableLongStateOf(0L) }
@@ -206,15 +219,16 @@ private fun GameRoot(
                 },
                 onSignOut = if (useCloudFirestore && credentialManager != null) {
                     {
-                        viewModel.leaveOnlineRoom()
-                        viewModel.stopLanSession()
-                        signOutUser(credentialManager, scope)
+                        scope.launch {
+                            viewModel.prepareForSignOut()
+                            signOutUser(credentialManager, scope)
+                        }
                     }
                 } else null
             )
         }
         is ActiveScreen.Playing -> {
-            val profile = viewModel.currentProfileOrDefault()
+            val profile = (profileUiState as? UiState.Success)?.data ?: viewModel.currentProfileOrDefault()
             val meta = viewModel.computeMetaBonuses(profile)
             key(restartNonce, screen.seed, screen.mode, screen.resumeSave?.savedAtMillis) {
                 GameplayScreen(

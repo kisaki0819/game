@@ -26,6 +26,7 @@ val CyberSansFamily = FontFamily(
 
 val CyberMonoFamily = FontFamily(
     Font(R.font.rubik, FontWeight.Medium),
+    Font(R.font.rubik, FontWeight.SemiBold),
     Font(R.font.rubik, FontWeight.Bold)
 )
 
@@ -60,6 +61,12 @@ val AppTypography = Typography(
         fontSize = 15.sp,
         lineHeight = 20.sp
     ),
+    titleSmall = TextStyle(
+        fontFamily = CyberSansFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        lineHeight = 18.sp
+    ),
     bodyLarge = TextStyle(
         fontFamily = CyberSansFamily,
         fontWeight = FontWeight.Normal,
@@ -71,6 +78,12 @@ val AppTypography = Typography(
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = CyberSansFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 11.sp,
+        lineHeight = 15.sp
     ),
     labelLarge = TextStyle(
         fontFamily = CyberMonoFamily,

@@ -7,21 +7,24 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Whatshot
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,11 +43,11 @@ import com.example.game.catalog.SkillSpec
 import com.example.ui.PixelRpgFrame
 import com.example.ui.RpgGameButton
 import com.example.ui.RpgTier
+import com.example.ui.consumeAllPointerEvents
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.EmeraldVital
 import com.example.ui.theme.SpireBorder
-import com.example.ui.theme.SpireSurface
 import com.example.ui.theme.SpireSurfaceElevated
 import com.example.ui.theme.SpireVoid
 import com.example.ui.theme.TextPrimary
@@ -67,6 +70,8 @@ fun SkillBookLearnModal(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xD9080614))
+            .consumeAllPointerEvents()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(16.dp)
             .testTag("skill_book_learn_modal"),
         contentAlignment = Alignment.Center
@@ -78,7 +83,9 @@ fun SkillBookLearnModal(
             modifier = Modifier.widthIn(max = 660.dp).fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
@@ -272,14 +279,25 @@ fun InRunMerchantShopPane(
                     color = TextSecondary
                 )
             }
+            val canRefresh = gold >= refreshCost
             OutlinedButton(
                 onClick = onRefreshShop,
-                border = BorderStroke(1.dp, CyberCyan),
+                enabled = canRefresh,
+                border = BorderStroke(1.dp, if (canRefresh) CyberCyan else SpireBorder),
                 modifier = Modifier.height(48.dp).testTag("refresh_inrun_shop_button")
             ) {
-                Icon(Icons.Default.Refresh, contentDescription = "刷新商铺", tint = CyberCyan, modifier = Modifier.size(16.dp))
+                Icon(
+                    Icons.Default.Refresh,
+                    contentDescription = "刷新商铺",
+                    tint = if (canRefresh) CyberCyan else TextSecondary,
+                    modifier = Modifier.size(16.dp)
+                )
                 Spacer(Modifier.width(4.dp))
-                Text("刷新 (${refreshCost}G)", color = CyberCyan, fontWeight = FontWeight.Bold)
+                Text(
+                    "刷新 (${refreshCost}G)",
+                    color = if (canRefresh) CyberCyan else TextSecondary,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
 
