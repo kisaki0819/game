@@ -363,16 +363,24 @@ class GameEngineUnitTest {
             engine.projectiles.any { it.motionKind == com.example.game.engine.ProjectileMotionKind.LOB_ARC }
         )
 
-        // Equip TERRAIN_SHAPER hammer and trigger auto-aim tap -> creates temporary crystal wall obstacle
+        // Equip TERRAIN_SHAPER hammer and trigger auto-aim tap -> creates temporary crystal wall obstacle without trapping enemies
         val hammer = WeaponInstance("h1", WeaponCatalog.templateById("wpn_thunder_hammer"), WeaponRarity.EPIC, emptyList())
         engine.weapons[0] = hammer
         engine.fireCooldown = 0f
         engine.projectiles.clear()
+        engine.obstacles.clear()
         engine.triggerAutoAimTap()
         repeat(45) { engine.step(0.016f) }
+        val crystalWall = engine.obstacles.firstOrNull { it.isCrystalWall }
+        assertNotNull("TERRAIN_SHAPER impact should construct a crystal wall obstacle", crystalWall)
+        val cw = crystalWall!!
         assertTrue(
-            "TERRAIN_SHAPER impact should construct a crystal wall obstacle",
-            engine.obstacles.any { it.isCrystalWall }
+            "Crystal wall must not spawn overlapping a living enemy",
+            engine.enemies.none { e ->
+                e.hp > 0 &&
+                    e.x >= cw.x - e.radius && e.x <= cw.x + cw.w + e.radius &&
+                    e.y >= cw.y - e.radius && e.y <= cw.y + cw.h + e.radius
+            }
         )
     }
 

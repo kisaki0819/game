@@ -3036,25 +3036,60 @@ class RoguelikeEngine(
             }
         }
         if (!shatteredAny) {
-            // Limit player-created crystal walls to 3 active at once
-            val existingCrystals = obstacles.filter { it.isCrystalWall }
-            if (existingCrystals.size >= 3) {
-                obstacles.remove(existingCrystals.first())
-            }
-            val wallX = tx - 38f
-            val wallY = ty - 20f
             val wallW = 76f
             val wallH = 40f
-            val overlapsEnemy = enemies.any { e ->
-                e.hp > 0 &&
-                    e.x >= wallX - e.radius - 4f && e.x <= wallX + wallW + e.radius + 4f &&
-                    e.y >= wallY - e.radius - 4f && e.y <= wallY + wallH + e.radius + 4f
+            fun canPlaceWallAt(cx: Float, cy: Float): Boolean {
+                val wx = cx - wallW * 0.5f
+                val wy = cy - wallH * 0.5f
+                if (wx < wallThickness + 8f || wx + wallW > worldWidth - wallThickness - 8f ||
+                    wy < wallThickness + 8f || wy + wallH > worldHeight - wallThickness - 8f
+                ) return false
+                if (hypot(playerX - cx, playerY - cy) <= 62f) return false
+                val overlapsEnemy = enemies.any { e ->
+                    e.hp > 0 &&
+                        e.x >= wx - e.radius - 4f && e.x <= wx + wallW + e.radius + 4f &&
+                        e.y >= wy - e.radius - 4f && e.y <= wy + wallH + e.radius + 4f
+                }
+                if (overlapsEnemy) return false
+                val overlapsObstacle = obstacles.any { o ->
+                    wx < o.x + o.w + 4f && wx + wallW > o.x - 4f &&
+                        wy < o.y + o.h + 4f && wy + wallH > o.y - 4f
+                }
+                return !overlapsObstacle
             }
-            if (hypot(playerX - tx, playerY - ty) > 62f && !overlapsEnemy) {
+
+            var placeX: Float? = null
+            var placeY: Float? = null
+            if (canPlaceWallAt(tx, ty)) {
+                placeX = tx
+                placeY = ty
+            } else {
+                val baseAngle = atan2(playerY - ty, playerX - tx)
+                val angleOffsets = floatArrayOf(0f, 0.785f, -0.785f, 1.571f, -1.571f, 2.356f, -2.356f, PI.toFloat())
+                val radii = floatArrayOf(76f, 120f)
+                search@ for (r in radii) {
+                    for (da in angleOffsets) {
+                        val cx = tx + cos(baseAngle + da) * r
+                        val cy = ty + sin(baseAngle + da) * r
+                        if (canPlaceWallAt(cx, cy)) {
+                            placeX = cx
+                            placeY = cy
+                            break@search
+                        }
+                    }
+                }
+            }
+
+            if (placeX != null && placeY != null) {
+                // Limit player-created crystal walls to 3 active at once
+                val existingCrystals = obstacles.filter { it.isCrystalWall }
+                if (existingCrystals.size >= 3) {
+                    obstacles.remove(existingCrystals.first())
+                }
                 obstacles.add(
                     ObstacleRect(
-                        x = wallX,
-                        y = wallY,
+                        x = placeX - wallW * 0.5f,
+                        y = placeY - wallH * 0.5f,
                         w = wallW,
                         h = wallH,
                         destructible = true,
@@ -3062,11 +3097,11 @@ class RoguelikeEngine(
                         lifeTimer = 9.0f
                     )
                 )
+                floatingTexts.add(FloatingText(placeX, placeY - 24f, text = "晶壁构筑!", colorHex = 0xFF2EE59D.toInt(), isCrit = false, life = 0.8f))
             }
             if (hazardZones.size < 8) {
                 hazardZones.add(FloorHazardZone(tx, ty, 64f, HazardTileKind.BOOST))
             }
-            floatingTexts.add(FloatingText(tx, ty - 24f, text = "晶壁构筑!", colorHex = 0xFF2EE59D.toInt(), isCrit = false, life = 0.8f))
         }
     }
 
