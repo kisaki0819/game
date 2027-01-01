@@ -26,6 +26,7 @@ import com.example.game.catalog.SkinFxStyle
 import com.example.game.catalog.WeaponTrajectory
 import com.example.game.engine.BossTelegraphKind
 import com.example.game.engine.HazardTileKind
+import com.example.game.engine.HeroPoseMapper
 import com.example.game.engine.OffscreenWorldTarget
 import com.example.game.engine.PickupKind
 import com.example.game.engine.PlayerActionState
@@ -948,8 +949,12 @@ private fun DrawScope.drawPickups(
 private fun DrawScope.drawRemoteTeammates(engine: RoguelikeEngine) {
     val bob = sin(engine.elapsedTime * 7f) * 2.5f
     for (mate in engine.remoteTeammates) {
-        val pose = if (mate.firing) HeroAnimPose.ATTACK else HeroAnimPose.IDLE
-        val sprite = PixelSpriteAtlas.heroineAnimFrame(mate.heroId, mate.skinId, pose)
+        val frameIdx = HeroPoseMapper.resolveFrameIndex(
+            mate.skinId,
+            if (mate.firing) PlayerActionState.ATTACK else PlayerActionState.IDLE,
+            isUltimateSkill = false
+        )
+        val sprite = PixelSpriteAtlas.heroineAnimFrameByIndex(mate.heroId, mate.skinId, frameIdx)
         val glow = Color(HeroCatalog.skinById(mate.skinId).palette.glow)
         val facingLeft = cos(mate.aimAngle) < 0f
         drawOval(
@@ -1144,11 +1149,9 @@ private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
 private fun DrawScope.drawAfterimages(engine: RoguelikeEngine) {
     if (engine.afterimages.isEmpty()) return
     val drawSize = 122
-    val poses = HeroAnimPose.entries
     for (ghost in engine.afterimages) {
         val ratio = (ghost.life / ghost.maxLife.coerceAtLeast(0.01f)).coerceIn(0f, 1f)
-        val pose = poses[ghost.poseIndex.coerceIn(0, poses.lastIndex)]
-        val sprite = PixelSpriteAtlas.heroineAnimFrame(engine.hero.id, engine.skinId, pose)
+        val sprite = PixelSpriteAtlas.heroineAnimFrameByIndex(engine.hero.id, engine.skinId, ghost.poseIndex)
         withTransform({
             if (ghost.facingLeft) {
                 scale(scaleX = -1f, scaleY = 1f, pivot = Offset(ghost.x, ghost.y))
@@ -1168,15 +1171,9 @@ private fun DrawScope.drawAfterimages(engine: RoguelikeEngine) {
 
 private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
     val actionState = engine.playerActionState
-    // Select true 5-state action animation frame (IDLE / WALK / RUN / ATTACK / SKILL)
-    val animPose = when (actionState) {
-        PlayerActionState.SKILL -> HeroAnimPose.SKILL
-        PlayerActionState.ATTACK -> HeroAnimPose.ATTACK
-        PlayerActionState.RUN -> HeroAnimPose.RUN
-        PlayerActionState.WALK -> if (sin(engine.playerAnimTime) >= -0.15f) HeroAnimPose.WALK else HeroAnimPose.IDLE
-        PlayerActionState.IDLE -> HeroAnimPose.IDLE
-    }
-    val sprite = PixelSpriteAtlas.heroineAnimFrame(engine.hero.id, engine.skinId, animPose)
+    // Select semantically mapped frame (no artificial WALK phase; distinct IDLE / RUN / DASH / ATTACK / SKILL1 / SKILL2)
+    val frameIdx = HeroPoseMapper.resolveFrameIndex(engine.skinId, actionState, engine.isUltimateSkillPose)
+    val sprite = PixelSpriteAtlas.heroineAnimFrameByIndex(engine.hero.id, engine.skinId, frameIdx)
     val skin = engine.skinSpec
     val fxStyle = skin.fxStyle
     val glow = Color(skin.palette.glow)
@@ -1191,27 +1188,27 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
         else -> 0f
     }
 
-    // State-driven secondary motion (breathing on IDLE, rhythmic stride on WALK, forward speed bounce on RUN, lunge on ATTACK, levitation lift on SKILL)
+    // State-driven secondary motion tailored to each real combat action
     val verticalBob = mythicFloat + when (actionState) {
         PlayerActionState.IDLE -> sin(engine.elapsedTime * 3.4f) * 1.4f
-        PlayerActionState.WALK -> -abs(sin(engine.playerAnimTime)) * 4.2f
-        PlayerActionState.RUN -> -abs(sin(engine.playerAnimTime)) * 6.8f
+        PlayerActionState.WALK, PlayerActionState.RUN -> -abs(sin(engine.playerAnimTime)) * 5.8f
+        PlayerActionState.DASH -> -4.2f
         PlayerActionState.ATTACK -> -2.2f
-        PlayerActionState.SKILL -> -5.5f
+        PlayerActionState.SKILL -> if (engine.isUltimateSkillPose) -6.0f else -1.8f
     }
     val bodyScaleX = when (actionState) {
         PlayerActionState.IDLE -> 1f
-        PlayerActionState.WALK -> 1f + sin(engine.playerAnimTime * 2f) * 0.02f
-        PlayerActionState.RUN -> 1.05f
+        PlayerActionState.WALK, PlayerActionState.RUN -> 1.04f
+        PlayerActionState.DASH -> 1.09f
         PlayerActionState.ATTACK -> 1.06f
-        PlayerActionState.SKILL -> 1.04f
+        PlayerActionState.SKILL -> if (engine.isUltimateSkillPose) 1.04f else 1.03f
     }
     val bodyScaleY = when (actionState) {
         PlayerActionState.IDLE -> 1f + sin(engine.elapsedTime * 3.4f) * 0.025f
-        PlayerActionState.WALK -> 1f - sin(engine.playerAnimTime * 2f) * 0.02f
-        PlayerActionState.RUN -> 0.96f
+        PlayerActionState.WALK, PlayerActionState.RUN -> 0.96f
+        PlayerActionState.DASH -> 0.93f
         PlayerActionState.ATTACK -> 0.97f
-        PlayerActionState.SKILL -> 1.04f
+        PlayerActionState.SKILL -> if (engine.isUltimateSkillPose) 1.04f else 1.02f
     }
     val lungeOffset = if (actionState == PlayerActionState.ATTACK) {
         val atkT = (engine.attackPoseTimer / 0.24f).coerceIn(0f, 1f)

@@ -125,6 +125,16 @@ object PixelSpriteAtlas {
         return frames[pose.frameIndex.coerceIn(0, frames.lastIndex)]
     }
 
+    /** Returns a specific animation strip frame by raw index (0..4), clamped safely for legacy 4-frame sheets. */
+    fun heroineAnimFrameByIndex(heroId: String, skinId: String = "", frameIndex: Int): ImageBitmap {
+        val skin = if (skinId.isNotBlank()) {
+            HeroCatalog.skins.firstOrNull { it.id == skinId }
+        } else null
+        val resolvedSkin = skin ?: HeroCatalog.defaultSkinForHero(heroId)
+        val frames = loadAnimFrames(resolvedSkin.animSheetRes)
+        return frames[frameIndex.coerceIn(0, frames.lastIndex)]
+    }
+
     /** Loads the unarmed portrait sprite for the equipped skin (for Lobby/HUD avatars). */
     fun heroineSprite(heroId: String, skinId: String = "", @Suppress("UNUSED_PARAMETER") frame: Int = 0): ImageBitmap {
         val skin = if (skinId.isNotBlank()) {

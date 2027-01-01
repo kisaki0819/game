@@ -21,8 +21,59 @@ enum class PlayerActionState {
     IDLE,
     WALK,
     RUN,
+    DASH,
     ATTACK,
     SKILL
+}
+
+data class HeroPoseProfile(
+    val idleFrame: Int,
+    val runFrame: Int,
+    val dashFrame: Int,
+    val attackFrame: Int,
+    val skill1Frame: Int,
+    val skill2Frame: Int
+)
+
+object HeroPoseMapper {
+    private val legacyDefault = HeroPoseProfile(
+        idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 3, skill2Frame = 3
+    )
+
+    private val profiles: Map<String, HeroPoseProfile> = mapOf(
+        // Dynamic splash Frame 0 -> reassigned to DASH / SKILL1; poised upright Frame 1 -> IDLE!
+        "iceya_default" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 0, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
+        "lumina_default" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 0, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
+        "iceya_celestial_sakura" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
+        "lumina_starlight_idol" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 0, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
+        // Unarmed upright Frame 1 -> IDLE (avoids extra whip/heart clashing with equipped weapon); iconic Frame 0 -> SKILL1!
+        "lilith_default" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
+        "lilith_seraph_rose" to HeroPoseProfile(idleFrame = 1, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 0, skill2Frame = 4),
+        // Regal upright Frame 0 -> IDLE; upright battle-ready Frame 1 -> SKILL1 (or Frame 4 for Nova); Frame 4 -> Ultimate SKILL2!
+        "nova_default" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 4, skill2Frame = 4),
+        "iceya_frost_empress" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "lumina_solar_seraph" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "nova_aurora_saint" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "nova_celestial_sovereign" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "lilith_crimson_empress" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4)
+    )
+
+    fun profileFor(skinId: String): HeroPoseProfile = profiles[skinId] ?: legacyDefault
+
+    fun resolveFrameIndex(
+        skinId: String,
+        actionState: PlayerActionState,
+        isUltimateSkill: Boolean = false
+    ): Int {
+        val p = profileFor(skinId)
+        return when (actionState) {
+            PlayerActionState.IDLE -> p.idleFrame
+            PlayerActionState.WALK, PlayerActionState.RUN -> p.runFrame
+            PlayerActionState.DASH -> p.dashFrame
+            PlayerActionState.ATTACK -> p.attackFrame
+            PlayerActionState.SKILL -> if (isUltimateSkill) p.skill2Frame else p.skill1Frame
+        }
+    }
 }
 
 data class AfterimageGhost(

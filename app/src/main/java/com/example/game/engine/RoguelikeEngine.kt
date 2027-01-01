@@ -100,6 +100,8 @@ class RoguelikeEngine(
     var playerActionState = PlayerActionState.IDLE
     var attackPoseTimer = 0f
     var skillPoseTimer = 0f
+    var isUltimateSkillPose = false
+    var dashPoseTimer = 0f
     var weaponSwapAnimTimer = 0f
     var moveMagnitude = 0f
     var playerVelX = 0f
@@ -441,6 +443,10 @@ class RoguelikeEngine(
             dashDirY = sin(playerAimAngle)
         }
         dashActiveTimer = 0.18f
+        dashPoseTimer = 0.24f
+        if (skillPoseTimer <= 0f) {
+            playerActionState = PlayerActionState.DASH
+        }
         dashCooldown = (2.8f * (1f - relicDashCdrBonus).coerceAtLeast(0.50f))
         invulnTimer = max(invulnTimer, 0.28f + relicDashCdrBonus * 0.18f)
         spawnBurst(playerX, playerY, HeroCatalog.skinById(skinId).palette.glow, 10)
@@ -451,6 +457,7 @@ class RoguelikeEngine(
         val effectiveCd = equippedSkill1.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.4f)
         skillCooldown = effectiveCd
         skillPoseTimer = 0.52f
+        isUltimateSkillPose = false
         playerActionState = PlayerActionState.SKILL
         SkillExecutor.execute(this, equippedSkill1, isSlot2 = false)
         feedback?.onSkillCast(isUltimate = false)
@@ -461,6 +468,7 @@ class RoguelikeEngine(
         val effectiveCd = equippedSkill2.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.45f)
         skill2Cooldown = effectiveCd
         skillPoseTimer = 0.68f
+        isUltimateSkillPose = true
         playerActionState = PlayerActionState.SKILL
         SkillExecutor.execute(this, equippedSkill2, isSlot2 = true)
         feedback?.onSkillCast(isUltimate = true)
@@ -1301,6 +1309,8 @@ class RoguelikeEngine(
         meleeSwingTimer = max(0f, meleeSwingTimer - dt)
         attackPoseTimer = max(0f, attackPoseTimer - dt)
         skillPoseTimer = max(0f, skillPoseTimer - dt)
+        if (skillPoseTimer <= 0f) isUltimateSkillPose = false
+        dashPoseTimer = max(0f, dashPoseTimer - dt)
         weaponSwapAnimTimer = max(0f, weaponSwapAnimTimer - dt)
 
         // Hit-stop micro-freeze on heavy impacts, crits, kills, and taking hits
@@ -1515,22 +1525,20 @@ class RoguelikeEngine(
         val vy = playerVelY
         val curSpeed = hypot(vx, vy)
         playerSpeedRatio = (curSpeed / maxSpd.coerceAtLeast(1f)).coerceIn(0f, 1f)
-        val isSprinting = dashActiveTimer > 0f || playerSpeedRatio >= 0.72f
-        val isWalking = !isSprinting && (curSpeed > 18f || moveMagnitude >= centerDeadzone)
+        val isDashing = dashActiveTimer > 0f || dashPoseTimer > 0f
+        val isMoving = curSpeed > 18f || moveMagnitude >= centerDeadzone
 
-        // Resolve distinct character action module (IDLE / WALK / RUN / ATTACK / SKILL)
+        // Direct, snappy combat action states (no artificial WALK transition)
         playerActionState = when {
             skillPoseTimer > 0f -> PlayerActionState.SKILL
+            isDashing -> PlayerActionState.DASH
             attackPoseTimer > 0f -> PlayerActionState.ATTACK
-            isSprinting -> PlayerActionState.RUN
-            isWalking -> PlayerActionState.WALK
+            isMoving -> PlayerActionState.RUN
             else -> PlayerActionState.IDLE
         }
 
-        if (isSprinting) {
-            playerAnimTime += dt * (9.5f + playerSpeedRatio * 3.0f)
-        } else if (isWalking) {
-            playerAnimTime += dt * (5.2f + playerSpeedRatio * 3.6f)
+        if (isMoving || isDashing) {
+            playerAnimTime += dt * (8.8f + playerSpeedRatio * 3.4f)
         }
 
         if (vx < -10f) playerFacingLeft = true else if (vx > 10f) playerFacingLeft = false
@@ -1548,13 +1556,13 @@ class RoguelikeEngine(
             playerVelY = 0f
         }
 
-        // Subtle footstep dust puffs while walking/running so ground motion feels alive
-        if (isWalking || isSprinting) {
+        // Subtle footstep dust puffs while moving/dashing so ground motion feels alive
+        if (isMoving || isDashing) {
             footstepTimer -= dt
             if (footstepTimer <= 0f) {
-                footstepTimer = if (isSprinting) 0.11f else 0.22f
+                footstepTimer = if (isDashing || playerSpeedRatio >= 0.72f) 0.11f else 0.17f
                 val dustColor = if (boostHazardTimer > 0f) 0xFF00F0FF.toInt()
-                else if (isSprinting) HeroCatalog.skinById(skinId).palette.glow
+                else if (isDashing || playerSpeedRatio >= 0.72f) HeroCatalog.skinById(skinId).palette.glow
                 else 0xFFB8B0D4.toInt()
                 particles.add(
                     ParticleFx(
@@ -1562,7 +1570,7 @@ class RoguelikeEngine(
                         y = playerY + 26f,
                         vx = -vx * 0.15f + (rng.nextFloat() - 0.5f) * 28f,
                         vy = -12f - rng.nextFloat() * 18f,
-                        size = if (isSprinting) 5.5f else 4f,
+                        size = if (isDashing || playerSpeedRatio >= 0.72f) 5.5f else 4f,
                         colorHex = dustColor,
                         life = 0.24f,
                         maxLife = 0.24f,
@@ -1576,16 +1584,12 @@ class RoguelikeEngine(
         }
 
         // Speed afterimage ghosts when dashing or sprinting at full speed
-        if (dashActiveTimer > 0f || isSprinting || boostHazardTimer > 0f) {
+        if (dashActiveTimer > 0f || boostHazardTimer > 0f || (isMoving && playerSpeedRatio >= 0.80f)) {
             afterimageTimer -= dt
             val interval = if (dashActiveTimer > 0f) 0.028f else 0.095f
             if (afterimageTimer <= 0f && afterimages.size < 16) {
                 afterimageTimer = interval
-                val poseIdx = when {
-                    skillPoseTimer > 0f -> 4
-                    attackPoseTimer > 0f -> 3
-                    else -> 2
-                }
+                val poseIdx = HeroPoseMapper.resolveFrameIndex(skinId, playerActionState, isUltimateSkillPose)
                 val ghostLife = if (dashActiveTimer > 0f) 0.22f else 0.14f
                 afterimages.add(
                     AfterimageGhost(

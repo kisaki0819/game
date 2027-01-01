@@ -131,19 +131,24 @@ class ExampleRobolectricTest {
         assertTrue("Expected active weapon to change after swapWeapon()", engine.activeWeapon.template.id != firstWeaponId)
         assertTrue("Expected weapon swap flourish animation timer to trigger", engine.weaponSwapAnimTimer > 0f)
 
-        // Gentle joystick tilt -> WALK
+        // Any joystick tilt past deadzone transitions straight into RUN (no artificial WALK phase)
         engine.moveInputX = 0.4f
         engine.moveInputY = 0f
         engine.step(0.016f)
-        assertEquals(com.example.game.engine.PlayerActionState.WALK, engine.playerActionState)
-
-        // Full joystick push accelerates smoothly from initial launch speed into RUN pose
-        engine.moveInputX = 1.0f
-        engine.moveInputY = 0f
-        repeat(36) { engine.step(0.016f) }
         assertEquals(com.example.game.engine.PlayerActionState.RUN, engine.playerActionState)
 
-        // Firing -> ATTACK pose
+        // Full joystick push stays smoothly in RUN pose
+        engine.moveInputX = 1.0f
+        engine.moveInputY = 0f
+        repeat(12) { engine.step(0.016f) }
+        assertEquals(com.example.game.engine.PlayerActionState.RUN, engine.playerActionState)
+
+        // Dash triggers DASH pose
+        engine.triggerDash()
+        assertEquals(com.example.game.engine.PlayerActionState.DASH, engine.playerActionState)
+
+        // Firing -> ATTACK pose (once dash finishes)
+        repeat(20) { engine.step(0.016f) }
         engine.aimInputX = 1.0f
         engine.isFiringInput = true
         engine.step(0.016f)

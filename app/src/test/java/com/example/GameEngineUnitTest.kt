@@ -1261,6 +1261,7 @@ class GameEngineUnitTest {
         engine.triggerSkill()
         assertTrue("Skill 1 should set skillPoseTimer > 0", engine.skillPoseTimer > 0.4f)
         assertEquals(com.example.game.engine.PlayerActionState.SKILL, engine.playerActionState)
+        assertFalse("Skill 1 should not set isUltimateSkillPose", engine.isUltimateSkillPose)
 
         // Advance past skill 1 pose timer
         repeat(45) { engine.step(0.016f) }
@@ -1270,11 +1271,70 @@ class GameEngineUnitTest {
         engine.triggerSkill2()
         assertTrue("Skill 2 should set skillPoseTimer > 0.5", engine.skillPoseTimer > 0.55f)
         assertEquals(com.example.game.engine.PlayerActionState.SKILL, engine.playerActionState)
+        assertTrue("Skill 2 should set isUltimateSkillPose", engine.isUltimateSkillPose)
 
         // Advance past skill 2 pose timer
         repeat(55) { engine.step(0.016f) }
         assertEquals(0f, engine.skillPoseTimer, 0.001f)
+        assertFalse("isUltimateSkillPose should clear after recovery", engine.isUltimateSkillPose)
         assertEquals(com.example.game.engine.PlayerActionState.IDLE, engine.playerActionState)
+    }
+
+    @Test
+    fun `movement skips artificial walk state and HeroPoseMapper reassigns flagship frames cleanly`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.CAMPAIGN,
+            meta = MetaBonuses(),
+            seed = 5678L
+        )
+        assertEquals(com.example.game.engine.PlayerActionState.IDLE, engine.playerActionState)
+
+        // Gentle joystick tilt goes straight to RUN without flashing WALK
+        engine.moveInputX = 0.35f
+        engine.moveInputY = 0f
+        engine.step(0.016f)
+        assertEquals(com.example.game.engine.PlayerActionState.RUN, engine.playerActionState)
+
+        // Release returns to IDLE
+        engine.moveInputX = 0f
+        engine.step(0.016f)
+        assertEquals(com.example.game.engine.PlayerActionState.IDLE, engine.playerActionState)
+
+        // Dash transitions to DASH and recovers cleanly
+        engine.triggerDash()
+        assertEquals(com.example.game.engine.PlayerActionState.DASH, engine.playerActionState)
+        repeat(20) { engine.step(0.016f) }
+        assertEquals(0f, engine.dashPoseTimer, 0.001f)
+        assertEquals(com.example.game.engine.PlayerActionState.IDLE, engine.playerActionState)
+
+        // Verify semantic frame mappings via HeroPoseMapper
+        val mapper = com.example.game.engine.HeroPoseMapper
+        assertEquals(1, mapper.resolveFrameIndex("iceya_default", com.example.game.engine.PlayerActionState.IDLE))
+        assertEquals(2, mapper.resolveFrameIndex("iceya_default", com.example.game.engine.PlayerActionState.RUN))
+        assertEquals(0, mapper.resolveFrameIndex("iceya_default", com.example.game.engine.PlayerActionState.DASH))
+        assertEquals(3, mapper.resolveFrameIndex("iceya_default", com.example.game.engine.PlayerActionState.ATTACK))
+        assertEquals(0, mapper.resolveFrameIndex("iceya_default", com.example.game.engine.PlayerActionState.SKILL, false))
+        assertEquals(4, mapper.resolveFrameIndex("iceya_default", com.example.game.engine.PlayerActionState.SKILL, true))
+
+        assertEquals(1, mapper.resolveFrameIndex("lumina_default", com.example.game.engine.PlayerActionState.IDLE))
+        assertEquals(0, mapper.resolveFrameIndex("lumina_default", com.example.game.engine.PlayerActionState.DASH))
+        assertEquals(1, mapper.resolveFrameIndex("iceya_celestial_sakura", com.example.game.engine.PlayerActionState.IDLE))
+        assertEquals(0, mapper.resolveFrameIndex("iceya_celestial_sakura", com.example.game.engine.PlayerActionState.SKILL, false))
+        assertEquals(4, mapper.resolveFrameIndex("iceya_celestial_sakura", com.example.game.engine.PlayerActionState.SKILL, true))
+        assertEquals(1, mapper.resolveFrameIndex("lilith_default", com.example.game.engine.PlayerActionState.IDLE))
+        assertEquals(0, mapper.resolveFrameIndex("lilith_default", com.example.game.engine.PlayerActionState.SKILL, false))
+        assertEquals(4, mapper.resolveFrameIndex("lilith_default", com.example.game.engine.PlayerActionState.SKILL, true))
+        assertEquals(0, mapper.resolveFrameIndex("nova_default", com.example.game.engine.PlayerActionState.IDLE))
+        assertEquals(2, mapper.resolveFrameIndex("nova_default", com.example.game.engine.PlayerActionState.RUN))
+        assertEquals(4, mapper.resolveFrameIndex("nova_default", com.example.game.engine.PlayerActionState.SKILL, true))
+
+        // Legacy fallback skin stays safe on frames 0/2/3
+        assertEquals(0, mapper.resolveFrameIndex("iceya_crimson", com.example.game.engine.PlayerActionState.IDLE))
+        assertEquals(2, mapper.resolveFrameIndex("iceya_crimson", com.example.game.engine.PlayerActionState.RUN))
+        assertEquals(3, mapper.resolveFrameIndex("iceya_crimson", com.example.game.engine.PlayerActionState.ATTACK))
     }
 }
 
