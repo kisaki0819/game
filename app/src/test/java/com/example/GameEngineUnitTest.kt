@@ -9,6 +9,7 @@ import com.example.game.engine.GameMode
 import com.example.game.engine.MetaBonuses
 import com.example.game.engine.RoguelikeEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
