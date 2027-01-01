@@ -1910,7 +1910,7 @@ class GameEngineUnitTest {
         assertEquals("anvil_out", engine.findNearbyProp()?.id)
         assertEquals("星炉炉火已熄灭", engine.snapshotHud(60).nearbyPrompt)
 
-        // 4. Mana rebalance: passive regen < 6/s, skills deduct energy, insufficient mana blocks without CD
+        // 4. Mana rebalance: passive regen lowered to ~2.0/s, skills deduct energy, insufficient mana blocks without CD
         engine.obstacles.clear()
         engine.enemies.clear()
         engine.wave = engine.totalWaves
@@ -1918,7 +1918,7 @@ class GameEngineUnitTest {
         engine.energy = 100
         engine.energyRegenCarry = 0f
         repeat(100) { engine.step(0.01f) } // 1.0s
-        assertTrue("Passive energy regen (${engine.energy - 100}/s) should stay < 6/s", engine.energy - 100 in 3..6)
+        assertTrue("Passive energy regen (${engine.energy - 100}/s) should stay in 1..3/s", engine.energy - 100 in 1..3)
 
         engine.skillCooldown = 0f
         val s1Cost = engine.equippedSkill1.energyCost
@@ -1982,6 +1982,211 @@ class GameEngineUnitTest {
         for (pSkin in HeroCatalog.petSkins) {
             assertTrue("${pSkin.id} skin description must not be blank", HeroCatalog.petSkinDescription(pSkin).isNotBlank())
         }
+    }
+
+    @Test
+    fun `v1310 skin persistence, no pickup auto-swap, tricky enemy trajectories, skill mana consumption, and stat fixes hold`() {
+        // 1. Per-hero skin persistence rules
+        val unlockedSkins = setOf("iceya_default", "iceya_crimson", "lumina_default", "lumina_cyber")
+        val prefs = com.example.data.HeroSkinPrefsState(
+            equippedSkinByHero = mapOf(
+                "iceya" to "iceya_crimson",
+                "lumina" to "iceya_crimson", // mismatched heroId must be rejected!
+                "nova" to "nova_eclipse"     // locked skin must be rejected!
+            )
+        )
+        assertEquals("iceya_crimson", prefs.equippedSkinIdFor("iceya", unlockedSkins))
+        assertEquals("lumina_default", prefs.equippedSkinIdFor("lumina", unlockedSkins))
+        assertEquals("nova_default", prefs.equippedSkinIdFor("nova", unlockedSkins))
+        assertEquals("lumina_cyber", prefs.equippedSkinIdFor("lumina", unlockedSkins, fallbackCurrentSkinId = "lumina_cyber"))
+
+        // 2. Weapon pickup into secondary slot never auto-switches active weapon
+        val iceya = HeroCatalog.heroById("iceya")
+        val pet = HeroCatalog.petById("pet_wisp")
+        val bagEngine = RoguelikeEngine(
+            hero = iceya,
+            skinId = "iceya_default",
+            petSpec = pet,
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(maxBagSlots = 3),
+            seed = 131010L
+        )
+        assertEquals(2, bagEngine.weapons.size)
+        assertEquals(0, bagEngine.activeWeaponIndex)
+        val dropW3 = WeaponCatalog.rollWeaponDrop(floor = 2, luckBonus = 0f, rng = Random(31))
+        val gDrop3 = com.example.game.engine.GroundWeaponDrop(9101, bagEngine.playerX, bagEngine.playerY, dropW3)
+        bagEngine.groundDrops.add(gDrop3)
+        bagEngine.pickUpWeapon(gDrop3)
+        assertEquals(3, bagEngine.weapons.size)
+        assertEquals("Picking up 3rd weapon into secondary slot must NOT switch activeWeaponIndex", 0, bagEngine.activeWeaponIndex)
+        assertEquals(dropW3.uid, bagEngine.weapons[2].uid)
+
+        val dropW4 = WeaponCatalog.rollWeaponDrop(floor = 2, luckBonus = 0f, rng = Random(32))
+        val gDrop4 = com.example.game.engine.GroundWeaponDrop(9102, bagEngine.playerX, bagEngine.playerY, dropW4)
+        bagEngine.groundDrops.add(gDrop4)
+        bagEngine.pickUpWeapon(gDrop4)
+        assertEquals("Full-bag pickup while holding signature slot 0 must stay on slot 0", 0, bagEngine.activeWeaponIndex)
+        assertEquals(iceya.startingWeaponId, bagEngine.weapons[0].template.id)
+        assertEquals(dropW4.uid, bagEngine.weapons[2].uid)
+
+        // 3. Lowered wave counts & 4 tricky enemy projectile trajectories
+        for (f in listOf(1, 3, 5, 7, 9)) {
+            val save = bagEngine.exportSaveState().copy(floor = f, wave = 1, totalWaves = 2, floorCleared = false)
+            val waveEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131020L + f, savedState = save)
+            assertTrue("Non-boss wave F$f count (${waveEng.enemies.size}) must be <= 8", waveEng.enemies.size in 3..8)
+        }
+
+        val trajEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131030L)
+        trajEng.obstacles.clear()
+        trajEng.enemies.clear()
+        trajEng.projectiles.clear()
+        trajEng.pet.attackTimer = 999f
+        trajEng.invulnTimer = 30f
+        trajEng.playerX = trajEng.worldWidth * 0.65f
+        trajEng.playerY = trajEng.worldHeight * 0.5f
+
+        val spiral = com.example.game.engine.Projectile(
+            x = trajEng.playerX - 240f, y = trajEng.playerY, vx = 200f, vy = 0f,
+            radius = 8f, damage = 10, fromPlayer = false, colorHex = 0xFFFF2E63.toInt(),
+            life = 3f, maxLife = 3f,
+            motionKind = com.example.game.engine.ProjectileMotionKind.SPIRAL_CURVE,
+            curveRate = 1.5f
+        )
+        val stutter = com.example.game.engine.Projectile(
+            x = trajEng.playerX - 240f, y = trajEng.playerY - 120f, vx = 0f, vy = -220f,
+            radius = 7f, damage = 10, fromPlayer = false, colorHex = 0xFF00F0FF.toInt(),
+            life = 3f, maxLife = 3f,
+            motionKind = com.example.game.engine.ProjectileMotionKind.STUTTER_HOMING,
+            stutterDelay = 0.30f, burstSpeed = 460f
+        )
+        val boomer = com.example.game.engine.Projectile(
+            x = trajEng.playerX - 200f, y = trajEng.playerY + 120f, vx = 260f, vy = 0f,
+            radius = 9f, damage = 10, fromPlayer = false, colorHex = 0xFFC084FC.toInt(),
+            life = 1.4f, maxLife = 1.4f,
+            startX = trajEng.playerX - 200f, startY = trajEng.playerY + 120f,
+            motionKind = com.example.game.engine.ProjectileMotionKind.ENEMY_BOOMERANG,
+            curveRate = 0.8f
+        )
+        val splitter = com.example.game.engine.Projectile(
+            x = trajEng.playerX - 260f, y = trajEng.playerY, vx = 120f, vy = 0f,
+            radius = 12f, damage = 12, fromPlayer = false, colorHex = 0xFF67E8F9.toInt(),
+            life = 2.5f, maxLife = 2.5f,
+            motionKind = com.example.game.engine.ProjectileMotionKind.SPLIT_BURST,
+            splitAtAge = 0.30f, splitCount = 4
+        )
+        trajEng.projectiles.addAll(listOf(spiral, stutter, boomer, splitter))
+        repeat(45) { trajEng.step(0.02f) } // 0.90s elapsed
+        assertTrue("SPIRAL_CURVE must bend velocity off X-axis (vy=${spiral.vy})", kotlin.math.abs(spiral.vy) > 40f)
+        assertTrue("STUTTER_HOMING must pause and re-lock player", stutter.stutterTriggered)
+        assertTrue("ENEMY_BOOMERANG must reverse X velocity after apex (vx=${boomer.vx})", boomer.vx < 0f)
+        assertTrue("SPLIT_BURST must remove parent and append 4 child bolts", splitter !in trajEng.projectiles && trajEng.projectiles.size >= 4)
+
+        // 4. All 22 skills strictly consume mana with zero net refund rebound
+        for (sk in com.example.game.catalog.SkillCatalog.allSkills) {
+            val manaEng = RoguelikeEngine(
+                hero = iceya, skinId = "iceya_default", petSpec = pet,
+                mode = GameMode.ENDLESS, meta = MetaBonuses(), seed = 131040L
+            )
+            manaEng.enemies.clear()
+            manaEng.enemies.add(
+                com.example.game.engine.EnemyEntity(
+                    id = 95001, kind = com.example.game.render.EnemyKind.VOID_KNIGHT,
+                    x = manaEng.playerX + 100f, y = manaEng.playerY, radius = 24f,
+                    hp = 5000, maxHp = 5000, speed = 0f, contactDamage = 0, scoreValue = 10, attackTimer = 999f
+                )
+            )
+            manaEng.maxEnergy = 200
+            manaEng.energy = 150
+            if (sk.slotType == com.example.game.catalog.SkillSlotType.ULTIMATE) {
+                manaEng.equippedSkill2 = sk
+                manaEng.skill2Cooldown = 0f
+                manaEng.triggerSkill2()
+            } else {
+                manaEng.equippedSkill1 = sk
+                manaEng.skillCooldown = 0f
+                manaEng.triggerSkill()
+            }
+            assertEquals("Skill ${sk.id} must strictly deduct energyCost=${sk.energyCost}", 150 - sk.energyCost, manaEng.energy)
+        }
+
+        // 5. Fixed overdrive skills (Lumina), vampiric skills (Lilith), skill critDmg scaling, gearVampOnKill, shockwave invuln, merchant elixir save & resumed meta caps
+        val luminaEng = RoguelikeEngine(HeroCatalog.heroById("lumina"), "lumina_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131050L)
+        luminaEng.weapons[0] = WeaponInstance("gun", WeaponCatalog.templateById("wpn_void_smg"), WeaponRarity.RARE, emptyList())
+        luminaEng.activeWeaponIndex = 0
+        for (odId in listOf("sk_lumina_drone_array", "sk_lumina_supernova_strike")) {
+            val odSkill = com.example.game.catalog.SkillCatalog.byId(odId)
+            luminaEng.equippedSkill2 = odSkill
+            luminaEng.skill2ActiveTimer = 5.0f
+            luminaEng.fireCooldown = 0f
+            luminaEng.energy = 100
+            luminaEng.triggerAutoAimTap()
+            luminaEng.step(0.016f)
+            assertEquals("$odId overdrive must make weapon attacks cost 0 mana", 100, luminaEng.energy)
+        }
+
+        for (vampId in listOf("sk_blood_moon", "sk_lilith_crimson_thorns", "sk_lilith_eternal_requiem")) {
+            val vEng = RoguelikeEngine(HeroCatalog.heroById("lilith"), "lilith_default", pet, GameMode.ENDLESS, MetaBonuses(bonusCritRate = 1f), seed = 131051L)
+            vEng.obstacles.clear(); vEng.enemies.clear(); vEng.pet.attackTimer = 999f
+            vEng.weapons[0] = WeaponInstance("plain_sw", WeaponCatalog.templateById("wpn_pulse_katana"), WeaponRarity.COMMON, emptyList())
+            vEng.activeWeaponIndex = 0
+            vEng.equippedSkill2 = com.example.game.catalog.SkillCatalog.byId(vampId)
+            vEng.skill2ActiveTimer = 4.0f
+            vEng.hp = vEng.maxHp - 40
+            val startHp = vEng.hp
+            vEng.enemies.add(com.example.game.engine.EnemyEntity(95002, com.example.game.render.EnemyKind.VOID_KNIGHT, vEng.playerX + 45f, vEng.playerY, radius = 24f, hp = 50000, maxHp = 50000, speed = 0f, contactDamage = 0, scoreValue = 0, attackTimer = 999f))
+            vEng.aimInputX = 1f; vEng.isFiringInput = true
+            repeat(8) { vEng.fireCooldown = 0f; vEng.hitStopTimer = 0f; vEng.step(0.016f) }
+            assertTrue("$vampId must trigger melee vampiric heal", vEng.hp > startHp)
+        }
+
+        // bonusCritDamage scales skill damage
+        fun runSkillDamage(bonusCritDmg: Float): Int {
+            val sEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(bonusCritDamage = bonusCritDmg), seed = 131052L)
+            sEng.obstacles.clear(); sEng.enemies.clear(); sEng.pet.attackTimer = 999f
+            val target = com.example.game.engine.EnemyEntity(95003, com.example.game.render.EnemyKind.VOID_KNIGHT, sEng.playerX + 100f, sEng.playerY, radius = 24f, hp = 10000, maxHp = 10000, speed = 0f, contactDamage = 0, scoreValue = 0, attackTimer = 999f)
+            sEng.enemies.add(target)
+            com.example.game.engine.skills.SkillExecutor.execute(sEng, com.example.game.catalog.SkillCatalog.byId("sk_thunder_emperor"), isSlot2 = false)
+            return 10000 - target.hp
+        }
+        assertTrue("bonusCritDamage must scale skill damage", runSkillDamage(1.0f) > runSkillDamage(0f))
+
+        // gearVampOnKill heals on every single kill
+        val vampKillEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(gearVampOnKill = 5), seed = 131053L)
+        vampKillEng.obstacles.clear(); vampKillEng.enemies.clear(); vampKillEng.pet.attackTimer = 999f
+        vampKillEng.hp = vampKillEng.maxHp - 30
+        val beforeKillHp = vampKillEng.hp
+        val lowMob = com.example.game.engine.EnemyEntity(95004, com.example.game.render.EnemyKind.CRIMSON_SLIME, vampKillEng.playerX + 45f, vampKillEng.playerY, radius = 22f, hp = 1, maxHp = 10, speed = 0f, contactDamage = 0, scoreValue = 10, attackTimer = 999f)
+        vampKillEng.enemies.add(lowMob)
+        vampKillEng.applyDamageToEnemyInternal(lowMob, 50, false, false, false, false)
+        vampKillEng.step(0.016f)
+        assertEquals("gearVampOnKill must heal on every kill", beforeKillHp + 5, vampKillEng.hp)
+
+        // relicShieldShockwaveBonus extends invulnTimer on HP hit
+        val shockEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131054L)
+        shockEng.relicShieldShockwaveBonus = 0.20f
+        shockEng.shield = 0
+        shockEng.invulnTimer = 0f
+        shockEng.enemies.clear()
+        shockEng.hazardZones.add(com.example.game.engine.FloorHazardZone(shockEng.playerX, shockEng.playerY, 90f, com.example.game.engine.HazardTileKind.LAVA))
+        shockEng.step(0.016f)
+        assertTrue("relicShieldShockwaveBonus must extend invulnTimer above 0.65s on hit (got ${shockEng.invulnTimer})", shockEng.invulnTimer > 0.65f)
+
+        // Merchant atk/crit elixirs persist across save & resumed saves respect upgraded meta caps
+        val mEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131055L)
+        mEng.gold = 99999
+        mEng.merchantOffers.add(com.example.game.catalog.InRunShopOffer("m_atk", "强攻", "+10%", 50, androidx.compose.ui.graphics.Color.Red, kind = com.example.game.catalog.MerchantOfferKind.STAT_ATK_ELIXIR, bonusAtkPct = 0.10f))
+        mEng.merchantOffers.add(com.example.game.catalog.InRunShopOffer("m_crt", "鹰眼", "+8%", 50, androidx.compose.ui.graphics.Color.Yellow, kind = com.example.game.catalog.MerchantOfferKind.STAT_CRIT_ELIXIR, bonusCritPct = 0.08f))
+        assertTrue(mEng.buyMerchantOffer("m_atk"))
+        assertTrue(mEng.buyMerchantOffer("m_crt"))
+        val savedM = mEng.exportSaveState()
+        val restoredM = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(bonusMaxHp = 120, bonusMaxShield = 80), seed = savedM.seed, savedState = savedM)
+        assertTrue("Merchant attack elixir must persist across save", restoredM.relicAtkBonus >= 0.099f)
+        assertTrue("Merchant crit elixir must persist across save", restoredM.relicCritBonus >= 0.079f)
+        assertTrue("Resumed save must adopt higher meta bonusMaxHp", restoredM.maxHp >= iceya.baseHp + 120)
+        assertTrue("Resumed save must adopt higher meta bonusMaxShield", restoredM.maxShield >= iceya.baseShield + 80)
+
+        // Unified HUD crit damage multiplier matches combat constant
+        assertEquals(RoguelikeEngine.BASE_CRIT_DAMAGE_MULT, restoredM.snapshotHud(60).critDamageMult, 0.001f)
     }
 }
 

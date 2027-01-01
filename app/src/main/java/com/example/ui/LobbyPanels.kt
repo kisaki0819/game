@@ -120,6 +120,7 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun HeroAndSkinPanel(
     profile: UserProfile,
+    heroSkinPrefs: com.example.data.HeroSkinPrefsState = com.example.data.HeroSkinPrefsState(),
     onSelectHero: (String) -> Unit,
     onSelectSkin: (String) -> Unit
 ) {
@@ -131,11 +132,15 @@ fun HeroAndSkinPanel(
     val heroUnlocked = inspectingHero.id in profile.unlockedHeroIds
     val heroSelected = inspectingHero.id == profile.selectedHeroId
     val skins = remember(inspectingHero.id) { HeroCatalog.skinsForHero(inspectingHero.id) }
-    var previewSkinId by remember(inspectingHero.id, profile.selectedSkinId) {
-        mutableStateOf(
-            if (heroSelected) profile.selectedSkinId
-            else HeroCatalog.defaultSkinForHero(inspectingHero.id).id
+    val inspectingSavedSkinId = remember(inspectingHero.id, heroSkinPrefs, profile.unlockedSkinIds, profile.selectedSkinId, heroSelected) {
+        heroSkinPrefs.equippedSkinIdFor(
+            heroId = inspectingHero.id,
+            unlockedSkinIds = profile.unlockedSkinIds,
+            fallbackCurrentSkinId = if (heroSelected) profile.selectedSkinId else null
         )
+    }
+    var previewSkinId by remember(inspectingHero.id, inspectingSavedSkinId) {
+        mutableStateOf(inspectingSavedSkinId)
     }
     val previewSkin = remember(previewSkinId, inspectingHero.id) {
         val candidate = HeroCatalog.skinById(previewSkinId)
@@ -186,7 +191,11 @@ fun HeroAndSkinPanel(
                         val unlocked = hero.id in profile.unlockedHeroIds
                         val isActive = hero.id == profile.selectedHeroId
                         val isInspecting = hero.id == inspectingHero.id
-                        val displaySkinId = if (isActive) profile.selectedSkinId else HeroCatalog.defaultSkinForHero(hero.id).id
+                        val displaySkinId = heroSkinPrefs.equippedSkinIdFor(
+                            heroId = hero.id,
+                            unlockedSkinIds = profile.unlockedSkinIds,
+                            fallbackCurrentSkinId = if (isActive) profile.selectedSkinId else null
+                        )
                         val heroBitmap = remember(hero.id, displaySkinId) {
                             PixelSpriteAtlas.heroineSprite(hero.id, displaySkinId)
                         }
@@ -296,6 +305,7 @@ fun HeroAndSkinPanel(
                         items(skins, key = { it.id }) { skin ->
                             val owned = skin.id in profile.unlockedSkinIds
                             val equipped = skin.id == profile.selectedSkinId
+                            val isHeroDefaultSkin = skin.id == inspectingSavedSkinId
                             val isPreview = skin.id == previewSkin.id
                             val hasFx = skin.fxStyle != SkinFxStyle.NONE
                             val sprite = remember(skin.id) { PixelSpriteAtlas.skinSprite(skin.id) }
@@ -397,6 +407,7 @@ fun HeroAndSkinPanel(
                                             text = when {
                                                 equipped -> "穿戴中"
                                                 !heroUnlocked -> "需先解锁角色"
+                                                isHeroDefaultSkin -> "已设为默认"
                                                 owned -> "换上"
                                                 else -> "${skin.costShards} 魂晶"
                                             },

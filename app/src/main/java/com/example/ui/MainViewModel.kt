@@ -8,6 +8,7 @@ import com.example.data.CoopPlayerState
 import com.example.data.CoopRoom
 import com.example.data.EquipmentStorageState
 import com.example.data.GameStore
+import com.example.data.HeroSkinPrefsState
 import com.example.data.LanCoopManager
 import com.example.data.LanRoomBeacon
 import com.example.data.LeaderboardEntry
@@ -101,6 +102,10 @@ class MainViewModel(
     val skillProgressState: StateFlow<SkillProgressState> =
         settingsStore?.skillProgressState ?: _fallbackSkillProgress.asStateFlow()
 
+    private val _fallbackHeroSkinPrefs = MutableStateFlow(HeroSkinPrefsState())
+    val heroSkinPrefs: StateFlow<HeroSkinPrefsState> =
+        settingsStore?.heroSkinPrefs ?: _fallbackHeroSkinPrefs.asStateFlow()
+
     private val _fallbackRedeemedCodes = MutableStateFlow<Set<String>>(emptySet())
     val redeemedCodes: StateFlow<Set<String>> =
         settingsStore?.redeemedCodes ?: _fallbackRedeemedCodes.asStateFlow()
@@ -159,6 +164,14 @@ class MainViewModel(
             settingsStore.updatePetProgress(transform)
         } else {
             _fallbackPetProgress.value = transform(_fallbackPetProgress.value)
+        }
+    }
+
+    private fun updateHeroSkinPrefs(transform: (HeroSkinPrefsState) -> HeroSkinPrefsState) {
+        if (settingsStore != null) {
+            settingsStore.updateHeroSkinPrefs(transform)
+        } else {
+            _fallbackHeroSkinPrefs.value = transform(_fallbackHeroSkinPrefs.value)
         }
     }
 
@@ -827,15 +840,28 @@ class MainViewModel(
             val hero = HeroCatalog.heroById(heroId)
             val defaultSkin = HeroCatalog.defaultSkinForHero(heroId)
 
+            if (HeroCatalog.skinById(profile.selectedSkinId).heroId == profile.selectedHeroId &&
+                profile.selectedSkinId in profile.unlockedSkinIds
+            ) {
+                updateHeroSkinPrefs { cur ->
+                    cur.copy(equippedSkinByHero = cur.equippedSkinByHero + (profile.selectedHeroId to profile.selectedSkinId))
+                }
+            }
+
             if (heroId in profile.unlockedHeroIds) {
-                val skinToUse = if (HeroCatalog.skinById(profile.selectedSkinId).heroId == heroId) {
-                    profile.selectedSkinId
-                } else defaultSkin.id
+                val skinToUse = heroSkinPrefs.value.equippedSkinIdFor(
+                    heroId = heroId,
+                    unlockedSkinIds = profile.unlockedSkinIds,
+                    fallbackCurrentSkinId = profile.selectedSkinId
+                )
                 repository.updateProfileFields(
                     currentUserId,
                     mapOf("selectedHeroId" to heroId, "selectedSkinId" to skinToUse)
                 ).onSuccess {
                     lastAuthoritativeProfile = profile.copy(selectedHeroId = heroId, selectedSkinId = skinToUse)
+                    updateHeroSkinPrefs { cur ->
+                        cur.copy(equippedSkinByHero = cur.equippedSkinByHero + (heroId to skinToUse))
+                    }
                 }
                 return@launchEconomyOp
             }
@@ -865,6 +891,9 @@ class MainViewModel(
                     selectedHeroId = heroId,
                     selectedSkinId = defaultSkin.id
                 )
+                updateHeroSkinPrefs { cur ->
+                    cur.copy(equippedSkinByHero = cur.equippedSkinByHero + (heroId to defaultSkin.id))
+                }
                 emitCelebration(
                     kind = CelebrationKind.UNLOCK_OR_BUY,
                     title = "★ 新角色加入小队！",
@@ -892,6 +921,10 @@ class MainViewModel(
                     mapOf("selectedHeroId" to skin.heroId, "selectedSkinId" to skinId)
                 ).onSuccess {
                     lastAuthoritativeProfile = profile.copy(selectedHeroId = skin.heroId, selectedSkinId = skinId)
+                    updateHeroSkinPrefs { cur ->
+                        cur.copy(equippedSkinByHero = cur.equippedSkinByHero + (skin.heroId to skinId))
+                    }
+                    _statusToast.value = "已将「${skin.name}」设为${HeroCatalog.heroById(skin.heroId).name}默认时装"
                 }
                 return@launchEconomyOp
             }
@@ -919,6 +952,9 @@ class MainViewModel(
                     selectedSkinId = skinId,
                     unlockedAchievementIds = achIds
                 )
+                updateHeroSkinPrefs { cur ->
+                    cur.copy(equippedSkinByHero = cur.equippedSkinByHero + (skin.heroId to skinId))
+                }
                 emitCelebration(
                     kind = CelebrationKind.UNLOCK_OR_BUY,
                     title = "★ 新装扮解锁！",

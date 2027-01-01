@@ -958,6 +958,55 @@ fun GameplayScreen(
     }
 }
 
+private val PixelGlyphs5x7: Map<Char, List<String>> = mapOf(
+    '0' to listOf("01110", "10001", "10011", "10101", "11001", "10001", "01110"),
+    '1' to listOf("00100", "01100", "00100", "00100", "00100", "00100", "01110"),
+    '2' to listOf("01110", "10001", "00001", "00110", "01000", "10000", "11111"),
+    '3' to listOf("11110", "00001", "00001", "01110", "00001", "00001", "11110"),
+    '4' to listOf("00010", "00110", "01010", "10010", "11111", "00010", "00010"),
+    '5' to listOf("11111", "10000", "11110", "00001", "00001", "10001", "01110"),
+    '6' to listOf("00110", "01000", "10000", "11110", "10001", "10001", "01110"),
+    '7' to listOf("11111", "00001", "00010", "00100", "01000", "01000", "01000"),
+    '8' to listOf("01110", "10001", "10001", "01110", "10001", "10001", "01110"),
+    '9' to listOf("01110", "10001", "10001", "01111", "00001", "00010", "01100"),
+    'C' to listOf("01110", "10001", "10000", "10000", "10000", "10001", "01110"),
+    'O' to listOf("01110", "10001", "10001", "10001", "10001", "10001", "01110"),
+    'M' to listOf("10001", "11011", "10101", "10101", "10001", "10001", "10001"),
+    'B' to listOf("11110", "10001", "10001", "11110", "10001", "10001", "11110"),
+    'X' to listOf("10001", "10001", "01010", "00100", "01010", "10001", "10001")
+)
+
+private val PixelCrown5x4: List<String> = listOf(
+    "10101",
+    "11111",
+    "11111",
+    "11111"
+)
+
+private val PixelStar5x5: List<String> = listOf(
+    "00100",
+    "00100",
+    "11111",
+    "00100",
+    "00100"
+)
+
+private val PixelFlame5x5A: List<String> = listOf(
+    "00100",
+    "01110",
+    "11111",
+    "11011",
+    "01110"
+)
+
+private val PixelFlame5x5B: List<String> = listOf(
+    "01000",
+    "01110",
+    "11111",
+    "10111",
+    "01110"
+)
+
 @Composable
 private fun AnimatedComboCounter(
     comboCount: Int,
@@ -966,7 +1015,7 @@ private fun AnimatedComboCounter(
 ) {
     val punchScale = remember { Animatable(1f) }
     LaunchedEffect(comboCount) {
-        punchScale.snapTo(if (comboCount >= 100) 1.56f else 1.44f)
+        punchScale.snapTo(if (comboCount >= 100) 1.48f else 1.36f)
         punchScale.animateTo(
             targetValue = 1f,
             animationSpec = spring(
@@ -985,201 +1034,270 @@ private fun AnimatedComboCounter(
         else -> 0
     }
 
-    val fxTransition = rememberInfiniteTransition(label = "combo_fx")
+    val fxTransition = rememberInfiniteTransition(label = "combo_pixel_fx")
     val phase by fxTransition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (tier >= 5) 1400 else 2200, easing = LinearEasing),
+            animation = tween(durationMillis = if (tier >= 5) 1200 else 2000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "combo_phase"
-    )
-    val pulse by fxTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.18f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 720, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "combo_pulse"
+        label = "combo_pixel_phase"
     )
 
-    val (primaryColor, gradientColors) = when (tier) {
-        5 -> {
-            val palette = listOf(Color(0xFFFDE047), Color(0xFFFF4D6D), Color(0xFFE879F9), Color(0xFF38BDF8), Color(0xFFFDE047))
-            val shift = (phase * 4f).toInt().coerceIn(0, 3)
-            Color(0xFFFDE047) to listOf(palette[shift], palette[shift + 1], palette[(shift + 2) % palette.size])
-        }
-        4 -> Color(0xFFE879F9) to listOf(Color(0xFFFDE047), Color(0xFFE879F9), Color(0xFF38BDF8))
-        3 -> Color(0xFFFF1E56) to listOf(Color(0xFFFF9EBB), Color(0xFFFF1E56))
-        2 -> CrimsonMoon to listOf(Color(0xFFFFD166), CrimsonMoon)
-        1 -> AmberGold to listOf(Color(0xFFFFF3B0), AmberGold)
-        else -> CyberCyan to listOf(Color(0xFFE0F2FE), CyberCyan)
+    val rainbowSets = listOf(
+        Triple(Color(0xFFFFFBEB), Color(0xFFFDE047), Color(0xFFD97706)),
+        Triple(Color(0xFFFFE4E6), Color(0xFFFF4D6D), Color(0xFFBE123C)),
+        Triple(Color(0xFFFAE8FF), Color(0xFFE879F9), Color(0xFF86198F)),
+        Triple(Color(0xFFE0F2FE), Color(0xFF38BDF8), Color(0xFF0369A1))
+    )
+    val (highlightCol, primaryCol, shadeCol) = when (tier) {
+        5 -> rainbowSets[(phase * 4f).toInt().coerceIn(0, 3)]
+        4 -> Triple(Color(0xFFFEF9C3), Color(0xFFE879F9), Color(0xFF7E22CE))
+        3 -> Triple(Color(0xFFFFCDD2), Color(0xFFFF1E56), Color(0xFF9F1239))
+        2 -> Triple(Color(0xFFFEF08A), Color(0xFFFF4D6D), Color(0xFFB91C1C))
+        1 -> Triple(Color(0xFFFEF9C3), Color(0xFFFBBF24), Color(0xFFB45309))
+        else -> Triple(Color(0xFFE0F2FE), Color(0xFF38BDF8), Color(0xFF0284C7))
     }
 
-    val numberSize = when (tier) {
-        5 -> 64.sp
-        4 -> 60.sp
-        3 -> 55.sp
-        2 -> 50.sp
-        1 -> 46.sp
-        else -> 42.sp
+    val numStr = comboCount.toString()
+    val digitPx = when (tier) {
+        5 -> 5.dp
+        4 -> 4.5.dp
+        3 -> 4.dp
+        2 -> 4.dp
+        else -> 3.5.dp
     }
-    val barHeight = when {
-        tier >= 5 -> 9.dp
-        tier >= 4 -> 8.dp
-        tier >= 3 -> 7.dp
-        else -> 6.dp
-    }
-    val sparkCount = when (tier) {
-        5 -> 12
-        4 -> 8
-        3 -> 6
-        2 -> 4
-        else -> 0
-    }
+    val labelPx = if (tier >= 3) 2.dp else 1.75.dp
+    val canvasPadX = 12.dp
+    val crownReserve = if (tier >= 4) digitPx * 4.5f else if (tier >= 2) digitPx * 2.5f else 6.dp
+    val digitTotalW = digitPx * (numStr.length * 6 - 1)
+    val labelTotalW = labelPx * (5 * 6 - 1)
+    val contentW = digitTotalW + 8.dp + labelTotalW
+    val totalW = contentW + canvasPadX * 2 + 8.dp
+    val totalH = crownReserve + digitPx * 7 + 18.dp
 
-    Box(
+    androidx.compose.foundation.Canvas(
         modifier = modifier
-            .padding(top = 2.dp, start = 2.dp)
+            .size(width = totalW, height = totalH)
             .graphicsLayer {
                 scaleX = punchScale.value
                 scaleY = punchScale.value
-                rotationZ = if (tier >= 4) -5f else -4f
             }
             .testTag("combat_combo_badge")
     ) {
-        // Escalating live aura / rotating starlight rays / orbiting pixel sparks behind high combos
-        if (tier >= 2) {
-            androidx.compose.foundation.Canvas(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer { alpha = if (tier >= 3) 0.95f else 0.72f }
-            ) {
-                val cx = size.width * 0.36f
-                val cy = size.height * 0.45f
-                if (tier >= 3) {
-                    val auraR = (size.minDimension * (0.72f + tier * 0.14f)) * pulse
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                primaryColor.copy(alpha = if (tier >= 5) 0.42f else 0.30f),
-                                gradientColors.last().copy(alpha = 0.12f),
-                                Color.Transparent
-                            ),
-                            center = Offset(cx, cy),
-                            radius = auraR
-                        ),
-                        radius = auraR,
-                        center = Offset(cx, cy)
-                    )
-                }
-                if (tier >= 4) {
-                    val rayCount = if (tier >= 5) 10 else 6
-                    val rot = phase * (2f * kotlin.math.PI.toFloat())
-                    for (i in 0 until rayCount) {
-                        val ang = rot + i * (2f * kotlin.math.PI.toFloat() / rayCount)
-                        val rInner = 16.dp.toPx()
-                        val rOuter = (42.dp.toPx() + tier * 5.dp.toPx()) * pulse
-                        drawLine(
-                            color = gradientColors[i % gradientColors.size].copy(alpha = if (tier >= 5) 0.55f else 0.38f),
-                            start = Offset(cx + kotlin.math.cos(ang) * rInner, cy + kotlin.math.sin(ang) * rInner),
-                            end = Offset(cx + kotlin.math.cos(ang) * rOuter, cy + kotlin.math.sin(ang) * rOuter),
-                            strokeWidth = if (i % 2 == 0) 2.6.dp.toPx() else 1.4.dp.toPx()
-                        )
+        val dPx = digitPx.toPx().toInt().coerceAtLeast(2).toFloat()
+        val lPx = labelPx.toPx().toInt().coerceAtLeast(2).toFloat()
+        val padX = canvasPadX.toPx().toInt().toFloat()
+        val digitStartY = crownReserve.toPx().toInt().toFloat()
+        val plateTop = digitStartY - dPx * 1.5f
+        val plateLeft = (padX - dPx * 1.5f).coerceAtLeast(0f)
+        val plateW = (contentW.toPx() + dPx * 3f).coerceAtMost(size.width - plateLeft)
+        val plateH = dPx * 7f + 16.dp.toPx() + dPx * 2f
+
+        val outlineCol = Color(0xFF090512)
+        val animStep = (phase * 8f).toInt()
+        val shimmerCol = (phase * (numStr.length * 6 + 10)).toInt() - 4
+
+        fun drawPx(x: Float, y: Float, sz: Float, col: Color) {
+            drawRect(
+                color = col,
+                topLeft = Offset(x.toInt().toFloat(), y.toInt().toFloat()),
+                size = androidx.compose.ui.geometry.Size(sz, sz)
+            )
+        }
+
+        fun drawBitmap(
+            rows: List<String>,
+            ox: Float,
+            oy: Float,
+            sz: Float,
+            topCol: Color,
+            midCol: Color,
+            botCol: Color,
+            outline: Boolean = true,
+            shimmerOffsetX: Int? = null
+        ) {
+            if (outline) {
+                for (r in rows.indices) {
+                    val row = rows[r]
+                    for (c in row.indices) {
+                        if (row[c] != '1') continue
+                        val gx = ox + c * sz
+                        val gy = oy + r * sz
+                        drawPx(gx - sz, gy, sz, outlineCol)
+                        drawPx(gx + sz, gy, sz, outlineCol)
+                        drawPx(gx, gy - sz, sz, outlineCol)
+                        drawPx(gx, gy + sz, sz, outlineCol)
+                        drawPx(gx + sz, gy + sz, sz, outlineCol)
                     }
                 }
-                for (i in 0 until sparkCount) {
-                    val ang = phase * (2f * kotlin.math.PI.toFloat()) * (if (i % 2 == 0) 1f else -1f) +
-                        i * (2f * kotlin.math.PI.toFloat() / sparkCount)
-                    val rx = (size.width * 0.46f) + (i % 3) * 4.dp.toPx()
-                    val ry = (size.height * 0.48f) + (i % 2) * 5.dp.toPx()
-                    val sx = cx + kotlin.math.cos(ang) * rx
-                    val sy = cy + kotlin.math.sin(ang) * ry
-                    val sz = if (tier >= 5 && i % 2 == 0) 5.dp.toPx() else 3.5.dp.toPx()
-                    drawRect(
-                        color = gradientColors[i % gradientColors.size].copy(alpha = 0.92f),
-                        topLeft = Offset(sx - sz * 0.5f, sy - sz * 0.5f),
-                        size = androidx.compose.ui.geometry.Size(sz, sz)
+            }
+            for (r in rows.indices) {
+                val row = rows[r]
+                val bandCol = when {
+                    r <= 1 -> topCol
+                    r <= 4 -> midCol
+                    else -> botCol
+                }
+                for (c in row.indices) {
+                    if (row[c] != '1') continue
+                    val isGlint = shimmerOffsetX != null && (c + r) == shimmerOffsetX
+                    drawPx(
+                        ox + c * sz,
+                        oy + r * sz,
+                        sz,
+                        if (isGlint) Color.White else bandCol
                     )
                 }
             }
         }
 
-        Column(horizontalAlignment = Alignment.Start) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    val baseNumberStyle = TextStyle(
-                        fontFamily = ComboDisplayFamily,
-                        fontSize = numberSize,
-                        lineHeight = numberSize,
-                        letterSpacing = 2.sp
-                    )
-                    val outlineOffsets = listOf(
-                        Pair(-2.5.dp, -2.5.dp),
-                        Pair(2.5.dp, -2.5.dp),
-                        Pair(-2.5.dp, 2.5.dp),
-                        Pair(2.5.dp, 2.5.dp),
-                        Pair(0.dp, 3.dp)
-                    )
-                    for ((ox, oy) in outlineOffsets) {
-                        Text(
-                            text = "$comboCount",
-                            style = baseNumberStyle,
-                            color = Color(0xFF0A0514),
-                            modifier = Modifier.offset(x = ox, y = oy)
-                        )
-                    }
-                    Text(
-                        text = "$comboCount",
-                        style = baseNumberStyle.copy(
-                            brush = Brush.verticalGradient(gradientColors),
-                            shadow = Shadow(
-                                color = primaryColor.copy(alpha = 0.92f),
-                                offset = Offset(0f, 0f),
-                                blurRadius = (12f + tier * 5f)
-                            )
-                        )
-                    )
+        // Tier 4+: stepped pixel starburst rays behind badge
+        if (tier >= 4) {
+            val rayCenterX = plateLeft + plateW * 0.44f
+            val rayCenterY = digitStartY + dPx * 3.5f
+            val rayCount = if (tier >= 5) 10 else 6
+            for (i in 0 until rayCount) {
+                val ang = phase * (2f * kotlin.math.PI.toFloat()) + i * (2f * kotlin.math.PI.toFloat() / rayCount)
+                val rayCol = if (tier >= 5) rainbowSets[(i + animStep) % rainbowSets.size].second else primaryCol
+                for (step in 3..7) {
+                    val rx = rayCenterX + kotlin.math.cos(ang) * step * (dPx * 1.45f)
+                    val ry = rayCenterY + kotlin.math.sin(ang) * step * (dPx * 1.15f)
+                    drawPx(rx, ry, dPx, rayCol.copy(alpha = if (step % 2 == 0) 0.52f else 0.28f))
                 }
-
-                Text(
-                    text = "COMBO",
-                    style = TextStyle(
-                        fontFamily = ComboDisplayFamily,
-                        fontSize = if (tier >= 4) 26.sp else 24.sp,
-                        lineHeight = if (tier >= 4) 26.sp else 24.sp,
-                        letterSpacing = 1.5.sp,
-                        shadow = Shadow(
-                            color = if (tier >= 3) primaryColor.copy(alpha = 0.85f) else Color.Black,
-                            offset = Offset(1.5f, 1.5f),
-                            blurRadius = if (tier >= 3) 10f else 4f
-                        )
-                    ),
-                    color = if (tier >= 5) Color(0xFFFEF08A) else if (tier >= 4) Color(0xFFF5D0FE) else Color.White,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
             }
+        }
 
-            Spacer(Modifier.height(2.dp))
-            Box(
-                modifier = Modifier
-                    .width((136 + tier * 6).dp)
-                    .height(barHeight)
-                    .clip(RoundedCornerShape(barHeight / 2))
-                    .background(Color(0xCC0D0718))
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(comboTimerRatio.coerceIn(0f, 1f))
-                        .height(barHeight)
-                        .clip(RoundedCornerShape(barHeight / 2))
-                        .background(Brush.horizontalGradient(colors = gradientColors + Color.White))
-                )
+        // Tier 1+: stepped dark-purple arcade pixel backing plate with 1px inner rim & corner pixel studs
+        if (tier >= 1) {
+            val bUnit = dPx.coerceAtMost(4f)
+            drawRect(outlineCol, Offset(plateLeft - bUnit, plateTop), androidx.compose.ui.geometry.Size(plateW + bUnit * 2, plateH))
+            drawRect(outlineCol, Offset(plateLeft, plateTop - bUnit), androidx.compose.ui.geometry.Size(plateW, plateH + bUnit * 2))
+            drawRect(Color(0xE8130B24), Offset(plateLeft, plateTop), androidx.compose.ui.geometry.Size(plateW, plateH))
+            // Inner crisp pixel trim
+            val rimCol = if (tier >= 4) Color(0xFFFDE047) else primaryCol
+            drawRect(rimCol, Offset(plateLeft + bUnit, plateTop + bUnit), androidx.compose.ui.geometry.Size(plateW - bUnit * 2, bUnit))
+            drawRect(rimCol.copy(alpha = 0.72f), Offset(plateLeft + bUnit, plateTop + plateH - bUnit * 2), androidx.compose.ui.geometry.Size(plateW - bUnit * 2, bUnit))
+            drawRect(rimCol, Offset(plateLeft + bUnit, plateTop + bUnit), androidx.compose.ui.geometry.Size(bUnit, plateH - bUnit * 2))
+            drawRect(rimCol, Offset(plateLeft + plateW - bUnit * 2, plateTop + bUnit), androidx.compose.ui.geometry.Size(bUnit, plateH - bUnit * 2))
+            // 4 corner pixel studs
+            drawPx(plateLeft + bUnit, plateTop + bUnit, bUnit, Color.White)
+            drawPx(plateLeft + plateW - bUnit * 2, plateTop + bUnit, bUnit, Color.White)
+            drawPx(plateLeft + bUnit, plateTop + plateH - bUnit * 2, bUnit, highlightCol)
+            drawPx(plateLeft + plateW - bUnit * 2, plateTop + plateH - bUnit * 2, bUnit, highlightCol)
+        }
+
+        // Tier 2+: flickering pixel flames rising from top of the backing plate
+        if (tier >= 2) {
+            val flameCount = if (tier >= 5) 5 else if (tier >= 3) 4 else 3
+            val fPx = (dPx * 0.75f).toInt().coerceAtLeast(2).toFloat()
+            for (i in 0 until flameCount) {
+                val fx = plateLeft + (i + 0.5f) * (plateW / flameCount) - fPx * 2.5f
+                val fy = plateTop - fPx * 4.5f - if ((i + animStep) % 2 == 0) fPx else 0f
+                val sprite = if ((i + animStep) % 2 == 0) PixelFlame5x5A else PixelFlame5x5B
+                val fTop = if (tier >= 5) rainbowSets[(i + animStep) % rainbowSets.size].first else Color(0xFFFEF08A)
+                val fMid = if (tier >= 5) rainbowSets[(i + animStep) % rainbowSets.size].second else Color(0xFFFF6B35)
+                val fBot = if (tier >= 5) rainbowSets[(i + animStep) % rainbowSets.size].third else Color(0xFFDC2626)
+                drawBitmap(sprite, fx, fy, fPx, fTop, fMid, fBot, outline = true)
+            }
+        }
+
+        // Crisp integer-snapped 5x7 pixel combo digits with 3-band bevel & diagonal shimmer
+        var cursorX = padX
+        for (idx in numStr.indices) {
+            val glyph = PixelGlyphs5x7[numStr[idx]] ?: PixelGlyphs5x7['0']!!
+            val localShimmer = if (tier >= 1) shimmerCol - idx * 6 else null
+            drawBitmap(
+                rows = glyph,
+                ox = cursorX,
+                oy = digitStartY,
+                sz = dPx,
+                topCol = highlightCol,
+                midCol = primaryCol,
+                botCol = shadeCol,
+                outline = true,
+                shimmerOffsetX = localShimmer
+            )
+            cursorX += dPx * 6f
+        }
+
+        // Tier 4+: floating pixel crown centered above the digits
+        if (tier >= 4) {
+            val crownPx = (dPx * 0.85f).toInt().coerceAtLeast(2).toFloat()
+            val crownX = padX + (numStr.length * dPx * 6f - dPx - crownPx * 5f) * 0.5f
+            val crownY = plateTop - crownPx * 4.5f + if (animStep % 2 == 0) 0f else -crownPx * 0.5f
+            drawBitmap(
+                rows = PixelCrown5x4,
+                ox = crownX,
+                oy = crownY,
+                sz = crownPx,
+                topCol = Color(0xFFFFFBEB),
+                midCol = Color(0xFFFDE047),
+                botCol = Color(0xFFD97706),
+                outline = true
+            )
+        }
+
+        // Crisp pixel "COMBO" label aligned at the baseline beside the digits
+        val labelWord = "COMBO"
+        var lx = cursorX + 4.dp.toPx()
+        val ly = digitStartY + dPx * 7f - lPx * 7f
+        for (ch in labelWord) {
+            val glyph = PixelGlyphs5x7[ch] ?: continue
+            drawBitmap(
+                rows = glyph,
+                ox = lx,
+                oy = ly,
+                sz = lPx,
+                topCol = Color.White,
+                midCol = if (tier >= 4) Color(0xFFFDE047) else highlightCol,
+                botCol = primaryCol,
+                outline = true
+            )
+            lx += lPx * 6f
+        }
+
+        // Tier 3+: popping 8-bit cross-stars & orbiting pixel sparks
+        if (tier >= 3) {
+            val starCount = if (tier >= 5) 4 else 2
+            val sPx = (lPx * 0.9f).toInt().coerceAtLeast(2).toFloat()
+            for (k in 0 until starCount) {
+                val ang = phase * (2f * kotlin.math.PI.toFloat()) * (if (k % 2 == 0) 1f else -1f) +
+                    k * (2f * kotlin.math.PI.toFloat() / starCount)
+                val sx = (plateLeft + plateW * 0.5f) + kotlin.math.cos(ang) * (plateW * 0.56f)
+                val sy = (plateTop + plateH * 0.48f) + kotlin.math.sin(ang) * (plateH * 0.56f)
+                val sCol = if (tier >= 5) rainbowSets[(k + animStep) % rainbowSets.size].second else highlightCol
+                if ((animStep + k) % 2 == 0) {
+                    drawBitmap(PixelStar5x5, sx - sPx * 2f, sy - sPx * 2f, sPx, Color.White, sCol, primaryCol, outline = true)
+                } else {
+                    drawPx(sx, sy, dPx, Color.White)
+                }
+            }
+        }
+
+        // Segmented 14-block pixel countdown bar right below digits
+        val barTop = digitStartY + dPx * 7f + 6.dp.toPx()
+        val barLeft = padX
+        val segments = 14
+        val barUnit = 2.dp.toPx().toInt().coerceAtLeast(2).toFloat()
+        val barInnerW = (contentW.toPx()).coerceAtLeast(segments * 6f)
+        val segStep = (barInnerW / segments).toInt().coerceAtLeast(3).toFloat()
+        val segW = (segStep - barUnit).coerceAtLeast(2f)
+        val barW = segments * segStep - barUnit
+        val barH = if (tier >= 4) 8.dp.toPx() else 6.dp.toPx()
+        val filledSegments = (comboTimerRatio.coerceIn(0f, 1f) * segments).toInt().coerceIn(0, segments)
+
+        drawRect(outlineCol, Offset(barLeft - barUnit, barTop - barUnit), androidx.compose.ui.geometry.Size(barW + barUnit * 2, barH + barUnit * 2))
+        drawRect(Color(0xFF1A102B), Offset(barLeft, barTop), androidx.compose.ui.geometry.Size(barW, barH))
+        for (i in 0 until segments) {
+            val sx = barLeft + i * segStep
+            if (i < filledSegments) {
+                val segCol = if (tier >= 5) rainbowSets[(i + animStep) % rainbowSets.size].second else primaryCol
+                drawRect(segCol, Offset(sx, barTop), androidx.compose.ui.geometry.Size(segW, barH))
+                drawRect(Color.White.copy(alpha = 0.72f), Offset(sx, barTop), androidx.compose.ui.geometry.Size(segW, barUnit * 0.8f))
+            } else {
+                drawRect(Color(0xFF281A3E), Offset(sx, barTop), androidx.compose.ui.geometry.Size(segW, barH))
             }
         }
     }

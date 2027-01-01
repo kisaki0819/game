@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -166,6 +167,7 @@ fun LobbyScreen(
     val equipmentState by viewModel.equipmentState.collectAsStateWithLifecycle()
     val petProgressState by viewModel.petProgressState.collectAsStateWithLifecycle()
     val skillProgressState by viewModel.skillProgressState.collectAsStateWithLifecycle()
+    val heroSkinPrefs by viewModel.heroSkinPrefs.collectAsStateWithLifecycle()
     val redeemedCodes by viewModel.redeemedCodes.collectAsStateWithLifecycle()
     val celebrationEvent by viewModel.celebrationEvent.collectAsStateWithLifecycle()
     val claimedAchievementIds by viewModel.claimedAchievementIds.collectAsStateWithLifecycle()
@@ -219,9 +221,15 @@ fun LobbyScreen(
     var openPanel by remember { mutableStateOf<LobbyTab?>(null) }
     var selectedMode by remember { mutableStateOf(GameMode.ENDLESS) }
     var showKeybindEditor by remember { mutableStateOf(false) }
+    var showDiscardSaveConfirm by remember { mutableStateOf(false) }
 
-    BackHandler(enabled = showKeybindEditor || openPanel != null) {
+    LaunchedEffect(savedRun) {
+        if (savedRun == null) showDiscardSaveConfirm = false
+    }
+
+    BackHandler(enabled = showDiscardSaveConfirm || showKeybindEditor || openPanel != null) {
         when {
+            showDiscardSaveConfirm -> showDiscardSaveConfirm = false
             showKeybindEditor -> showKeybindEditor = false
             openPanel != null -> openPanel = null
         }
@@ -328,7 +336,10 @@ fun LobbyScreen(
                         },
                         onLaunch = { onStartGame(selectedMode, System.currentTimeMillis()) },
                         onResumeRun = { saved -> onResumeGame(saved) },
-                        onDiscardSave = { viewModel.clearSavedRun() }
+                        onDiscardSave = {
+                            lobbyAudio.onUiClick("tab")
+                            showDiscardSaveConfirm = true
+                        }
                     )
                 } else {
                     // Full-Width Sub-Screen Overlay when inspecting Camp Modules
@@ -345,6 +356,7 @@ fun LobbyScreen(
                         when (currentPanel) {
                             LobbyTab.HEROES -> HeroAndSkinPanel(
                                 profile = profile,
+                                heroSkinPrefs = heroSkinPrefs,
                                 onSelectHero = { viewModel.selectOrUnlockHero(it) },
                                 onSelectSkin = { viewModel.selectOrUnlockSkin(it) }
                             )
@@ -438,6 +450,80 @@ fun LobbyScreen(
                 onResetKeybinds = { viewModel.resetKeybinds() },
                 onDismiss = { showKeybindEditor = false }
             )
+        }
+
+        val pendingDiscardSave = savedRun
+        if (showDiscardSaveConfirm && pendingDiscardSave != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0xCC06040D))
+                    .consumeAllPointerEvents(),
+                contentAlignment = Alignment.Center
+            ) {
+                PixelRpgFrame(
+                    tier = RpgTier.CANVAS,
+                    borderColor = CrimsonMoon,
+                    accentStripeColor = CrimsonMoon,
+                    backgroundColor = Color(0xF6140D20),
+                    cutSize = 6.dp,
+                    showRivets = true,
+                    modifier = Modifier.widthIn(min = 300.dp, max = 440.dp).padding(horizontal = 16.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "⚠ 确认删除冒险存档？",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = CrimsonMoon,
+                            fontWeight = FontWeight.Black
+                        )
+                        Text(
+                            text = "当前存档：第 ${pendingDiscardSave.floor} 层 · ${pendingDiscardSave.gameMode.label}（${pendingDiscardSave.weapons.size} 把武器 / ${pendingDiscardSave.ownedRelicIds.size} 项增益）",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AmberGold,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "删除后无法找回当前局内进度，下次将重新从第 1 层开始挑战。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            RpgGameButton(
+                                onClick = {
+                                    lobbyAudio.onUiClick("tab")
+                                    showDiscardSaveConfirm = false
+                                },
+                                containerColor = Color(0xFF231D38),
+                                contentColor = TextPrimary,
+                                modifier = Modifier.weight(1f).height(44.dp).testTag("cancel_discard_save_button")
+                            ) {
+                                Text("取消", fontWeight = FontWeight.Bold)
+                            }
+                            RpgGameButton(
+                                onClick = {
+                                    lobbyAudio.onUiClick("tab")
+                                    showDiscardSaveConfirm = false
+                                    viewModel.clearSavedRun()
+                                },
+                                containerColor = CrimsonMoon,
+                                contentColor = Color.White,
+                                modifier = Modifier.weight(1f).height(44.dp).testTag("confirm_discard_save_button")
+                            ) {
+                                Text("确认删除", fontWeight = FontWeight.Black)
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         if (toast != null) {

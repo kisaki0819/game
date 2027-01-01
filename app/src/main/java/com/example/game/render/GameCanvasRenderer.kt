@@ -1870,7 +1870,9 @@ private fun DrawScope.drawProjectiles(
             BulletVisualKind.ENEMY_FIRE_BOMB,
             BulletVisualKind.BOSS_VOID_STAR -> true
             else -> false
-        }
+        } || p.motionKind == ProjectileMotionKind.ENEMY_BOOMERANG ||
+            p.motionKind == ProjectileMotionKind.SPIRAL_CURVE ||
+            p.motionKind == ProjectileMotionKind.SPLIT_BURST
 
         if (isLob) {
             val progress = (1f - (p.life / p.maxLife.coerceAtLeast(0.05f))).coerceIn(0f, 1f)
@@ -1907,6 +1909,35 @@ private fun DrawScope.drawProjectiles(
         }
         if (!powerSaveMode) {
             drawCircle(color = c.copy(alpha = 0.30f), radius = p.radius * 1.65f, center = Offset(p.x, p.y))
+        }
+        if (!p.fromPlayer && p.motionKind == ProjectileMotionKind.STUTTER_HOMING && !p.stutterTriggered) {
+            val age = (p.maxLife - p.life).coerceAtLeast(0f)
+            if (age >= 0.25f) {
+                val pulse = 0.55f + 0.45f * sin(t * 28f)
+                drawCircle(
+                    color = c.copy(alpha = 0.82f * pulse),
+                    radius = p.radius * (1.85f + 0.35f * pulse),
+                    center = Offset(p.x, p.y),
+                    style = Stroke(width = 2.2f)
+                )
+                val segs = 6
+                for (k in 1..segs) {
+                    val f = k.toFloat() / (segs + 1)
+                    val sx = p.x + (engine.playerX - p.x) * f
+                    val sy = p.y + (engine.playerY - p.y) * f
+                    drawCircle(color = c.copy(alpha = 0.28f * pulse), radius = 2.4f, center = Offset(sx, sy))
+                }
+            }
+        }
+        if (!p.fromPlayer && p.motionKind == ProjectileMotionKind.SPLIT_BURST && !p.splitTriggered && p.splitAtAge > 0f) {
+            val age = (p.maxLife - p.life).coerceAtLeast(0f)
+            val ratio = (1f - age / p.splitAtAge).coerceIn(0f, 1f)
+            drawCircle(
+                color = Color(0xFFFFE066).copy(alpha = 0.35f + (1f - ratio) * 0.55f),
+                radius = p.radius * (1.35f + ratio * 1.25f),
+                center = Offset(p.x, p.y),
+                style = Stroke(width = 2.2f)
+            )
         }
         val aspect = sprite.width.toFloat() / sprite.height.coerceAtLeast(1).toFloat()
         val drawH = (p.radius * 2.75f).coerceIn(18f, 44f)

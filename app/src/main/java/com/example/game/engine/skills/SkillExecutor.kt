@@ -29,7 +29,7 @@ object SkillExecutor {
     fun execute(engine: RoguelikeEngine, skill: SkillSpec, isSlot2: Boolean) {
         val glow = HeroCatalog.skinById(engine.skinId).palette.glow
         val accent = skill.accentColor.toArgb()
-        val atkMult = engine.totalAtkMultiplierInternal()
+        val atkMult = engine.totalAtkMultiplierInternal() * engine.skillCritDmgMultiplierInternal()
 
         fun setActive(duration: Float) {
             if (isSlot2) {
@@ -279,7 +279,6 @@ object SkillExecutor {
                 val healHp = min(engine.maxHp - engine.hp, 32 + hits * 14)
                 if (healHp > 0) engine.hp += healHp
                 engine.shield = min(engine.maxShield, engine.shield + (engine.maxShield * 0.50f).toInt())
-                engine.energy = min(engine.maxEnergy, engine.energy + 35 + hits * 6)
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle, 340f, 0xFFFF2E63.toInt(), 0.46f, 0.46f))
                 engine.slashArcs.add(SlashArc(engine.playerX, engine.playerY, engine.playerAimAngle + PI.toFloat(), 265f, 0xFFFFB830.toInt(), 0.40f, 0.40f))
                 engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 360f, 0xFFFF2E63.toInt(), 0xFFFFB830.toInt(), SkillFxTheme.BLOOD_MOON, isUltimate = true, skillName = skill.name)
@@ -368,7 +367,6 @@ object SkillExecutor {
                     engine.lightningBolts.add(LightningBoltFx(enemy.x, enemy.y - 260f, enemy.x, enemy.y, 0xFFC084FC.toInt(), 0.45f))
                     hitCount++
                 }
-                engine.energy = min(engine.maxEnergy, engine.energy + 35)
                 engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 340f, 0xFFC084FC.toInt(), 0xFF38BDF8.toInt(), SkillFxTheme.THUNDER_STORM, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(15f)
                 engine.showBannerInternal("九霄神雷 天罚轰击 $hitCount 敌！")
@@ -567,7 +565,6 @@ object SkillExecutor {
                         )
                     )
                 }
-                engine.energy = min(engine.maxEnergy, engine.energy + 60)
                 engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 410f, 0xFFFFB830.toInt(), 0xFFFF4D6D.toInt(), SkillFxTheme.FIRE_NOVA, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(20f)
                 engine.showBannerInternal("超新星轨道天罚！十连核爆 清弹$cleared！")
@@ -595,10 +592,10 @@ object SkillExecutor {
                         engine.lightningBolts.add(LightningBoltFx(engine.playerX, engine.playerY, enemy.x, enemy.y, 0xFFE879F9.toInt(), 0.42f))
                     }
                 }
-                engine.energy = min(engine.maxEnergy, engine.energy + 45)
+                engine.shield = min(engine.maxShield, engine.shield + (engine.maxShield * 0.35f).toInt())
                 engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 290f, 0xFFC084FC.toInt(), 0xFF67E8F9.toInt(), SkillFxTheme.STARLIGHT_MATRIX, isUltimate = false, skillName = skill.name)
                 engine.addImpactShakeInternal(14f)
-                engine.showBannerInternal("星辰脉冲矩阵！星能涌动！")
+                engine.showBannerInternal("星辰脉冲矩阵！星盾护体！")
             }
 
             "sk_nova_akashic_galaxy" -> {
@@ -606,7 +603,6 @@ object SkillExecutor {
                 engine.invulnTimer = max(engine.invulnTimer, 1.5f)
                 val cleared = clearEnemyBullets()
                 engine.shield = engine.maxShield
-                engine.energy = min(engine.maxEnergy, engine.energy + 90)
                 val cx = engine.playerX
                 val cy = engine.playerY
                 val dmg = (340 * atkMult).toInt()
@@ -638,7 +634,7 @@ object SkillExecutor {
                 engine.slashArcs.add(SlashArc(cx, cy, 0f, 360f, 0xFFE879F9.toInt(), 0.55f, 0.55f))
                 engine.spawnSkillCastVfxInternal(cx, cy, 430f, 0xFFE879F9.toInt(), 0xFF67E8F9.toInt(), SkillFxTheme.STARLIGHT_MATRIX, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(20f)
-                engine.showBannerInternal("阿卡西终焉星河！清弹$cleared 满盾回蓝！")
+                engine.showBannerInternal("阿卡西终焉星河！清弹$cleared 满盾！")
             }
 
             "sk_lilith_crimson_thorns" -> {

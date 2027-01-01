@@ -154,7 +154,7 @@ object SkillCatalog {
         SkillSpec(
             id = "sk_blood_moon",
             name = "血月降临",
-            desc = "【奥义】双层360°血镰灭世横扫并射出16道穿透血月刃，清弹回血并暴充能量！",
+            desc = "【奥义】双层360°血镰灭世横扫并射出16道穿透血月刃，清弹回血并开启4秒强效吸血！",
             cooldown = 24.0f,
             rarity = SkillRarity.SIGNATURE,
             accentColor = Color(0xFFFF1E56),
@@ -188,7 +188,7 @@ object SkillCatalog {
         SkillSpec(
             id = "sk_thunder_emperor",
             name = "九霄神雷",
-            desc = "召唤雷帝天罚轰击全屏所有敌人，触发连锁电弧并大幅恢复能量！",
+            desc = "召唤雷帝天罚轰击全屏所有敌人，触发连锁电弧并造成高额雷击伤害！",
             cooldown = 11.0f,
             rarity = SkillRarity.EPIC,
             accentColor = Color(0xFFC084FC),
@@ -270,7 +270,7 @@ object SkillCatalog {
         SkillSpec(
             id = "sk_lumina_supernova_strike",
             name = "超新星轨道天罚",
-            desc = "【露米娜神话奥义】清空敌方弹幕，倾泻10发巨型越障超新星核爆并开启6秒零耗蓝暴走！",
+            desc = "【露米娜神话奥义】清空敌方弹幕，倾泻10发巨型越障超新星核爆并开启6秒武器零蓝耗超频暴走！",
             cooldown = 29.0f,
             rarity = SkillRarity.MYTHIC,
             accentColor = Color(0xFFFFB830),
@@ -282,7 +282,7 @@ object SkillCatalog {
         SkillSpec(
             id = "sk_nova_astral_matrix",
             name = "星辰脉冲矩阵",
-            desc = "【诺瓦专属】引爆12道环绕奥术星芒并降下雷电链轰击，大幅回复星能。",
+            desc = "【诺瓦专属】引爆12道环绕奥术星芒并降下雷电链轰击，同时回复35%护盾。",
             cooldown = 10.5f,
             rarity = SkillRarity.LEGENDARY,
             accentColor = Color(0xFFC084FC),
@@ -294,7 +294,7 @@ object SkillCatalog {
         SkillSpec(
             id = "sk_nova_akashic_galaxy",
             name = "阿卡西终焉星河",
-            desc = "【诺瓦神话奥义】抹除弹幕并展开星河矩阵，全屏紫雷连锁轰炸、聚怪坍缩并回满能量与护盾！",
+            desc = "【诺瓦神话奥义】抹除弹幕并展开星河矩阵，全屏紫雷连锁轰炸、聚怪坍缩并回满护盾！",
             cooldown = 30.0f,
             rarity = SkillRarity.MYTHIC,
             accentColor = Color(0xFFE879F9),

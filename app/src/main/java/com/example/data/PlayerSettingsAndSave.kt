@@ -146,6 +146,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     private val claimedAchKey = "claimed_ach_$userId"
     private val petProgressKey = "pet_progress_$userId"
     private val skillProgressKey = "skill_progress_$userId"
+    private val heroSkinPrefsKey = "hero_skin_prefs_$userId"
     private val redeemedCodesKey = "redeemed_codes_$userId"
 
     private val _settings = MutableStateFlow(loadSettings())
@@ -166,6 +167,9 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     private val _skillProgressState = MutableStateFlow(loadSkillProgress())
     val skillProgressState: StateFlow<SkillProgressState> = _skillProgressState.asStateFlow()
 
+    private val _heroSkinPrefs = MutableStateFlow(loadHeroSkinPrefs())
+    val heroSkinPrefs: StateFlow<HeroSkinPrefsState> = _heroSkinPrefs.asStateFlow()
+
     private val _redeemedCodes = MutableStateFlow(loadRedeemedCodes())
     val redeemedCodes: StateFlow<Set<String>> = _redeemedCodes.asStateFlow()
 
@@ -179,6 +183,41 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     private fun loadRedeemedCodes(): Set<String> {
         val raw = prefs.getString(redeemedCodesKey, null) ?: return emptySet()
         return runCatching { JSONArray(raw).toStringList().toSet() }.getOrDefault(emptySet())
+    }
+
+    fun updateHeroSkinPrefs(transform: (HeroSkinPrefsState) -> HeroSkinPrefsState) {
+        val next = transform(_heroSkinPrefs.value)
+        _heroSkinPrefs.value = next
+        persistHeroSkinPrefs(next)
+    }
+
+    private fun persistHeroSkinPrefs(prefsState: HeroSkinPrefsState) {
+        val obj = JSONObject().apply {
+            val mapObj = JSONObject()
+            for ((k, v) in prefsState.equippedSkinByHero) {
+                if (k.isNotBlank() && v.isNotBlank()) mapObj.put(k, v)
+            }
+            put("equippedSkinByHero", mapObj)
+        }
+        prefs.edit().putString(heroSkinPrefsKey, obj.toString()).apply()
+    }
+
+    private fun loadHeroSkinPrefs(): HeroSkinPrefsState {
+        val raw = prefs.getString(heroSkinPrefsKey, null) ?: return HeroSkinPrefsState()
+        return runCatching {
+            val o = JSONObject(raw)
+            val eqObj = o.optJSONObject("equippedSkinByHero")
+            val map = mutableMapOf<String, String>()
+            if (eqObj != null) {
+                val keys = eqObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = eqObj.optString(k, "")
+                    if (k.isNotBlank() && v.isNotBlank()) map[k] = v
+                }
+            }
+            HeroSkinPrefsState(equippedSkinByHero = map)
+        }.getOrDefault(HeroSkinPrefsState())
     }
 
     fun updateSkillProgress(transform: (SkillProgressState) -> SkillProgressState) {
@@ -707,6 +746,27 @@ data class SkillProgressState(
             spec.slotType == com.example.game.catalog.SkillSlotType.ULTIMATE &&
             com.example.game.catalog.SkillCatalog.canHeroEquip(spec, heroId)
         ) spec else com.example.game.catalog.SkillCatalog.defaultSkill2ForHero(heroId)
+    }
+}
+
+data class HeroSkinPrefsState(
+    val equippedSkinByHero: Map<String, String> = emptyMap()
+) {
+    fun equippedSkinIdFor(
+        heroId: String,
+        unlockedSkinIds: Collection<String>,
+        fallbackCurrentSkinId: String? = null
+    ): String {
+        val saved = equippedSkinByHero[heroId]
+        if (saved != null &&
+            saved in unlockedSkinIds &&
+            com.example.game.catalog.HeroCatalog.skinById(saved).heroId == heroId
+        ) return saved
+        if (fallbackCurrentSkinId != null &&
+            fallbackCurrentSkinId in unlockedSkinIds &&
+            com.example.game.catalog.HeroCatalog.skinById(fallbackCurrentSkinId).heroId == heroId
+        ) return fallbackCurrentSkinId
+        return com.example.game.catalog.HeroCatalog.defaultSkinForHero(heroId).id
     }
 }
 

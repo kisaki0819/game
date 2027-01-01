@@ -145,7 +145,11 @@ enum class ProjectileMotionKind {
     SINE_WAVE,
     BOOMERANG,
     LOB_ARC,
-    TERRAIN_CRYSTAL
+    TERRAIN_CRYSTAL,
+    SPIRAL_CURVE,
+    STUTTER_HOMING,
+    ENEMY_BOOMERANG,
+    SPLIT_BURST
 }
 
 enum class BulletVisualKind {
@@ -232,7 +236,14 @@ data class Projectile(
     val waveAmplitude: Float = 0f,
     val explosionRadius: Float = 0f,
     val hitIds: MutableSet<Int> = HashSet(),
-    val visualKind: BulletVisualKind = if (fromPlayer) BulletVisualKind.PLASMA_BOLT else BulletVisualKind.ENEMY_HEX_SKULL
+    val visualKind: BulletVisualKind = if (fromPlayer) BulletVisualKind.PLASMA_BOLT else BulletVisualKind.ENEMY_HEX_SKULL,
+    val curveRate: Float = 0f,
+    val stutterDelay: Float = 0f,
+    var stutterTriggered: Boolean = false,
+    val splitAtAge: Float = 0f,
+    val splitCount: Int = 0,
+    var splitTriggered: Boolean = false,
+    val burstSpeed: Float = 0f
 )
 
 enum class BossTelegraphKind {
