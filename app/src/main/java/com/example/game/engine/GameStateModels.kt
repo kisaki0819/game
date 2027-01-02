@@ -182,7 +182,17 @@ object HeroPoseMapper {
         "lumina_solar_seraph" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
         "nova_aurora_saint" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
         "nova_celestial_sovereign" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
-        "lilith_crimson_empress" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4)
+        "lilith_crimson_empress" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "iceya_cyber_ronin" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "lumina_phantom_rose" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "nova_dream_witch" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "lilith_abyss_bride" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "kuroha_default" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "kuroha_neon_fox" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "kuroha_thunder_empress" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "seraphina_default" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "seraphina_star_choir" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4),
+        "seraphina_dawn_valkyrie" to HeroPoseProfile(idleFrame = 0, runFrame = 2, dashFrame = 2, attackFrame = 3, skill1Frame = 1, skill2Frame = 4)
     )
 
     fun profileFor(skinId: String): HeroPoseProfile = profiles[skinId] ?: legacyDefault
@@ -338,6 +348,16 @@ data class UltimateCutInFx(
     val maxLife: Float
 )
 
+enum class SignatureSpecialTag {
+    NONE,
+    LUMINA_OVERHEAT_FINISHER,
+    NOVA_STAR_MARK,
+    LILITH_BOOMERANG_SCYTHE,
+    KUROHA_THUNDER_KUNAI,
+    SERAPHINA_HOLY_LIGHT,
+    SERAPHINA_HOLY_CHARGED
+}
+
 data class Projectile(
     var x: Float,
     var y: Float,
@@ -376,7 +396,8 @@ data class Projectile(
     var splitTriggered: Boolean = false,
     val burstSpeed: Float = 0f,
     var bouncesRemaining: Int = 0,
-    val overcritTier: Int = 0
+    val overcritTier: Int = 0,
+    val signatureTag: SignatureSpecialTag = SignatureSpecialTag.NONE
 )
 
 enum class BossTelegraphKind {
@@ -558,7 +579,9 @@ data class EnemyEntity(
     var lastNavY: Float = y,
     var navSign: Float = 1f,
     var vulnerableTimer: Float = 0f,
-    var vulnerablePct: Float = 0f
+    var vulnerablePct: Float = 0f,
+    var starMarks: Int = 0,
+    var thunderMarks: Int = 0
 )
 
 data class PetRuntime(

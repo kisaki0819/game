@@ -50,10 +50,19 @@ enum class EnemyKind {
     ELITE_VENOM_MATRIARCH,
     ELITE_SOLAR_INQUISITOR,
     ELITE_STORM_VALKYRIE,
-    // Sovereign Overlord Bosses (Campaign F8 & Endless F10/F20/F30...)
+    // Sovereign Overlord Bosses (Campaign F8 & Endless F10/F20/F30/F40...)
     OVERLORD_SERAPH_AURELIA,
     OVERLORD_ABYSS_SELENE,
-    OVERLORD_ASTRAL_CHRONOS
+    OVERLORD_ASTRAL_CHRONOS,
+    // v1.4 New Monsters, Elite Bosses & Sovereign Overlord
+    TENTACLE_HORROR,
+    CRYSTAL_MIMIC,
+    PLASMA_JELLYFISH,
+    CLOCKWORK_SCARAB,
+    PHANTOM_LANTERN,
+    ELITE_CRYSTAL_DUCHESS,
+    ELITE_BLOOD_ALCHEMIST,
+    OVERLORD_PHANTOM_NYX
 }
 
 /**
@@ -243,6 +252,14 @@ object PixelSpriteAtlas {
             EnemyKind.OVERLORD_SERAPH_AURELIA -> R.drawable.sprite_overlord_aurelia
             EnemyKind.OVERLORD_ABYSS_SELENE -> R.drawable.sprite_overlord_selene
             EnemyKind.OVERLORD_ASTRAL_CHRONOS -> R.drawable.sprite_overlord_chronos
+            EnemyKind.TENTACLE_HORROR -> R.drawable.sprite_enemy_tentacle
+            EnemyKind.CRYSTAL_MIMIC -> R.drawable.sprite_enemy_mimic
+            EnemyKind.PLASMA_JELLYFISH -> R.drawable.sprite_enemy_jellyfish
+            EnemyKind.CLOCKWORK_SCARAB -> R.drawable.sprite_enemy_scarab
+            EnemyKind.PHANTOM_LANTERN -> R.drawable.sprite_enemy_lantern
+            EnemyKind.ELITE_CRYSTAL_DUCHESS -> R.drawable.sprite_elite_crystal_duchess
+            EnemyKind.ELITE_BLOOD_ALCHEMIST -> R.drawable.sprite_elite_blood_alchemist
+            EnemyKind.OVERLORD_PHANTOM_NYX -> R.drawable.sprite_overlord_nyx
         }
         return loadDrawable(resId)
     }

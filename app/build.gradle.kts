@@ -20,9 +20,9 @@ android {
     val resolvedVersionCode =
       providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: (1 + ciRunNumber)
     versionCode = resolvedVersionCode.coerceAtLeast(36)
-    val patchVersion = (ciRunNumber - 35).coerceAtLeast(0)
+    val patchVersion = (ciRunNumber - 55).coerceAtLeast(0)
     versionName =
-      providers.environmentVariable("APP_VERSION_NAME").orNull ?: "1.3.$patchVersion"
+      providers.environmentVariable("APP_VERSION_NAME").orNull ?: "1.4.$patchVersion"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

@@ -8,6 +8,7 @@ import com.example.game.engine.LightningBoltFx
 import com.example.game.engine.Projectile
 import com.example.game.engine.ProjectileMotionKind
 import com.example.game.engine.RoguelikeEngine
+import com.example.game.engine.SignatureSpecialTag
 import com.example.game.engine.SkillFxTheme
 import com.example.game.engine.SlashArc
 import kotlin.math.PI
@@ -1029,6 +1030,226 @@ object SkillExecutor {
                 engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 430f, accent, 0xFF67E8F9.toInt(), SkillFxTheme.VOID_SINGULARITY, isUltimate = true, skillName = skill.name)
                 engine.addImpactShakeInternal(20f)
                 engine.showBannerInternal("万象星穹风暴！24道三元星爆 全屏易伤30% 攻击+30%")
+            }
+
+            // --- v1.4 KUROHA & SERAPHINA SIGNATURE + EXCLUSIVE SKILLS ---
+            "sk_kuroha_shadow_step" -> {
+                setActive(0.8f)
+                engine.invulnTimer = max(engine.invulnTimer, 0.65f)
+                engine.dashDirX = cos(engine.playerAimAngle)
+                engine.dashDirY = sin(engine.playerAimAngle)
+                engine.dashActiveTimer = 0.22f
+                val dmg = (94 * atkMult).toInt()
+                for (i in -3..3) {
+                    val a = engine.playerAimAngle + i * 0.14f
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX, y = engine.playerY,
+                            vx = cos(a) * 860f, vy = sin(a) * 860f,
+                            radius = 12f, damage = dmg, fromPlayer = true,
+                            colorHex = 0xFFC084FC.toInt(), life = 0.72f, piercing = true,
+                            chainLightning = true, crit = i == 0,
+                            visualKind = BulletVisualKind.SHURIKEN_STAR,
+                            signatureTag = SignatureSpecialTag.KUROHA_THUNDER_KUNAI
+                        )
+                    )
+                }
+                engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 210f, (108 * atkMult).toInt(), 0xFFC084FC.toInt(), true)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 230f, 0xFFC084FC.toInt(), 0xFFFF88B8.toInt(), SkillFxTheme.THUNDER_STORM, isUltimate = false, skillName = skill.name)
+                engine.addImpactShakeInternal(11f)
+                engine.showBannerInternal("影袭雷闪！7枚雷苦无突袭")
+            }
+
+            "sk_kuroha_raijin_dance" -> {
+                setActive(5.0f)
+                engine.invulnTimer = max(engine.invulnTimer, 0.95f)
+                val cleared = clearEnemyBullets(360f)
+                val dmg = (178 * atkMult).toInt()
+                for (k in 0 until 20) {
+                    val a = k * (PI.toFloat() * 2f / 20f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX + cos(a) * 22f, y = engine.playerY + sin(a) * 22f,
+                            vx = cos(a) * 840f, vy = sin(a) * 840f,
+                            radius = 13f, damage = dmg, fromPlayer = true,
+                            colorHex = if (k % 2 == 0) 0xFFE879F9.toInt() else 0xFF38BDF8.toInt(),
+                            life = 1.05f, piercing = true, chainLightning = true, crit = true,
+                            motionKind = ProjectileMotionKind.WALL_BOUNCE, bouncesRemaining = 1,
+                            visualKind = BulletVisualKind.SHURIKEN_STAR,
+                            signatureTag = SignatureSpecialTag.KUROHA_THUNDER_KUNAI
+                        )
+                    )
+                }
+                engine.damageEnemiesInRadiusInternal(engine.playerX, engine.playerY, 320f, (210 * atkMult).toInt(), 0xFFE879F9.toInt(), true)
+                for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp > 0 && hypot(enemy.x - engine.playerX, enemy.y - engine.playerY) <= 320f) {
+                        engine.lightningBolts.add(LightningBoltFx(enemy.x, enemy.y - 220f, enemy.x, enemy.y, 0xFFC084FC.toInt(), 0.40f))
+                    }
+                }
+                engine.applySkillBuffsInternal(fireRateDur = 5.0f, fireRatePct = 0.30f)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 360f, 0xFFE879F9.toInt(), 0xFF38BDF8.toInt(), SkillFxTheme.THUNDER_STORM, isUltimate = true, skillName = skill.name)
+                engine.addImpactShakeInternal(17f)
+                engine.showBannerInternal("鸣神雷樱舞！20枚弹墙苦无 清弹$cleared 攻速+30%")
+            }
+
+            "sk_kuroha_thunder_seal" -> {
+                setActive(6.5f)
+                engine.applySkillBuffsInternal(fireRateDur = 6.5f, fireRatePct = 0.40f, critDur = 6.5f, critPct = 0.28f, moveDur = 6.5f, movePct = 0.24f)
+                val dmg = (106 * atkMult).toInt()
+                for (k in 0 until 6) {
+                    val a = engine.playerAimAngle + k * (PI.toFloat() * 2f / 6f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX, y = engine.playerY,
+                            vx = cos(a) * 820f, vy = sin(a) * 820f,
+                            radius = 12f, damage = dmg, fromPlayer = true,
+                            colorHex = accent, life = 0.85f, piercing = true, frost = true, chainLightning = true, crit = true,
+                            visualKind = BulletVisualKind.SHURIKEN_STAR,
+                            signatureTag = SignatureSpecialTag.KUROHA_THUNDER_KUNAI
+                        )
+                    )
+                }
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 260f, accent, 0xFF67E8F9.toInt(), SkillFxTheme.THUNDER_STORM, isUltimate = false, skillName = skill.name)
+                engine.addImpactShakeInternal(10f)
+                engine.showBannerInternal("雷樱超频印！攻速+40% 暴击+28% 移速+24%")
+            }
+
+            "sk_kuroha_storm_clone" -> {
+                setActive(3.5f)
+                engine.invulnTimer = max(engine.invulnTimer, 1.3f)
+                val cleared = clearEnemyBullets()
+                val kunaiDmg = (212 * atkMult).toInt()
+                for (k in 0 until 24) {
+                    val a = k * (PI.toFloat() * 2f / 24f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX + cos(a) * 24f, y = engine.playerY + sin(a) * 24f,
+                            vx = cos(a) * 880f, vy = sin(a) * 880f,
+                            radius = 14f, damage = kunaiDmg, fromPlayer = true,
+                            colorHex = if (k % 2 == 0) 0xFF38BDF8.toInt() else 0xFFC084FC.toInt(),
+                            life = 1.25f, piercing = true, chainLightning = true, crit = true,
+                            motionKind = ProjectileMotionKind.WALL_BOUNCE, bouncesRemaining = 1,
+                            visualKind = BulletVisualKind.SHURIKEN_STAR,
+                            signatureTag = SignatureSpecialTag.KUROHA_THUNDER_KUNAI
+                        )
+                    )
+                }
+                val stormDmg = (265 * atkMult).toInt()
+                for (enemy in engine.enemies.toList()) {
+                    if (enemy.hp <= 0) continue
+                    engine.applyDamageToEnemyInternal(
+                        enemy = enemy, dmg = stormDmg, isCrit = true, frost = true, ignite = false, vampiric = false,
+                        hitAngle = atan2(enemy.y - engine.playerY, enemy.x - engine.playerX), knockForce = 220f, accentColorHex = accent
+                    )
+                    engine.lightningBolts.add(LightningBoltFx(enemy.x, enemy.y - 260f, enemy.x, enemy.y, accent, 0.48f))
+                }
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 410f, accent, 0xFFE879F9.toInt(), SkillFxTheme.THUNDER_STORM, isUltimate = true, skillName = skill.name)
+                engine.addImpactShakeInternal(19f)
+                engine.showBannerInternal("岚影分身阵！清弹$cleared 24枚雷苦无+全屏紫雷")
+            }
+
+            "sk_seraphina_hymn_barrier" -> {
+                setActive(5.5f)
+                val cleared = clearEnemyBullets(300f)
+                val heal = min(engine.maxHp - engine.hp, (engine.maxHp * 0.20f).toInt().coerceAtLeast(18))
+                engine.hp += heal
+                engine.shield = min(engine.maxShield, engine.shield + (engine.maxShield * 0.55f).toInt())
+                val dmg = (88 * atkMult).toInt()
+                for (k in 0 until 8) {
+                    val a = k * (PI.toFloat() * 2f / 8f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX, y = engine.playerY,
+                            vx = cos(a) * 690f, vy = sin(a) * 690f,
+                            radius = 12f, damage = dmg, fromPlayer = true,
+                            colorHex = 0xFFFFD166.toInt(), life = 1.15f, homing = true, crit = k % 2 == 0,
+                            motionKind = ProjectileMotionKind.HOMING,
+                            visualKind = BulletVisualKind.ARCANE_STAR
+                        )
+                    )
+                }
+                engine.applySkillBuffsInternal(drDur = 5.5f, drPct = 0.25f)
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 300f, 0xFFFFD166.toInt(), 0xFF7DD3FC.toInt(), SkillFxTheme.STARLIGHT_MATRIX, isUltimate = false, skillName = skill.name)
+                engine.addImpactShakeInternal(8f)
+                engine.showBannerInternal("圣咏庇护曲！清弹$cleared 血+$heal 护盾+55% 减伤25%")
+            }
+
+            "sk_seraphina_heaven_judgment" -> {
+                setActive(5.5f)
+                val cleared = clearEnemyBullets()
+                val heal = min(engine.maxHp - engine.hp, (engine.maxHp * 0.40f).toInt().coerceAtLeast(32))
+                engine.hp += heal
+                engine.shield = engine.maxShield
+                val marked = engine.applyEnemyVulnerabilityInternal(Float.MAX_VALUE, 0.28f, 5.5f)
+                val dmg = (192 * atkMult).toInt()
+                for (k in 0 until 12) {
+                    val a = engine.playerAimAngle + k * (PI.toFloat() * 2f / 12f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX + cos(a) * 26f, y = engine.playerY + sin(a) * 26f,
+                            vx = cos(a) * 1020f, vy = sin(a) * 1020f,
+                            radius = 15f, damage = dmg, fromPlayer = true,
+                            colorHex = 0xFFFFE58F.toInt(), life = 0.85f, piercing = true, isLaser = true, crit = true,
+                            visualKind = BulletVisualKind.RAIL_LANCE,
+                            signatureTag = SignatureSpecialTag.SERAPHINA_HOLY_CHARGED
+                        )
+                    )
+                }
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 390f, 0xFFFFE58F.toInt(), 0xFF67E8F9.toInt(), SkillFxTheme.STARLIGHT_MATRIX, isUltimate = true, skillName = skill.name)
+                engine.addImpactShakeInternal(17f)
+                engine.showBannerInternal("天堂审判乐章！清弹$cleared 满盾 血+$heal 易伤$marked 敌")
+            }
+
+            "sk_seraphina_angel_chorus" -> {
+                setActive(3.0f)
+                val gained = engine.restoreManaInternal(85)
+                val heal = min(engine.maxHp - engine.hp, (engine.maxHp * 0.20f).toInt().coerceAtLeast(20))
+                engine.hp += heal
+                engine.shield = min(engine.maxShield, engine.shield + (engine.maxShield * 0.35f).toInt())
+                engine.reduceOtherSkillCooldownInternal(isSlot2, 3.0f)
+                val dmg = (96 * atkMult).toInt()
+                for (k in 0 until 6) {
+                    val a = engine.playerAimAngle + k * (PI.toFloat() * 2f / 6f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX, y = engine.playerY,
+                            vx = cos(a) * 720f, vy = sin(a) * 720f,
+                            radius = 12f, damage = dmg, fromPlayer = true,
+                            colorHex = accent, life = 1.15f, homing = true, crit = k % 2 == 0,
+                            motionKind = ProjectileMotionKind.HOMING,
+                            visualKind = BulletVisualKind.ARCANE_STAR
+                        )
+                    )
+                }
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 270f, accent, 0xFFFFD166.toInt(), SkillFxTheme.STARLIGHT_MATRIX, isUltimate = false, skillName = skill.name)
+                engine.showBannerInternal("圣翼颂歌！蓝+$gained 血+$heal 盾+35% 另槽冷却-3.0秒")
+            }
+
+            "sk_seraphina_divine_cathedral" -> {
+                setActive(8.0f)
+                val cleared = clearEnemyBullets()
+                engine.invulnTimer = max(engine.invulnTimer, 1.4f)
+                val heal = min(engine.maxHp - engine.hp, (engine.maxHp * 0.55f).toInt().coerceAtLeast(45))
+                engine.hp += heal
+                engine.shield = engine.maxShield
+                engine.applySkillBuffsInternal(drDur = 8.0f, drPct = 0.35f, atkDur = 8.0f, atkPct = 0.25f)
+                val dmg = (224 * atkMult).toInt()
+                for (k in 0 until 16) {
+                    val a = engine.playerAimAngle + k * (PI.toFloat() * 2f / 16f)
+                    engine.projectiles.add(
+                        Projectile(
+                            x = engine.playerX + cos(a) * 28f, y = engine.playerY + sin(a) * 28f,
+                            vx = cos(a) * 1060f, vy = sin(a) * 1060f,
+                            radius = 16f, damage = dmg, fromPlayer = true,
+                            colorHex = 0xFFFFD166.toInt(), life = 0.90f, piercing = true, isLaser = true, crit = true,
+                            visualKind = BulletVisualKind.RAIL_LANCE,
+                            signatureTag = SignatureSpecialTag.SERAPHINA_HOLY_CHARGED
+                        )
+                    )
+                }
+                engine.spawnSkillCastVfxInternal(engine.playerX, engine.playerY, 430f, 0xFFFFD166.toInt(), 0xFF7DD3FC.toInt(), SkillFxTheme.STARLIGHT_MATRIX, isUltimate = true, skillName = skill.name)
+                engine.addImpactShakeInternal(19f)
+                engine.showBannerInternal("晨曦圣殿降临！清弹$cleared 满盾 血+$heal 减伤35%+攻击力25%")
             }
         }
     }

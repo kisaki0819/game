@@ -629,15 +629,23 @@ private fun CampHomeScene(
     val skill1Icon = remember { PixelSpriteAtlas.hudIcon("btn_skill1") }
     val skill2Icon = remember { PixelSpriteAtlas.hudIcon("btn_skill2") }
 
-    val petBonusShield = if (pet.abilityType == PetAbilityType.INTERCEPT_LASER && petLevel > 1) (petLevel - 1) * 3 else 0
+    val petBonusShield = when {
+        pet.abilityType == PetAbilityType.HOLY_HEAL_HYMN -> 12 + (petLevel - 1) * 2
+        pet.abilityType == PetAbilityType.INTERCEPT_LASER && petLevel > 1 -> (petLevel - 1) * 3
+        else -> 0
+    }
     val petBonusCrit = if (pet.abilityType == PetAbilityType.SHADOW_CLAW) 0.08f + (petLevel - 1) * 0.007f else 0f
     val petBonusAtkPct = if (pet.abilityType == PetAbilityType.CRIMSON_BREATH) 12f + (petLevel - 1) * 1.1f else 0f
+    val petCdrPct = if (pet.abilityType == PetAbilityType.FROST_FOXFIRE) 8f + (petLevel - 1) * 0.8f else 0f
+    val petEnergyRegenPct = if (pet.abilityType == PetAbilityType.HOLY_HEAL_HYMN) 18f + (petLevel - 1) * 1.5f else 0f
     val totalHp = hero.baseHp + metaBonuses.bonusMaxHp
     val totalShield = hero.baseShield + metaBonuses.bonusMaxShield + petBonusShield
     val totalAtkPct = (metaBonuses.atkMultiplier * 100f + petBonusAtkPct).toInt()
     val totalSpeed = (hero.moveSpeed * metaBonuses.moveSpeedMult).toInt()
     val totalCrit = ((hero.baseCritRate + metaBonuses.bonusCritRate + petBonusCrit) * 100f).toInt()
     val totalCritDmg = ((1.72f + metaBonuses.bonusCritDamage) * 100f).toInt()
+    val totalCdrDisplay = (((1f - metaBonuses.skillCdrMult * (1f - petCdrPct / 100f)) * 100f).coerceIn(0f, 70f)).toInt()
+    val totalEnergyRegenDisplay = (metaBonuses.energyRegenMult * (1f + petEnergyRegenPct / 100f) * 100f).toInt()
     val unlockedHeroCount = profile.unlockedHeroIds.size
 
     val idleTransition = rememberInfiniteTransition(label = "camp_idle")
@@ -1102,6 +1110,12 @@ private fun CampHomeScene(
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         CampTextStatPill("暴击伤害", "$totalCritDmg%", Color(0xFFFFB830))
                         CampTextStatPill("移动速度", "$totalSpeed", EmeraldVital)
+                    }
+                    if (petCdrPct > 0f || petEnergyRegenPct > 0f) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            CampTextStatPill("冷却缩减", "$totalCdrDisplay%", ArcaneViolet)
+                            CampTextStatPill("蓝量恢复", "$totalEnergyRegenDisplay%", CyberCyan)
+                        }
                     }
                 }
 

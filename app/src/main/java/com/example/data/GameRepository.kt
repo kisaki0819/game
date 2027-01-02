@@ -115,6 +115,14 @@ class GameRepository(
             val uid = requireUserId()
             check(uid == userId) { "账号状态已变更" }
             val payload = updates.toMutableMap().apply {
+                val heroVal = this["selectedHeroId"]
+                if (heroVal is String && heroVal !in listOf("iceya", "lumina", "nova", "lilith")) {
+                    remove("selectedHeroId")
+                }
+                val skinsVal = this["unlockedSkinIds"]
+                if (skinsVal is List<*>) {
+                    this["unlockedSkinIds"] = skinsVal.take(30)
+                }
                 put("updatedAt", FieldValue.serverTimestamp())
             }
             db.collection("users").document(uid).update(payload).await()

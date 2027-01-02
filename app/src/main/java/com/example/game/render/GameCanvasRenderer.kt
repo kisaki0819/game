@@ -1502,11 +1502,13 @@ private fun DrawScope.drawSingleEnemy(engine: RoguelikeEngine, e: com.example.ga
         val primaryAura = when (e.kind) {
             com.example.game.render.EnemyKind.OVERLORD_SERAPH_AURELIA -> Color(0xFFFFD166)
             com.example.game.render.EnemyKind.OVERLORD_ABYSS_SELENE -> Color(0xFFFF2E63)
+            com.example.game.render.EnemyKind.OVERLORD_PHANTOM_NYX -> Color(0xFFC084FC)
             else -> Color(0xFF38BDF8)
         }
         val secondaryAura = when (e.kind) {
             com.example.game.render.EnemyKind.OVERLORD_SERAPH_AURELIA -> Color(0xFFFF7A45)
             com.example.game.render.EnemyKind.OVERLORD_ABYSS_SELENE -> Color(0xFFC084FC)
+            com.example.game.render.EnemyKind.OVERLORD_PHANTOM_NYX -> Color(0xFFFF2E63)
             else -> Color(0xFFFFD166)
         }
         drawCircle(
@@ -1716,7 +1718,9 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
         SkinFxStyle.GLACIAL_CROWN,
         SkinFxStyle.SOLAR_SERAPH,
         SkinFxStyle.CELESTIAL_GALAXY,
-        SkinFxStyle.BLOOD_MOON_ECLIPSE -> sin(engine.elapsedTime * 2.6f) * 4.5f - 4.0f
+        SkinFxStyle.BLOOD_MOON_ECLIPSE,
+        SkinFxStyle.THUNDER_SOVEREIGN,
+        SkinFxStyle.DAWN_CATHEDRAL -> sin(engine.elapsedTime * 2.6f) * 4.5f - 4.0f
         else -> 0f
     }
 
@@ -1875,6 +1879,14 @@ private fun DrawScope.drawHeroSkinDynamicFx(
             SkinFxStyle.CELESTIAL_GALAXY -> Color(0xFFC084FC)
             SkinFxStyle.SACRED_ROSE -> Color(0xFFFFB3C6)
             SkinFxStyle.BLOOD_MOON_ECLIPSE -> Color(0xFFFF2E63)
+            SkinFxStyle.THUNDER_PETAL -> Color(0xFFC084FC)
+            SkinFxStyle.THUNDER_SOVEREIGN -> Color(0xFFA855F7)
+            SkinFxStyle.SACRED_CHORUS -> Color(0xFFFFD166)
+            SkinFxStyle.DAWN_CATHEDRAL -> Color(0xFFFFE58F)
+            SkinFxStyle.NEON_BLADE -> Color(0xFF00F0FF)
+            SkinFxStyle.PHANTOM_CARDS -> Color(0xFFFF4D6D)
+            SkinFxStyle.DREAM_STAR -> Color(0xFFC084FC)
+            SkinFxStyle.PHANTOM_VEIL -> Color(0xFFFF2E63)
             else -> Color.White
         }
         drawOval(
@@ -1988,6 +2000,99 @@ private fun DrawScope.drawHeroSkinDynamicFx(
                 val a = -t * 1.9f + i * (2f * PI.toFloat() / 6f)
                 val col = if (i % 2 == 0) Color(0xFFFF2E63) else Color(0xFFFFD166)
                 drawRect(col.copy(alpha = 0.92f), Offset(px + cos(a) * 58f - 3.5f, py + sin(a) * 26f - 2.5f), Size(7f, 5f))
+            }
+        }
+        SkinFxStyle.THUNDER_PETAL -> {
+            drawCircle(Color(0xFFC084FC).copy(alpha = 0.34f), radius = 52f, center = Offset(px, py - 6f), style = Stroke(width = 2.2f))
+            for (i in 0 until 7) {
+                val a = t * 2.1f + i * (2f * PI.toFloat() / 7f)
+                val col = if (i % 2 == 0) Color(0xFFFFB7D5) else Color(0xFFC084FC)
+                drawRect(col.copy(alpha = 0.92f), Offset(px + cos(a) * 54f - 3.5f, py - 6f + sin(a) * 24f - 2.5f), Size(7f, 5f))
+            }
+        }
+        SkinFxStyle.THUNDER_SOVEREIGN -> {
+            val haloY = py - 24f
+            drawCircle(
+                brush = Brush.radialGradient(listOf(Color(0xFFA855F7).copy(alpha = 0.34f), Color.Transparent), Offset(px, haloY), 70f),
+                radius = 70f, center = Offset(px, haloY)
+            )
+            withTransform({ rotate(degrees = t * 32f, pivot = Offset(px, haloY)) }) {
+                drawCircle(Color(0xFFC084FC).copy(alpha = 0.62f), radius = 48f, center = Offset(px, haloY), style = Stroke(width = 2.8f))
+                for (i in 0 until 6) {
+                    val a = i * (PI.toFloat() / 3f)
+                    drawCircle(Color(0xFFFFD166).copy(alpha = 0.90f), radius = 4.5f, center = Offset(px + cos(a) * 48f, haloY + sin(a) * 48f))
+                }
+            }
+            for (i in 0 until 6) {
+                val a = -t * 2.4f + i * (2f * PI.toFloat() / 6f)
+                val col = if (i % 2 == 0) Color(0xFF38BDF8) else Color(0xFFE9D5FF)
+                drawRect(col.copy(alpha = 0.92f), Offset(px + cos(a) * 60f - 3f, py + sin(a) * 26f - 3f), Size(6f, 6f))
+            }
+        }
+        SkinFxStyle.SACRED_CHORUS -> {
+            drawOval(Color(0xFF7DD3FC).copy(alpha = 0.48f), Offset(px - 56f, footY - 14f), Size(112f, 26f), style = Stroke(width = 2.2f))
+            drawCircle(Color(0xFFFFE58F).copy(alpha = 0.50f), radius = 44f, center = Offset(px, py - 24f), style = Stroke(width = 2.4f))
+            for (i in 0 until 6) {
+                val a = t * 1.6f + i * (2f * PI.toFloat() / 6f)
+                val col = if (i % 2 == 0) Color(0xFFFFD166) else Color(0xFFE0F2FE)
+                drawRect(col.copy(alpha = 0.92f), Offset(px + cos(a) * 52f - 3f, py - 8f + sin(a) * 24f - 3f), Size(6f, 6f))
+            }
+        }
+        SkinFxStyle.DAWN_CATHEDRAL -> {
+            val haloY = py - 24f
+            drawCircle(
+                brush = Brush.radialGradient(listOf(Color(0xFFFFE066).copy(alpha = 0.40f), Color(0xFF7DD3FC).copy(alpha = 0.16f), Color.Transparent), Offset(px, haloY), 76f),
+                radius = 76f, center = Offset(px, haloY)
+            )
+            drawOval(Color(0xFFFFD166).copy(alpha = 0.56f), Offset(px - 62f, footY - 16f), Size(124f, 30f), style = Stroke(width = 2.6f))
+            withTransform({ rotate(degrees = t * 18f, pivot = Offset(px, haloY)) }) {
+                drawCircle(Color(0xFFFFF3B0).copy(alpha = 0.68f), radius = 50f, center = Offset(px, haloY), style = Stroke(width = 3.0f))
+                for (i in 0 until 8) {
+                    val a = i * (PI.toFloat() * 0.25f)
+                    drawLine(Color(0xFFFFD166).copy(alpha = 0.80f), Offset(px + cos(a) * 40f, haloY + sin(a) * 40f), Offset(px + cos(a) * 62f, haloY + sin(a) * 62f), strokeWidth = 2.4f)
+                }
+            }
+            for (i in 0 until 6) {
+                val a = t * 1.9f + i * (2f * PI.toFloat() / 6f)
+                val col = if (i % 2 == 0) Color(0xFFFFF3B0) else Color(0xFF7DD3FC)
+                drawRect(col.copy(alpha = 0.94f), Offset(px + cos(a) * 58f - 3.5f, py + sin(a) * 24f - 2.5f), Size(7f, 5f))
+            }
+        }
+        SkinFxStyle.NEON_BLADE -> {
+            val pulse = 0.65f + 0.35f * sin(t * 7f)
+            drawArc(Color(0xFF00F0FF).copy(alpha = 0.55f * pulse), 120f, 110f, false, Offset(px - 60f, py - 42f), Size(64f, 64f), style = Stroke(3.0f, cap = StrokeCap.Round))
+            drawArc(Color(0xFFFF2E63).copy(alpha = 0.55f * pulse), -60f, 110f, false, Offset(px - 4f, py - 42f), Size(64f, 64f), style = Stroke(3.0f, cap = StrokeCap.Round))
+            for (i in 0 until 5) {
+                val a = t * 2.5f + i * (2f * PI.toFloat() / 5f)
+                val col = if (i % 2 == 0) Color(0xFF00F0FF) else Color(0xFFFF2E63)
+                drawRect(col.copy(alpha = 0.92f), Offset(px + cos(a) * 52f - 3f, py + sin(a) * 22f - 3f), Size(6f, 6f))
+            }
+        }
+        SkinFxStyle.PHANTOM_CARDS -> {
+            for (i in 0 until 6) {
+                val a = t * 1.9f + i * (2f * PI.toFloat() / 6f)
+                val cx = px + cos(a) * 54f
+                val cy = py - 4f + sin(a) * 24f
+                val col = if (i % 2 == 0) Color(0xFFFF4D6D) else Color(0xFFE9D5FF)
+                withTransform({ rotate(degrees = (t * 80f + i * 60f), pivot = Offset(cx, cy)) }) {
+                    drawRect(col.copy(alpha = 0.92f), Offset(cx - 4f, cy - 5.5f), Size(8f, 11f))
+                }
+            }
+        }
+        SkinFxStyle.DREAM_STAR -> {
+            drawOval(Color(0xFFC084FC).copy(alpha = 0.42f), Offset(px - 54f, footY - 12f), Size(108f, 24f), style = Stroke(width = 2.0f))
+            for (i in 0 until 6) {
+                val a = t * 1.4f + i * (2f * PI.toFloat() / 6f)
+                val col = when (i % 3) { 0 -> Color(0xFFFDE68A); 1 -> Color(0xFF67E8F9); else -> Color(0xFFE9D5FF) }
+                drawRect(col.copy(alpha = 0.92f), Offset(px + cos(a) * 50f - 3f, py - 12f + sin(a) * 22f - 3f), Size(6f, 6f))
+            }
+        }
+        SkinFxStyle.PHANTOM_VEIL -> {
+            drawCircle(Color(0xFFB366FF).copy(alpha = 0.36f), radius = 46f, center = Offset(px, py - 16f), style = Stroke(width = 2.2f))
+            for (i in 0 until 6) {
+                val a = -t * 1.7f + i * (2f * PI.toFloat() / 6f)
+                val col = if (i % 2 == 0) Color(0xFFFF2E63) else Color(0xFFE9D5FF)
+                drawRect(col.copy(alpha = 0.90f), Offset(px + cos(a) * 54f - 3.5f, py + sin(a) * 26f - 2.5f), Size(7f, 5f))
             }
         }
         else -> Unit

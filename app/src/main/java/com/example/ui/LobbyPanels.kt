@@ -103,6 +103,7 @@ import com.example.game.catalog.AchievementSpec
 import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.SkinFxStyle
+import com.example.game.catalog.WeaponCatalog
 import com.example.game.engine.GameMode
 import com.example.game.render.DisplayRefreshInfo
 import com.example.game.render.PixelSpriteAtlas
@@ -612,6 +613,21 @@ fun HeroAndSkinPanel(
                                 lineHeight = 14.sp,
                                 color = TextPrimary.copy(alpha = 0.86f)
                             )
+                        }
+                        val sigWeapon = remember(inspectingHero.startingWeaponId) {
+                            WeaponCatalog.templateById(inspectingHero.startingWeaponId)
+                        }
+                        if (sigWeapon.signatureTraitDesc.isNotBlank()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("【专属武装】${sigWeapon.name}", style = MaterialTheme.typography.labelMedium, color = AmberGold, fontWeight = FontWeight.Black)
+                                Text(
+                                    text = sigWeapon.signatureTraitDesc,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 10.sp,
+                                    lineHeight = 14.sp,
+                                    color = AmberGold.copy(alpha = 0.92f)
+                                )
+                            }
                         }
                         Text(
                             text = "定位：${HeroCatalog.heroPositioning(inspectingHero.id)}",

@@ -553,7 +553,7 @@ class GameEngineUnitTest {
     @Test
     fun `dash cooldown is raised and all four heroes have distinct functional second active skills`() {
         val skill2Names = HeroCatalog.heroes.map { it.skill2Name }.distinct()
-        assertEquals("All 4 heroes must have distinct Skill 2 names", 4, skill2Names.size)
+        assertEquals("All 6 heroes must have distinct Skill 2 names", 6, skill2Names.size)
 
         var ultimateCasts = 0
         val listener = object : com.example.game.audio.CombatFeedbackListener {
@@ -589,7 +589,7 @@ class GameEngineUnitTest {
             assertTrue("${hero.id} HudSnapshot must expose dashCooldownTotal >= 4.0f", hud.dashCooldownTotal >= 4.0f)
             repeat(30) { engine.step(0.016f) }
         }
-        assertEquals("All 4 heroes' Skill 2 casts must trigger ultimate audio feedback", 4, ultimateCasts)
+        assertEquals("All 6 heroes' Skill 2 casts must trigger ultimate audio feedback", 6, ultimateCasts)
     }
 
     @Test
@@ -618,8 +618,8 @@ class GameEngineUnitTest {
 
     @Test
     fun `skill book library learning replaces skills and merchant stocks rare books`() {
-        assertEquals("SkillCatalog must contain 48 total skills", 48, com.example.game.catalog.SkillCatalog.allSkills.size)
-        assertEquals("SkillCatalog must contain 34 droppable book-exclusive skills (18 universal + 16 hero-exclusive)", 34, com.example.game.catalog.SkillCatalog.bookExclusiveSkills.size)
+        assertEquals("SkillCatalog must contain 56 total skills", 56, com.example.game.catalog.SkillCatalog.allSkills.size)
+        assertEquals("SkillCatalog must contain 38 droppable book-exclusive skills (18 universal + 20 hero-exclusive)", 38, com.example.game.catalog.SkillCatalog.bookExclusiveSkills.size)
 
         val engine = RoguelikeEngine(
             hero = HeroCatalog.heroById("iceya"),
@@ -1160,19 +1160,22 @@ class GameEngineUnitTest {
 
         val paidSkins = HeroCatalog.skins.filter { !it.isDefault }
         val legacyPaid = paidSkins.filter { it.fxStyle == com.example.game.catalog.SkinFxStyle.NONE }
-        val ornatePaid = paidSkins.filter { it.fxStyle != com.example.game.catalog.SkinFxStyle.NONE }
-        assertEquals("Total hero skins should be 20 (<= 30 Firestore limit)", 20, HeroCatalog.skins.size)
+        val epicFx = paidSkins.filter { it.fxStyle != com.example.game.catalog.SkinFxStyle.NONE && it.quality == com.example.game.catalog.SkinQuality.EPIC }
+        val highTierFx = paidSkins.filter { it.fxStyle != com.example.game.catalog.SkinFxStyle.NONE && it.quality != com.example.game.catalog.SkinQuality.EPIC }
+        assertEquals("Total hero skins should be 30 (<= 30 Firestore limit)", 30, HeroCatalog.skins.size)
         assertTrue("Expected 8 demoted legacy basic skins", legacyPaid.size == 8)
-        assertTrue("Expected 8 high-tier ornate FX skins", ornatePaid.size == 8)
+        assertTrue("Expected 4 new epic FX skins", epicFx.size == 4)
+        assertTrue("Expected 12 legendary/mythic ornate FX skins", highTierFx.size == 12)
         assertTrue("Legacy no-FX skins should be affordable (1000..2500)", legacyPaid.all { it.costShards in 1_000L..2_500L })
-        assertTrue("Ornate FX skins should be premium buyouts (>= 10000)", ornatePaid.all { it.costShards >= 10_000L })
+        assertTrue("Epic FX skins should be mid-premium (6000..9999)", epicFx.all { it.costShards in 6_000L..9_999L })
+        assertTrue("Ornate FX skins should be premium buyouts (>= 10000)", highTierFx.all { it.costShards >= 10_000L })
         assertTrue("All hero skins must include quality prefix in displayName", HeroCatalog.skins.all { it.displayName.startsWith("[") && it.displayName.contains("]") })
     }
 
     @Test
     fun `pet skins and growth system scale combat power and persist across mid run save`() {
-        assertEquals("Expected 12 pet skins (3 per pet)", 12, HeroCatalog.petSkins.size)
-        assertEquals("All pet skins must have unique sprite drawables", 12, HeroCatalog.petSkins.map { it.spriteRes }.distinct().size)
+        assertEquals("Expected 22 pet skins", 22, HeroCatalog.petSkins.size)
+        assertEquals("All pet skins must have unique sprite drawables", 22, HeroCatalog.petSkins.map { it.spriteRes }.distinct().size)
         assertTrue("All pet skins must include quality prefix", HeroCatalog.petSkins.all { it.displayName.startsWith("[") && it.displayName.contains("]") })
 
         val c1 = HeroCatalog.petUpgradeCost(1)
@@ -2749,6 +2752,173 @@ class GameEngineUnitTest {
             val nextPortals = uEng.props.filter { it.kind == "portal" }
             assertEquals("Standard clear must spawn 3 branching portals", 3, nextPortals.size)
             assertTrue("Every portal must include non-empty subtitle & detailDesc", nextPortals.all { it.subtitle.isNotBlank() && it.detailDesc.isNotBlank() })
+        }
+    }
+
+    @Test
+    fun `v140 rosters, differentiated signature weapons, new monsters, nyx overlord, pets, and skills all hold`() {
+        // 1. Roster & ID invariants
+        assertEquals("Expected 6 heroes", 6, HeroCatalog.heroes.size)
+        assertEquals("Expected 30 hero skins (<= 30 Firestore cap)", 30, HeroCatalog.skins.size)
+        assertEquals("Expected 6 pets", 6, HeroCatalog.pets.size)
+        assertEquals("Expected 22 pet skins", 22, HeroCatalog.petSkins.size)
+        assertEquals("Expected 56 total skills", 56, com.example.game.catalog.SkillCatalog.allSkills.size)
+        assertEquals("All hero skin IDs must be unique", 30, HeroCatalog.skins.map { it.id }.distinct().size)
+        assertTrue("All hero skin IDs must be <= 40 chars", HeroCatalog.skins.all { it.id.length <= 40 })
+        assertEquals("All pet skin IDs must be unique", 22, HeroCatalog.petSkins.map { it.id }.distinct().size)
+        assertEquals("All skill IDs must be unique", 56, com.example.game.catalog.SkillCatalog.allSkills.map { it.id }.distinct().size)
+        assertTrue("All skill IDs must be <= 40 chars", com.example.game.catalog.SkillCatalog.allSkills.all { it.id.length <= 40 })
+        for (h in HeroCatalog.heroes) {
+            val s1 = com.example.game.catalog.SkillCatalog.defaultSkill1ForHero(h.id)
+            val s2 = com.example.game.catalog.SkillCatalog.defaultSkill2ForHero(h.id)
+            assertEquals(com.example.game.catalog.SkillSlotType.ACTIVE, s1.slotType)
+            assertEquals(com.example.game.catalog.SkillSlotType.ULTIMATE, s2.slotType)
+            val sigW = WeaponCatalog.templateById(h.startingWeaponId)
+            assertTrue("Signature weapon ${sigW.id} must have non-blank signatureTraitDesc", sigW.signatureTraitDesc.isNotBlank())
+        }
+
+        // 2. Differentiated 6 Signature Weapon mechanics
+        val dummyTarget = { id: Int, x: Float, y: Float ->
+            com.example.game.engine.EnemyEntity(
+                id = id, kind = com.example.game.render.EnemyKind.VOID_KNIGHT,
+                x = x, y = y, radius = 28f, hp = 8000, maxHp = 8000,
+                speed = 0f, contactDamage = 0, scoreValue = 10, attackTimer = 999f
+            )
+        }
+
+        // Iceya: 3-hit iaido lunge + crossing frost waves
+        val icEng = RoguelikeEngine(HeroCatalog.heroById("iceya"), "iceya_default", HeroCatalog.petById("pet_wisp"), GameMode.ENDLESS, MetaBonuses(), seed = 14001L)
+        icEng.obstacles.clear(); icEng.enemies.clear(); icEng.pet.attackTimer = 999f
+        repeat(3) {
+            icEng.fireCooldown = 0f; icEng.hitStopTimer = 0f
+            icEng.triggerAutoAimTap(); icEng.step(0.016f)
+        }
+        assertEquals("Iceya combo step must reach 3", 3, icEng.iceyaComboStep)
+        assertTrue("Iceya 3rd strike must spawn crossing frost SWORD_WAVE projectiles", icEng.projectiles.count { it.fromPlayer && it.frost && it.visualKind == com.example.game.engine.BulletVisualKind.SWORD_WAVE } >= 2)
+
+        // Lumina: overheat stacks + 6th-shot homing explosive finisher missile
+        val luEng = RoguelikeEngine(HeroCatalog.heroById("lumina"), "lumina_default", HeroCatalog.petById("pet_wisp"), GameMode.ENDLESS, MetaBonuses(), seed = 14002L)
+        luEng.obstacles.clear(); luEng.enemies.clear(); luEng.pet.attackTimer = 999f; luEng.energy = luEng.maxEnergy
+        repeat(6) {
+            luEng.fireCooldown = 0f
+            luEng.triggerAutoAimTap(); luEng.step(0.016f)
+        }
+        assertTrue("Lumina overheat stacks must climb", luEng.luminaOverheatStacks >= 6)
+        assertTrue("Lumina 6th shot must spawn LUMINA_OVERHEAT_FINISHER missile", luEng.projectiles.any { it.signatureTag == com.example.game.engine.SignatureSpecialTag.LUMINA_OVERHEAT_FINISHER })
+
+        // Nova: dual-helix star mark orbs drop obstacle-ignoring meteor on 3rd mark
+        val nvEng = RoguelikeEngine(HeroCatalog.heroById("nova"), "nova_default", HeroCatalog.petById("pet_wisp"), GameMode.ENDLESS, MetaBonuses(), seed = 14003L)
+        nvEng.obstacles.clear(); nvEng.enemies.clear(); nvEng.pet.attackTimer = 999f; nvEng.energy = nvEng.maxEnergy
+        val nvDummy = dummyTarget(91001, nvEng.playerX + 120f, nvEng.playerY)
+        nvEng.enemies.add(nvDummy)
+        repeat(3) {
+            nvEng.fireCooldown = 0f
+            nvEng.triggerAutoAimTap()
+            repeat(18) { nvEng.step(0.016f) }
+        }
+        assertTrue("Nova 3-stack star mark must trigger meteor floating text or sky bolt", nvEng.floatingTexts.any { it.text.contains("星陨") } || nvEng.lightningBolts.isNotEmpty())
+
+        // Lilith: returning piercing BOOMERANG giant scythe
+        val liEng = RoguelikeEngine(HeroCatalog.heroById("lilith"), "lilith_default", HeroCatalog.petById("pet_wisp"), GameMode.ENDLESS, MetaBonuses(), seed = 14004L)
+        liEng.obstacles.clear(); liEng.enemies.clear(); liEng.pet.attackTimer = 999f
+        liEng.triggerAutoAimTap(); liEng.step(0.016f)
+        assertTrue("Lilith attack must throw LILITH_BOOMERANG_SCYTHE BOOMERANG projectile", liEng.projectiles.any { it.signatureTag == com.example.game.engine.SignatureSpecialTag.LILITH_BOOMERANG_SCYTHE && it.motionKind == com.example.game.engine.ProjectileMotionKind.BOOMERANG && it.piercing })
+
+        // Kuroha: 4-stack thunder mark triggers 千鸟雷莲 + mana restore
+        val kuEng = RoguelikeEngine(HeroCatalog.heroById("kuroha"), "kuroha_default", HeroCatalog.petById("pet_wisp"), GameMode.ENDLESS, MetaBonuses(), seed = 14005L)
+        kuEng.obstacles.clear(); kuEng.enemies.clear(); kuEng.pet.attackTimer = 999f; kuEng.energy = 100
+        val kuDummy = dummyTarget(91002, kuEng.playerX + 110f, kuEng.playerY)
+        kuEng.enemies.add(kuDummy)
+        repeat(4) {
+            kuEng.fireCooldown = 0f
+            kuEng.triggerAutoAimTap()
+            repeat(14) { kuEng.step(0.016f) }
+        }
+        assertTrue("Kuroha 4-stack thunder mark must trigger 千鸟雷莲 burst", kuEng.floatingTexts.any { it.text.contains("千鸟雷莲") })
+
+        // Seraphina: charged beam restores shield + blooms 96px golden echo ring
+        val srEng = RoguelikeEngine(HeroCatalog.heroById("seraphina"), "seraphina_default", HeroCatalog.petById("pet_wisp"), GameMode.ENDLESS, MetaBonuses(), seed = 14006L)
+        srEng.obstacles.clear(); srEng.enemies.clear(); srEng.pet.attackTimer = 999f
+        srEng.shield = 20; srEng.shieldRegenDelay = 10f; srEng.energy = srEng.maxEnergy
+        srEng.enemies.add(dummyTarget(91003, srEng.playerX + 120f, srEng.playerY))
+        srEng.updateManualAimStick(1f, 0f, 0.9f, active = true, inCancelZone = false)
+        repeat(60) { srEng.step(0.016f) }
+        srEng.updateManualAimStick(1f, 0f, 0.9f, active = false, inCancelZone = false)
+        repeat(10) { srEng.step(0.016f) }
+        assertTrue("Seraphina charged beam hit must restore shield +6 (got ${srEng.shield})", srEng.shield >= 26)
+        assertTrue("Seraphina charged beam must bloom 96px echo ring", srEng.hitImpacts.any { it.radius == 96f })
+
+        // 3. All 8 new EnemyKinds spawn, move, and fire safely + Endless F40 == OVERLORD_PHANTOM_NYX
+        val newKinds = listOf(
+            com.example.game.render.EnemyKind.TENTACLE_HORROR,
+            com.example.game.render.EnemyKind.CRYSTAL_MIMIC,
+            com.example.game.render.EnemyKind.PLASMA_JELLYFISH,
+            com.example.game.render.EnemyKind.CLOCKWORK_SCARAB,
+            com.example.game.render.EnemyKind.PHANTOM_LANTERN,
+            com.example.game.render.EnemyKind.ELITE_CRYSTAL_DUCHESS,
+            com.example.game.render.EnemyKind.ELITE_BLOOD_ALCHEMIST,
+            com.example.game.render.EnemyKind.OVERLORD_PHANTOM_NYX
+        )
+        val nyxCheck = RoguelikeEngine(HeroCatalog.heroById("iceya"), "iceya_default", HeroCatalog.petById("pet_wisp"), GameMode.ENDLESS, MetaBonuses(), seed = 14010L)
+        assertEquals("Endless F40 overlord must be OVERLORD_PHANTOM_NYX", com.example.game.render.EnemyKind.OVERLORD_PHANTOM_NYX, nyxCheck.overlordKindForFloor(40))
+        for (ek in newKinds) {
+            val mEng = RoguelikeEngine(HeroCatalog.heroById("iceya"), "iceya_default", HeroCatalog.petById("pet_wisp"), GameMode.ENDLESS, MetaBonuses(), seed = 14020L + ek.ordinal)
+            mEng.obstacles.clear(); mEng.enemies.clear(); mEng.hp = 99999; mEng.maxHp = 99999
+            val isBoss = ek.name.startsWith("ELITE_") || ek.name.startsWith("OVERLORD_")
+            mEng.enemies.add(
+                com.example.game.engine.EnemyEntity(
+                    id = 92000 + ek.ordinal, kind = ek, x = mEng.worldWidth * 0.5f, y = mEng.worldHeight * 0.25f,
+                    radius = if (isBoss) 46f else 22f, hp = 9999, maxHp = 9999, speed = 110f, contactDamage = 5, scoreValue = 100,
+                    isBoss = isBoss, isElite = isBoss,
+                    bossTier = when {
+                        ek.name.startsWith("OVERLORD_") -> com.example.game.engine.BossTier.OVERLORD_BOSS
+                        ek.name.startsWith("ELITE_") -> com.example.game.engine.BossTier.ELITE_BOSS
+                        else -> com.example.game.engine.BossTier.NONE
+                    },
+                    attackTimer = 0.05f
+                )
+            )
+            repeat(120) { mEng.step(0.016f) }
+        }
+
+        // 4. New pets: pet_fox CDR + frost synergy & pet_angel shield/hymn/synergy
+        val foxEng = RoguelikeEngine(HeroCatalog.heroById("kuroha"), "kuroha_default", HeroCatalog.petById("pet_fox"), GameMode.ENDLESS, MetaBonuses(), seed = 14030L, petLevel = 10)
+        foxEng.energy = foxEng.maxEnergy
+        foxEng.triggerSkill()
+        val expectedFoxCd = foxEng.equippedSkill1.cooldown * (1f - (0.08f + 9 * 0.008f))
+        assertEquals("pet_fox Lv.10 must apply skill CDR", expectedFoxCd, foxEng.skillCooldown, 0.05f)
+        foxEng.triggerSkill2()
+        assertTrue("pet_fox Lv.10 synergy must spawn 10 frost foxfire orbs", foxEng.projectiles.count { it.fromPlayer && it.frost } >= 10)
+
+        val angelEng = RoguelikeEngine(HeroCatalog.heroById("seraphina"), "seraphina_default", HeroCatalog.petById("pet_angel"), GameMode.ENDLESS, MetaBonuses(), seed = 14031L, petLevel = 10)
+        assertTrue("pet_angel Lv.10 must boost maxShield by 30 (12 + 9*2)", angelEng.maxShield >= HeroCatalog.heroById("seraphina").baseShield + 30)
+        angelEng.shield = 10; angelEng.shieldRegenDelay = 10f; angelEng.energy = 100; angelEng.pet.interceptShieldTimer = 0f
+        angelEng.step(0.016f)
+        assertTrue("pet_angel periodic hymn must restore shield and energy", angelEng.shield > 10 && angelEng.energy > 100)
+        angelEng.hp = 40; angelEng.energy = angelEng.maxEnergy
+        angelEng.triggerSkill2()
+        assertTrue("pet_angel Lv.10 synergy must heal HP & shield", angelEng.hp > 40)
+
+        // 5. All 8 new hero skills execute safely via SkillExecutor
+        val newSkillIds = listOf(
+            "sk_kuroha_shadow_step", "sk_kuroha_raijin_dance", "sk_kuroha_thunder_seal", "sk_kuroha_storm_clone",
+            "sk_seraphina_hymn_barrier", "sk_seraphina_heaven_judgment", "sk_seraphina_angel_chorus", "sk_seraphina_divine_cathedral"
+        )
+        for (sid in newSkillIds) {
+            val sk = com.example.game.catalog.SkillCatalog.byId(sid)
+            val ownerId = if (sid.contains("kuroha")) "kuroha" else "seraphina"
+            val sEng = RoguelikeEngine(HeroCatalog.heroById(ownerId), HeroCatalog.defaultSkinForHero(ownerId).id, HeroCatalog.petById("pet_wisp"), GameMode.ENDLESS, MetaBonuses(), seed = 14040L)
+            sEng.enemies.clear(); sEng.enemies.add(dummyTarget(93001, sEng.playerX + 120f, sEng.playerY))
+            sEng.maxEnergy = 260; sEng.energy = 160
+            if (sk.slotType == com.example.game.catalog.SkillSlotType.ULTIMATE) {
+                sEng.equippedSkill2 = sk; sEng.skill2Cooldown = 0f; sEng.triggerSkill2()
+                assertTrue("$sid must start slot2 cooldown", sEng.skill2Cooldown > 0f)
+            } else {
+                sEng.equippedSkill1 = sk; sEng.skillCooldown = 0f; sEng.triggerSkill()
+                assertTrue("$sid must start slot1 cooldown", sEng.skillCooldown > 0f)
+            }
+            if (sk.restoresMana) assertTrue("$sid must restore mana above 160", sEng.energy > 160)
+            repeat(10) { sEng.step(0.016f) }
         }
     }
 }

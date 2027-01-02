@@ -1257,6 +1257,24 @@ private fun WeaponDetailInspectorPane(
                         fontSize = 9.sp,
                         color = CyberCyan.copy(alpha = 0.92f)
                     )
+                    if (weapon.template.signatureTraitDesc.isNotBlank()) {
+                        Surface(
+                            color = AmberGold.copy(alpha = 0.14f),
+                            border = BorderStroke(0.9.dp, AmberGold.copy(alpha = 0.65f)),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = weapon.template.signatureTraitDesc,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                lineHeight = 12.5.sp,
+                                color = AmberGold,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
 
                     if (weapon.affixes.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {

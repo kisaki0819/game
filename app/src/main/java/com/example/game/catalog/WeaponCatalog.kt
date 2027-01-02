@@ -73,7 +73,8 @@ data class WeaponTemplate(
     val colorHex: Int,
     @DrawableRes val spriteRes: Int,
     val trajectory: WeaponTrajectory = WeaponTrajectory.STRAIGHT_RAPID,
-    val isSynthesizedOnly: Boolean = false
+    val isSynthesizedOnly: Boolean = false,
+    val signatureTraitDesc: String = ""
 )
 
 data class SignatureAwakeningOption(
@@ -184,10 +185,12 @@ object WeaponCatalog {
      */
     val templates: List<WeaponTemplate> = listOf(
         // Starter & Common tier (~68–76 base DPS)
-        WeaponTemplate("wpn_pulse_katana", "苍蓝脉冲刃", WeaponType.BLADE, WeaponRarity.COMMON, 22, 0.30f, 0, 1, 8f, 640f, 340f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE),
-        WeaponTemplate("wpn_crimson_pistols", "绯红双枪", WeaponType.PISTOL, WeaponRarity.COMMON, 10, 0.28f, 4, 2, 14f, 740f, 500f, 0xFFFF4D6D.toInt(), R.drawable.sprite_wpn_pistol, WeaponTrajectory.STRAIGHT_RAPID),
-        WeaponTemplate("wpn_astral_staff", "星陨法杖", WeaponType.STAFF, WeaponRarity.COMMON, 15, 0.42f, 6, 2, 22f, 560f, 560f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.HOMING_SEEKER),
-        WeaponTemplate("wpn_shadow_scythe", "暗影巨镰", WeaponType.SCYTHE, WeaponRarity.COMMON, 30, 0.44f, 0, 1, 0f, 520f, 290f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE),
+        WeaponTemplate("wpn_pulse_katana", "苍蓝脉冲刃", WeaponType.BLADE, WeaponRarity.COMMON, 22, 0.30f, 0, 1, 8f, 640f, 340f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE, signatureTraitDesc = "【居合三连】连斩第3段瞬步居合，释出1.45×双交叉穿透霜蓝剑气并冰缓"),
+        WeaponTemplate("wpn_crimson_pistols", "绯红双枪", WeaponType.PISTOL, WeaponRarity.COMMON, 10, 0.28f, 4, 2, 14f, 740f, 500f, 0xFFFF4D6D.toInt(), R.drawable.sprite_wpn_pistol, WeaponTrajectory.STRAIGHT_RAPID, signatureTraitDesc = "【过热双膛】左右交替点射叠加攻击速度(最高+22%)，第6发轰出高爆追踪榴弹"),
+        WeaponTemplate("wpn_astral_staff", "星陨法杖", WeaponType.STAFF, WeaponRarity.COMMON, 15, 0.42f, 6, 2, 22f, 560f, 560f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.CURVED_WAVE, signatureTraitDesc = "【天坠星陨】双螺旋星弹刻下星印，满3层降下无视掩体天坠星陨与紫雷链"),
+        WeaponTemplate("wpn_shadow_scythe", "暗影巨镰", WeaponType.SCYTHE, WeaponRarity.COMMON, 30, 0.44f, 0, 1, 0f, 520f, 290f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, signatureTraitDesc = "【回旋血镰】360°血环清弹并掷出穿透回旋巨镰往返双段收割，牵引敌群并吸血"),
+        WeaponTemplate("wpn_thunder_kunai", "雷樱苦无扇", WeaponType.PISTOL, WeaponRarity.COMMON, 10, 0.30f, 3, 3, 24f, 800f, 520f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_kunai, WeaponTrajectory.SPREAD_FAN, signatureTraitDesc = "【千鸟雷印】扇形齐射3枚穿透雷苦无叠雷印，满4层引爆千鸟雷莲并回复蓝量"),
+        WeaponTemplate("wpn_seraph_harp_lance", "圣咏光矛琴", WeaponType.LASER, WeaponRarity.COMMON, 26, 0.44f, 6, 1, 0f, 1140f, 760f, 0xFFFFD166.toInt(), R.drawable.sprite_wpn_harp_lance, WeaponTrajectory.CHARGE_BEAM, signatureTraitDesc = "【圣咏光矛】轻击穿透回复护盾，蓄满轰出2.15×贯穿审判光束并绽放圣光回响"),
 
         // Rare tier (~82–100 base DPS)
         WeaponTemplate("wpn_void_smg", "虚空冲锋枪", WeaponType.PISTOL, WeaponRarity.RARE, 11, 0.145f, 3, 1, 16f, 820f, 510f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_smg, WeaponTrajectory.STRAIGHT_RAPID),
@@ -223,7 +226,9 @@ object WeaponCatalog {
         SynthesisRecipe("wpn_shadow_scythe", "wpn_blood_greatsword", "wpn_mythic_crimson_reaper"),
         SynthesisRecipe("wpn_prism_railgun", "wpn_void_smg", "wpn_mythic_hyperion_beam"),
         SynthesisRecipe("wpn_blast_shotgun", "wpn_starlight_crossbow", "wpn_mythic_frost_storm"),
-        SynthesisRecipe("wpn_thunder_hammer", "wpn_shadow_shuriken", "wpn_mythic_twin_icey")
+        SynthesisRecipe("wpn_thunder_hammer", "wpn_shadow_shuriken", "wpn_mythic_twin_icey"),
+        SynthesisRecipe("wpn_thunder_kunai", "wpn_shadow_shuriken", "wpn_mythic_twin_icey"),
+        SynthesisRecipe("wpn_seraph_harp_lance", "wpn_prism_railgun", "wpn_mythic_hyperion_beam")
     )
 
     fun templateById(id: String): WeaponTemplate =
@@ -231,12 +236,16 @@ object WeaponCatalog {
 
     fun createStartingWeapon(weaponId: String, isSignature: Boolean = false): WeaponInstance {
         val tpl = templateById(weaponId)
-        val initialAffix = when (tpl.type) {
-            WeaponType.BLADE -> WeaponAffix.FURY
-            WeaponType.PISTOL -> WeaponAffix.EFFICIENT
-            WeaponType.STAFF -> WeaponAffix.CHAIN_LIGHTNING
-            WeaponType.SCYTHE -> WeaponAffix.VAMPIRIC
-            else -> WeaponAffix.PIERCING
+        val initialAffix = when (tpl.id) {
+            "wpn_thunder_kunai" -> WeaponAffix.PIERCING
+            "wpn_seraph_harp_lance" -> WeaponAffix.EFFICIENT
+            else -> when (tpl.type) {
+                WeaponType.BLADE -> WeaponAffix.FURY
+                WeaponType.PISTOL -> WeaponAffix.EFFICIENT
+                WeaponType.STAFF -> WeaponAffix.CHAIN_LIGHTNING
+                WeaponType.SCYTHE -> WeaponAffix.VAMPIRIC
+                else -> WeaponAffix.PIERCING
+            }
         }
         return WeaponInstance(
             uid = if (isSignature) "sig_${tpl.id}" else "start_${tpl.id}",
@@ -273,6 +282,14 @@ object WeaponCatalog {
             SignatureAwakeningOption(1, "猩红旋风", "范围清弹", "巨镰斩击范围 +35% 并附带烈焰灼烧，劈散弹幕时回复 5 点护盾", Color(0xFFFF2E63)),
             SignatureAwakeningOption(2, "噬魂血宴", "嗜血狂斩", "专属武器伤害 +20%、暴击率 +12%，暴击回复 4 点血量并附加斩杀效果", Color(0xFFE879F9))
         )
+        "kuroha" -> listOf(
+            SignatureAwakeningOption(1, "影分身连投", "连投增幅", "额外+2枚雷苦无且弹墙1次", Color(0xFFC084FC)),
+            SignatureAwakeningOption(2, "瞬雷雷狱", "雷印爆发", "雷印3层引爆并附带减速", Color(0xFF38BDF8))
+        )
+        "seraphina" -> listOf(
+            SignatureAwakeningOption(1, "晨曦连奏", "急速蓄力", "蓄力速度+45%且满蓄伴随2枚追踪音符", Color(0xFFFFD166)),
+            SignatureAwakeningOption(2, "天堂圣裁", "圣光易伤", "满蓄伤害×1.35且对命中敌施加易伤25%(4秒)", Color(0xFF67E8F9))
+        )
         else -> listOf(
             SignatureAwakeningOption(1, "星锋觉醒", "连斩增幅", "专属武器攻击速度 +18%，额外释放 1 道穿透星刃", Color(0xFF00F0FF)),
             SignatureAwakeningOption(2, "破晓觉醒", "暴击毁灭", "专属武器伤害 +24%，暴击率 +10%", Color(0xFFFFB830))
@@ -286,6 +303,8 @@ object WeaponCatalog {
             "wpn_crimson_pistols" -> "lumina"
             "wpn_astral_staff" -> "nova"
             "wpn_shadow_scythe" -> "lilith"
+            "wpn_thunder_kunai" -> "kuroha"
+            "wpn_seraph_harp_lance" -> "seraphina"
             else -> ""
         }
         return signatureAwakeningOptionsFor(heroId).firstOrNull { it.branch == branch }?.title

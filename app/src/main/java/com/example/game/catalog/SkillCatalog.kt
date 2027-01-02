@@ -157,6 +157,34 @@ object SkillCatalog {
             slotType = SkillSlotType.ULTIMATE, energyCost = 38, roleTag = SkillRoleTag.SUPPORT,
             specSummary = "16道血月刃(160伤) · 清弹420px · 回血(32+14/敌) · 回盾50%"
         ),
+        SkillSpec(
+            id = "sk_kuroha_shadow_step", name = "影袭雷闪",
+            desc = "消耗20蓝量，冷却8.0秒。无敌瞬步0.65秒并向扇面齐射7枚穿透雷苦无（单发94基础伤害，附加雷印），对周围210px敌人降下紫雷（108基础伤害）。",
+            cooldown = 8.0f, rarity = SkillRarity.SIGNATURE, accentColor = Color(0xFFC084FC),
+            slotType = SkillSlotType.ACTIVE, energyCost = 20, roleTag = SkillRoleTag.DAMAGE,
+            specSummary = "7枚穿透雷苦无(94伤) · 210px紫雷(108伤) · 无敌0.65秒"
+        ),
+        SkillSpec(
+            id = "sk_kuroha_raijin_dance", name = "鸣神雷樱舞",
+            desc = "消耗38蓝量，冷却23.0秒。无敌0.95秒并清除360px弹幕，向四周环射20枚弹墙雷樱苦无（单发178基础伤害，必暴击且叠加雷印），对320px敌群降下天雷（210基础伤害），5秒内攻击速度+30%。",
+            cooldown = 23.0f, rarity = SkillRarity.SIGNATURE, accentColor = Color(0xFFE879F9),
+            slotType = SkillSlotType.ULTIMATE, energyCost = 38, roleTag = SkillRoleTag.DAMAGE,
+            specSummary = "20枚弹墙苦无(178伤) · 清弹360px · 320px天雷(210伤) · 攻击速度+30%(5秒)"
+        ),
+        SkillSpec(
+            id = "sk_seraphina_hymn_barrier", name = "圣咏庇护曲",
+            desc = "消耗20蓝量，冷却10.0秒。清除周围300px敌方弹幕，立即回复55%护盾上限与20%血量上限，放射8枚追踪圣光音符（单发88基础伤害），并在5.5秒内获得受击减伤+25%。",
+            cooldown = 10.0f, rarity = SkillRarity.SIGNATURE, accentColor = Color(0xFFFFD166),
+            slotType = SkillSlotType.ACTIVE, energyCost = 20, roleTag = SkillRoleTag.SUPPORT,
+            specSummary = "清弹300px · 回复护盾55%+回复血量20% · 8枚音符(88伤) · 减伤25%(5.5秒)"
+        ),
+        SkillSpec(
+            id = "sk_seraphina_heaven_judgment", name = "天堂审判乐章",
+            desc = "消耗36蓝量，冷却25.0秒。清除全屏敌方弹幕，回满100%护盾并回复40%血量上限；令全屏敌人易伤+28%(5.5秒)并轰出12道贯穿审判光矛（单发192基础伤害，必暴击）。",
+            cooldown = 25.0f, rarity = SkillRarity.SIGNATURE, accentColor = Color(0xFFFFE58F),
+            slotType = SkillSlotType.ULTIMATE, energyCost = 36, roleTag = SkillRoleTag.SUPPORT,
+            specSummary = "全屏清弹 · 满护盾+回复血量40% · 全屏易伤28% · 12道审判光矛(192伤)"
+        ),
 
         // ==================== 6 Original Universal Skill Books ====================
         SkillSpec(
@@ -403,6 +431,34 @@ object SkillCatalog {
             isBookExclusive = true, slotType = SkillSlotType.ULTIMATE, heroId = "lilith", energyCost = 38, roleTag = SkillRoleTag.SUPPORT,
             specSummary = "全屏清弹 · 回血50%+回盾60% · 全屏易伤30%+减伤30%"
         ),
+        SkillSpec(
+            id = "sk_kuroha_thunder_seal", name = "雷樱超频印",
+            desc = "【黑羽专属】消耗22蓝量，冷却11.5秒。开启6.5秒雷樱超频：攻击速度+40%、暴击率+28%、移动速度+24%，并向周围释放6枚穿透雷苦无（单发106基础伤害，附加雷印与冰缓）。",
+            cooldown = 11.5f, rarity = SkillRarity.LEGENDARY, accentColor = Color(0xFFC084FC),
+            isBookExclusive = true, slotType = SkillSlotType.ACTIVE, heroId = "kuroha", energyCost = 22, roleTag = SkillRoleTag.BUFF,
+            specSummary = "攻击速度+40% · 暴击率+28% · 移动速度+24%(6.5秒) · 6枚雷苦无(106伤)"
+        ),
+        SkillSpec(
+            id = "sk_kuroha_storm_clone", name = "岚影分身阵",
+            desc = "【黑羽专属】消耗44蓝量，冷却28.0秒。无敌1.3秒并清除全屏弹幕，召唤岚影分身环射24枚弹墙雷樱苦无（单发212基础伤害，必暴击且叠加雷印），对全屏敌降下紫雷（265基础伤害）。",
+            cooldown = 28.0f, rarity = SkillRarity.MYTHIC, accentColor = Color(0xFF38BDF8),
+            isBookExclusive = true, slotType = SkillSlotType.ULTIMATE, heroId = "kuroha", energyCost = 44, roleTag = SkillRoleTag.DAMAGE,
+            specSummary = "全屏清弹 · 无敌1.3秒 · 24枚弹墙苦无(212伤) · 全屏紫雷(265伤)"
+        ),
+        SkillSpec(
+            id = "sk_seraphina_angel_chorus", name = "圣翼颂歌",
+            desc = "【赛拉菲娜专属】消耗0蓝量，冷却14.0秒。立即回复85点蓝量、35%护盾上限与20%血量上限，并使另一技能槽冷却缩减3.0秒，放射6枚追踪音符（单发96基础伤害）。",
+            cooldown = 14.0f, rarity = SkillRarity.LEGENDARY, accentColor = Color(0xFF67E8F9),
+            isBookExclusive = true, slotType = SkillSlotType.ACTIVE, heroId = "seraphina", energyCost = 0, roleTag = SkillRoleTag.SUPPORT,
+            specSummary = "回复蓝量+85 · 回复护盾35%+回复血量20% · 另槽冷却缩减3.0秒 · 6枚音符(96伤)", restoresMana = true
+        ),
+        SkillSpec(
+            id = "sk_seraphina_divine_cathedral", name = "晨曦圣殿降临",
+            desc = "【赛拉菲娜专属】消耗42蓝量，冷却29.0秒。清除全屏弹幕，无敌1.4秒、回满100%护盾与55%血量上限；开启8.0秒减伤+35%与攻击力+25%，轰出16道贯穿晨曦光矛（单发224基础伤害）。",
+            cooldown = 29.0f, rarity = SkillRarity.MYTHIC, accentColor = Color(0xFFFFD166),
+            isBookExclusive = true, slotType = SkillSlotType.ULTIMATE, heroId = "seraphina", energyCost = 42, roleTag = SkillRoleTag.SUPPORT,
+            specSummary = "全屏清弹 · 满护盾+回复血量55% · 减伤35%+攻击力25%(8秒) · 16道光矛(224伤)"
+        ),
 
         // ==================== 6 Talent Tree Milestone Exclusive Skills ====================
         SkillSpec(
@@ -476,6 +532,8 @@ object SkillCatalog {
         "lumina" -> byId("sk_bullet_storm")
         "nova" -> byId("sk_starfall_thunder")
         "lilith" -> byId("sk_crimson_aegis")
+        "kuroha" -> byId("sk_kuroha_shadow_step")
+        "seraphina" -> byId("sk_seraphina_hymn_barrier")
         else -> byId("sk_phantom_slash")
     }
 
@@ -484,6 +542,8 @@ object SkillCatalog {
         "lumina" -> byId("sk_orbital_barrage")
         "nova" -> byId("sk_blackhole_singularity")
         "lilith" -> byId("sk_blood_moon")
+        "kuroha" -> byId("sk_kuroha_raijin_dance")
+        "seraphina" -> byId("sk_seraphina_heaven_judgment")
         else -> byId("sk_sword_domain")
     }
 
