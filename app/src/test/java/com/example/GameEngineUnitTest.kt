@@ -2673,7 +2673,7 @@ class GameEngineUnitTest {
         val goldBefore = wsEng.gold
         advanceViaPortal(wsEng, com.example.game.engine.RoomRouteKind.WORKSHOP)
         assertEquals(1, wsEng.totalWaves)
-        assertEquals("WORKSHOP entry must grant +120 gold", goldBefore + 120, wsEng.gold)
+        assertEquals("WORKSHOP entry must grant +120 gold (+80 skip relic bonus)", goldBefore + 80 + 120, wsEng.gold)
         wsEng.enemies.clear(); wsEng.step(0.016f)
         assertEquals(3, wsEng.props.firstOrNull { it.kind == "anvil" }?.maxUses)
         assertTrue("WORKSHOP clear must guarantee merchant", wsEng.props.any { it.kind == "merchant" })
