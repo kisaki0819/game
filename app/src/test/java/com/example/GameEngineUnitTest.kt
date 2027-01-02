@@ -3112,7 +3112,7 @@ class GameEngineUnitTest {
 
         // 8. Overlord Boss clear grants overlordRelics; Elite Boss clear stays ordinary relics
         val campEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.CAMPAIGN, MetaBonuses(), seed = 15008L)
-        campEng.floor = 2; campEng.enemies.clear(); campEng.wave = campEng.totalWaves; campEng.step(0.016f)
+        campEng.floor = 2; campEng.awakeningPrompted = true; campEng.enemies.clear(); campEng.wave = campEng.totalWaves; campEng.step(0.016f)
         campEng.props.removeAll { it.kind != "portal" }; campEng.groundDrops.clear(); campEng.groundSkillBooks.clear()
         val elitePortal = campEng.props.first { it.kind == "portal" }
         campEng.playerX = elitePortal.x; campEng.playerY = elitePortal.y
@@ -3121,10 +3121,10 @@ class GameEngineUnitTest {
         assertTrue(campEng.relicChoices.isNotEmpty() && campEng.relicChoices.all { !it.isOverlordBuff })
 
         val ovEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.CAMPAIGN, MetaBonuses(), seed = 15009L)
-        ovEng.floor = 8; ovEng.enemies.clear(); ovEng.wave = ovEng.totalWaves; ovEng.step(0.016f)
+        ovEng.floor = 8; ovEng.awakeningPrompted = true; ovEng.enemies.clear(); ovEng.wave = ovEng.totalWaves; ovEng.step(0.016f)
         assertTrue(ovEng.isOverlordFloor(8))
         val endEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 15010L)
-        endEng.floor = 10; endEng.enemies.clear(); endEng.wave = endEng.totalWaves; endEng.step(0.016f)
+        endEng.floor = 10; endEng.awakeningPrompted = true; endEng.enemies.clear(); endEng.wave = endEng.totalWaves; endEng.step(0.016f)
         endEng.props.removeAll { it.kind != "portal" }; endEng.groundDrops.clear(); endEng.groundSkillBooks.clear()
         val ovPortal = endEng.props.first { it.kind == "portal" }
         endEng.playerX = ovPortal.x; endEng.playerY = ovPortal.y
