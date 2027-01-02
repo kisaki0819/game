@@ -1701,7 +1701,9 @@ class RoguelikeEngine(
                 EnemyKind.ELITE_SOLAR_INQUISITOR,
                 EnemyKind.ELITE_STORM_VALKYRIE
             )
-            val bossKind = eliteBossRoster[((floor / 2 - 1).coerceAtLeast(0)) % eliteBossRoster.size]
+            val overlordsBefore = if (mode == GameMode.CAMPAIGN) 0 else ((floor - 1).coerceAtLeast(0) / 10)
+            val eliteIdx = ((floor / 2 - 1) - overlordsBefore).coerceAtLeast(0) % eliteBossRoster.size
+            val bossKind = eliteBossRoster[eliteIdx]
             val bossBaseHp = when (bossKind) {
                 EnemyKind.BOSS_OVERLORD -> 1850
                 EnemyKind.BOSS_CRIMSON_EMPRESS -> 1700

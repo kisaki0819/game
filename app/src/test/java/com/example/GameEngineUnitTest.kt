@@ -2421,9 +2421,10 @@ class GameEngineUnitTest {
         val pet = HeroCatalog.petById("pet_wisp")
         val base = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131300L)
 
-        // 3. Even non-overlord floors rotate through ELITE_BOSS roster (former 3 + 6 legacy + 3 new)
+        // 3. Even non-overlord floors rotate through ELITE_BOSS roster (former 3 + 6 legacy + 3 new) with zero skips
         val eliteKinds = listOf(2, 4, 6, 8, 12, 14, 16, 18, 22, 24, 26, 28).map { f ->
-            val save = base.exportSaveState().copy(floor = f, wave = 2, totalWaves = 2, floorCleared = false)
+            val finalWave = if (f >= 4) 3 else 2
+            val save = base.exportSaveState().copy(floor = f, wave = finalWave, totalWaves = finalWave, floorCleared = false)
             val eng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131300L + f, savedState = save)
             val b = eng.enemies.firstOrNull { it.isBoss }
             assertNotNull("Floor $f must spawn an Elite Boss", b)
