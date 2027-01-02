@@ -3343,7 +3343,7 @@ class RoguelikeEngine(
                 shield = min(maxShield, shield + shieldGain)
                 energy = min(maxEnergy, energy + manaGain)
                 spawnBurst(playerX, playerY, 0xFFFFD166.toInt(), 12)
-                floatingTexts.add(FloatingText(playerX, playerY - 44f, text = "♪ 圣咏回复 +$shieldGain盾 +$manaGain蓝", colorHex = 0xFFFFD166.toInt(), isCrit = false, life = 0.85f))
+                floatingTexts.add(FloatingText(playerX, playerY - 44f, text = "♪ 圣咏回复 +${shieldGain}盾 +${manaGain}蓝", colorHex = 0xFFFFD166.toInt(), isCrit = false, life = 0.85f))
             }
         }
 
