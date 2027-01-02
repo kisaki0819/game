@@ -754,7 +754,7 @@ class GameEngineUnitTest {
             if (forgeRes.success) {
                 assertNotNull(forgeRes.forgedWeapon)
                 assertTrue(forgeRes.forgedWeapon!!.isSignature)
-                assertEquals(hero.id, forgeRes.forgedWeapon!!.template.signatureHeroId)
+                assertEquals(hero.id, forgeRes.forgedWeapon.template.signatureHeroId)
             }
         }
     }
@@ -3050,8 +3050,10 @@ class GameEngineUnitTest {
         assertTrue("Wave spawn must trigger onMonsterEncounter", encountered.isNotEmpty())
         val firstEnemy = codexEng.enemies.first()
         firstEnemy.hp = 1
+        firstEnemy.shieldHp = 0
+        firstEnemy.invulnTimer = 0f
         codexEng.applyDamageToEnemyInternal(firstEnemy, 9999, true, false, false, false)
-        codexEng.step(0.016f)
+        repeat(5) { codexEng.step(0.016f) }
         assertTrue("Killing enemy must trigger onMonsterKill", firstEnemy.kind in killed)
 
         // 4. Crit overflow halved & no double-counting (200% crit, 0 convert -> 1.72 + 0.75 + 0.22 = 2.69)
@@ -3063,7 +3065,7 @@ class GameEngineUnitTest {
 
         // 5. Passive mana regen halved to ~1.0/s
         val manaEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 15005L)
-        manaEng.obstacles.clear(); manaEng.enemies.clear(); manaEng.pickups.clear()
+        manaEng.obstacles.clear(); manaEng.enemies.clear(); manaEng.wave = manaEng.totalWaves; manaEng.pickups.clear()
         manaEng.energy = 100; manaEng.energyRegenCarry = 0f
         repeat(105) { manaEng.step(0.01f) }
         assertEquals("Base passive mana regen should be ~1/s", 101, manaEng.energy)
@@ -3111,18 +3113,19 @@ class GameEngineUnitTest {
         // 8. Overlord Boss clear grants overlordRelics; Elite Boss clear stays ordinary relics
         val campEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.CAMPAIGN, MetaBonuses(), seed = 15008L)
         campEng.floor = 2; campEng.enemies.clear(); campEng.wave = campEng.totalWaves; campEng.step(0.016f)
+        campEng.props.removeAll { it.kind != "portal" }; campEng.groundDrops.clear(); campEng.groundSkillBooks.clear()
         val elitePortal = campEng.props.first { it.kind == "portal" }
-        assertTrue(campEng.interactNearby() || run {
-            campEng.playerX = elitePortal.x; campEng.playerY = elitePortal.y; campEng.interactNearby()
-        })
+        campEng.playerX = elitePortal.x; campEng.playerY = elitePortal.y
+        assertTrue(campEng.interactNearby())
         assertEquals("Elite Boss floor clear must stay ordinary relics", false, campEng.isOverlordRelicChoice)
-        assertTrue(campEng.relicChoices.all { !it.isOverlordBuff })
+        assertTrue(campEng.relicChoices.isNotEmpty() && campEng.relicChoices.all { !it.isOverlordBuff })
 
         val ovEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.CAMPAIGN, MetaBonuses(), seed = 15009L)
         ovEng.floor = 8; ovEng.enemies.clear(); ovEng.wave = ovEng.totalWaves; ovEng.step(0.016f)
         assertTrue(ovEng.isOverlordFloor(8))
         val endEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 15010L)
         endEng.floor = 10; endEng.enemies.clear(); endEng.wave = endEng.totalWaves; endEng.step(0.016f)
+        endEng.props.removeAll { it.kind != "portal" }; endEng.groundDrops.clear(); endEng.groundSkillBooks.clear()
         val ovPortal = endEng.props.first { it.kind == "portal" }
         endEng.playerX = ovPortal.x; endEng.playerY = ovPortal.y
         assertTrue(endEng.interactNearby())
