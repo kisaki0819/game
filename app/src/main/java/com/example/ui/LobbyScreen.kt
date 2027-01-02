@@ -109,6 +109,7 @@ import com.example.game.catalog.PetAbilityType
 import com.example.game.catalog.SkinFxStyle
 import com.example.game.catalog.WeaponCatalog
 import java.util.Locale
+import com.example.game.engine.GameDifficulty
 import com.example.game.engine.GameMode
 import com.example.game.render.DisplayRefreshInfo
 import com.example.game.render.PixelSpriteAtlas
@@ -271,6 +272,31 @@ fun LobbyScreen(
                 )
         )
 
+        // Subtle animated pixel starlight & ember dust across Camp Home (skipped in power save mode)
+        if (!controlSettings.powerSaveMode && openPanel == null) {
+            val ambientTransition = rememberInfiniteTransition(label = "camp_ambient_dust")
+            val dustPhase by ambientTransition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(9000, easing = androidx.compose.animation.core.LinearEasing), RepeatMode.Restart),
+                label = "dust_phase"
+            )
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                for (i in 0 until 18) {
+                    val fx = (((i * 0.173f) + sin((dustPhase + i * 0.11f) * 2f * PI.toFloat()) * 0.025f) % 1f + 1f) % 1f
+                    val fy = ((1f - ((dustPhase * (0.6f + (i % 3) * 0.25f) + i * 0.29f) % 1f)))
+                    val sz = if (i % 3 == 0) 6f else 4f
+                    val col = when (i % 4) {
+                        0 -> Color(0xFFFFD166)
+                        1 -> Color(0xFF67E8F9)
+                        2 -> Color(0xFFC084FC)
+                        else -> Color(0xFFFF9F43)
+                    }.copy(alpha = 0.28f + 0.35f * sin((dustPhase * 2f + i * 0.37f) * PI.toFloat()).let { kotlin.math.abs(it) })
+                    drawRect(col, Offset(fx * size.width, fy * size.height), androidx.compose.ui.geometry.Size(sz, sz))
+                }
+            }
+        }
+
         when (val st = profileState) {
             is UiState.Loading -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -310,6 +336,7 @@ fun LobbyScreen(
                         petProgressState = petProgressState,
                         skillProgressState = skillProgressState,
                         selectedMode = selectedMode,
+                        selectedDifficulty = GameDifficulty.entries.firstOrNull { it.name == controlSettings.selectedDifficultyName } ?: GameDifficulty.NORMAL,
                         savedRun = savedRun,
                         claimableAchCount = claimableAchCount,
                         bgmTitle = lobbyBgmTitle,
@@ -333,6 +360,10 @@ fun LobbyScreen(
                         onSelectMode = {
                             lobbyAudio.onUiClick("tab")
                             selectedMode = it
+                        },
+                        onSelectDifficulty = {
+                            lobbyAudio.onUiClick("tab")
+                            viewModel.selectDifficulty(it)
                         },
                         onLaunch = { onStartGame(selectedMode, System.currentTimeMillis()) },
                         onResumeRun = { saved -> onResumeGame(saved) },
@@ -363,7 +394,8 @@ fun LobbyScreen(
                             LobbyTab.SKILLS -> SkillLoadoutPanel(
                                 profile = profile,
                                 skillProgress = skillProgressState,
-                                onEquipSkill = { heroId, skillId -> viewModel.equipHeroSkill(heroId, skillId) }
+                                onEquipSkill = { heroId, skillId -> viewModel.equipHeroSkill(heroId, skillId) },
+                                heroSkinPrefs = heroSkinPrefs
                             )
                             LobbyTab.EQUIPMENT -> EquipmentPanel(
                                 profile = profile,
@@ -560,6 +592,7 @@ private fun CampHomeScene(
     petProgressState: PetProgressState,
     skillProgressState: SkillProgressState,
     selectedMode: GameMode,
+    selectedDifficulty: GameDifficulty,
     savedRun: SavedRunState?,
     claimableAchCount: Int,
     bgmTitle: String = "星夜营火",
@@ -567,6 +600,7 @@ private fun CampHomeScene(
     onCycleHero: (Int) -> Unit,
     onOpenPanel: (LobbyTab) -> Unit,
     onSelectMode: (GameMode) -> Unit,
+    onSelectDifficulty: (GameDifficulty) -> Unit,
     onLaunch: () -> Unit,
     onResumeRun: (SavedRunState) -> Unit,
     onDiscardSave: () -> Unit
@@ -596,10 +630,13 @@ private fun CampHomeScene(
     }
     val petBonusShield = if (pet.abilityType == PetAbilityType.INTERCEPT_LASER && petLevel > 1) (petLevel - 1) * 3 else 0
     val petBonusCrit = if (pet.abilityType == PetAbilityType.SHADOW_CLAW) 0.08f + (petLevel - 1) * 0.007f else 0f
+    val petBonusAtkPct = if (pet.abilityType == PetAbilityType.CRIMSON_BREATH) 12f + (petLevel - 1) * 1.1f else 0f
     val totalHp = hero.baseHp + (profile.hpLevel * 15).toInt() + gearTotals.bonusHp
     val totalShield = hero.baseShield + (profile.hpLevel * 8).toInt() + gearTotals.bonusShield + petBonusShield
+    val totalAtkPct = (100f + profile.atkLevel * 8f + gearTotals.atkPct + petBonusAtkPct).toInt()
     val totalSpeed = (hero.moveSpeed * (1f + profile.critLevel * 0.02f + gearTotals.moveSpeedPct / 100f)).toInt()
     val totalCrit = ((hero.baseCritRate + profile.critLevel * 0.025f + gearTotals.critRatePct / 100f + petBonusCrit) * 100f).toInt()
+    val totalCritDmg = (172f + gearTotals.critDmgPct).toInt()
     val unlockedHeroCount = profile.unlockedHeroIds.size
 
     val idleTransition = rememberInfiniteTransition(label = "camp_idle")
@@ -1051,15 +1088,19 @@ private fun CampHomeScene(
                     }
                 }
 
-                // 2x2 Complete Non-Abbreviated Stat Pills
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                // 3x2 Complete Non-Abbreviated Stat Pills
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         CampStatPill(iconBitmap = heartIcon, prefix = "血量", label = "$totalHp", color = CrimsonMoon)
                         CampStatPill(iconBitmap = shieldIcon, prefix = "护盾", label = "$totalShield", color = AmberGold)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CampTextStatPill("移动速度", "$totalSpeed", EmeraldVital)
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        CampTextStatPill("攻击力", "$totalAtkPct%", Color(0xFFFF7A90))
                         CampTextStatPill("暴击率", "$totalCrit%", CyberCyan)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        CampTextStatPill("暴击伤害", "$totalCritDmg%", Color(0xFFFFB830))
+                        CampTextStatPill("移动速度", "$totalSpeed", EmeraldVital)
                     }
                 }
 
@@ -1167,6 +1208,35 @@ private fun CampHomeScene(
                 onClick = { onOpenPanel(LobbyTab.SKILLS) },
                 modifier = Modifier.fillMaxWidth().testTag("camp_skill2_card")
             )
+
+            // Difficulty Selector Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                GameDifficulty.entries.forEach { diff ->
+                    val active = diff == selectedDifficulty
+                    val accent = Color(diff.accentHex)
+                    PixelRpgFrame(
+                        onClick = { onSelectDifficulty(diff) },
+                        tier = RpgTier.CANVAS,
+                        borderColor = if (active) accent else Color(0xFF473D6B),
+                        backgroundColor = if (active) accent.copy(alpha = 0.24f) else Color(0xCC110E22),
+                        cutSize = 3.dp,
+                        showRivets = false,
+                        modifier = Modifier.weight(1f).height(28.dp)
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = diff.label,
+                                fontSize = 10.sp,
+                                color = if (active) accent else TextSecondary,
+                                fontWeight = if (active) FontWeight.Black else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
 
             // Mode Switch Row
             Row(

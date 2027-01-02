@@ -44,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.HeroSkinPrefsState
 import com.example.data.SkillProgressState
 import com.example.data.UserProfile
 import com.example.game.catalog.HeroCatalog
@@ -70,7 +71,8 @@ import java.util.Locale
 fun SkillLoadoutPanel(
     profile: UserProfile,
     skillProgress: SkillProgressState,
-    onEquipSkill: (heroId: String, skillId: String) -> Unit
+    onEquipSkill: (heroId: String, skillId: String) -> Unit,
+    heroSkinPrefs: HeroSkinPrefsState = HeroSkinPrefsState()
 ) {
     var inspectingHeroId by remember(profile.selectedHeroId) { mutableStateOf(profile.selectedHeroId) }
     val hero = remember(inspectingHeroId) { HeroCatalog.heroById(inspectingHeroId) }
@@ -106,7 +108,10 @@ fun SkillLoadoutPanel(
             ) {
                 items(HeroCatalog.heroes, key = { it.id }) { h ->
                     val selected = h.id == hero.id
-                    val bmp = remember(h.id) { PixelSpriteAtlas.heroineSprite(h.id) }
+                    val resolvedSkinId = remember(h.id, heroSkinPrefs.equippedSkinByHero, profile.unlockedSkinIds, profile.selectedSkinId) {
+                        heroSkinPrefs.equippedSkinIdFor(h.id, profile.unlockedSkinIds, if (profile.selectedHeroId == h.id) profile.selectedSkinId else null)
+                    }
+                    val bmp = remember(h.id, resolvedSkinId) { PixelSpriteAtlas.heroineSprite(h.id, resolvedSkinId) }
                     PixelRpgFrame(
                         onClick = { inspectingHeroId = h.id },
                         tier = RpgTier.SLOT,
@@ -245,9 +250,9 @@ private fun EquippedSkillBanner(
                     Text(slotLabel, style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.Black)
                 }
                 Text(
-                    text = "冷却 ${String.format(Locale.US, "%.1f", skill.cooldown)}s",
+                    text = "蓝量消耗 ${skill.energyCost} · 冷却 ${String.format(Locale.US, "%.1f", skill.cooldown)}s",
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
+                    color = CyberCyan,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -372,7 +377,7 @@ private fun SkillSectionBlock(
                                     )
                                 }
                                 Text(
-                                    text = "冷却 ${String.format(Locale.US, "%.1f", sk.cooldown)}s",
+                                    text = "蓝量消耗 ${sk.energyCost} · 冷却 ${String.format(Locale.US, "%.1f", sk.cooldown)}s",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontSize = 9.sp,
                                     color = if (unlocked) AmberGold else TextSecondary

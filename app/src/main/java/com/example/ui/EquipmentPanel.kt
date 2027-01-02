@@ -56,6 +56,7 @@ import com.example.data.EquipmentStorageState
 import com.example.data.UserProfile
 import com.example.game.catalog.EquipAffixRoll
 import com.example.game.catalog.EquipRarity
+import com.example.game.catalog.EquipSetKind
 import com.example.game.catalog.EquipSlot
 import com.example.game.catalog.EquipmentCatalog
 import com.example.game.catalog.EquipmentItem
@@ -84,10 +85,30 @@ fun EquipmentPanel(
 ) {
     var subTab by remember { mutableIntStateOf(0) } // 0 = 装备仓库/词条洗炼, 1 = 秘境黑市
     var selectedUid by remember { mutableStateOf<String?>(null) }
-    val selectedItem = equipmentState.stash.firstOrNull { it.uid == selectedUid }
+    var slotFilter by remember { mutableStateOf<EquipSlot?>(null) }
+    var sortByRarity by remember { mutableStateOf(false) }
+    var pendingDismantleItem by remember { mutableStateOf<EquipmentItem?>(null) }
+    var showBulkConfirm by remember { mutableStateOf(false) }
+    val filteredStash = remember(equipmentState.stash, slotFilter, sortByRarity) {
+        val base = if (slotFilter == null) equipmentState.stash else equipmentState.stash.filter { it.slot == slotFilter }
+        if (sortByRarity) {
+            base.sortedWith(compareByDescending<EquipmentItem> { it.rarity.ordinal }.thenByDescending { it.powerScore() })
+        } else {
+            base.sortedByDescending { it.powerScore() }
+        }
+    }
+    val selectedItem = filteredStash.firstOrNull { it.uid == selectedUid }
+        ?: equipmentState.stash.firstOrNull { it.uid == selectedUid }
+        ?: filteredStash.firstOrNull()
         ?: equipmentState.stash.firstOrNull()
     val totals = remember(equipmentState.equippedBySlot, equipmentState.stash) {
         EquipmentCatalog.aggregateTotals(equipmentState.equippedItems())
+    }
+    val bulkRareCandidates = remember(equipmentState.stash, equipmentState.equippedBySlot, equipmentState.lockedUids) {
+        val equippedUids = equipmentState.equippedBySlot.values.toSet()
+        equipmentState.stash.filter {
+            it.rarity == EquipRarity.RARE && it.uid !in equippedUids && it.uid !in equipmentState.lockedUids
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -121,12 +142,19 @@ fun EquipmentPanel(
             }
 
             val statParts = buildList {
-                if (totals.atkPct > 0f) add("攻击 +${totals.atkPct.toInt()}%")
+                if (totals.atkPct > 0f) add("攻击力 +${totals.atkPct.toInt()}%")
                 if (totals.bonusHp > 0) add("血量 +${totals.bonusHp}")
                 if (totals.bonusShield > 0) add("护盾 +${totals.bonusShield}")
                 if (totals.critRatePct > 0f) add("暴击率 +${totals.critRatePct.toInt()}%")
                 if (totals.critDmgPct > 0f) add("暴击伤害 +${totals.critDmgPct.toInt()}%")
                 if (totals.fireRatePct > 0f) add("攻击速度 +${totals.fireRatePct.toInt()}%")
+            }
+            val setParts = totals.activeSets.map { s ->
+                "${s.setKind.label}${if (s.has4pc) "4件" else "2件"}"
+            }
+            val headerSummary = buildList {
+                if (statParts.isNotEmpty()) add("装备加成 ${statParts.joinToString(" · ")}")
+                if (setParts.isNotEmpty()) add("套装 ${setParts.joinToString("、")}")
             }
             Surface(
                 color = SpireVoid.copy(alpha = 0.85f),
@@ -135,7 +163,7 @@ fun EquipmentPanel(
                 modifier = Modifier.weight(1f, fill = false).padding(start = 10.dp)
             ) {
                 Text(
-                    text = if (statParts.isEmpty()) "暂未穿戴装备" else "装备加成  ${statParts.joinToString(" · ")}",
+                    text = if (headerSummary.isEmpty()) "暂未穿戴装备" else headerSummary.joinToString("  |  "),
                     style = MaterialTheme.typography.labelSmall,
                     fontSize = 10.sp,
                     lineHeight = 13.sp,
@@ -213,9 +241,64 @@ fun EquipmentPanel(
                     }
                 }
 
-                // Col 2: 2-Column Equipment Stash Grid
-                Box(modifier = Modifier.weight(1.06f).fillMaxHeight()) {
-                    if (equipmentState.stash.isEmpty()) {
+                // Col 2: Filter/Sort Bar + 2-Column Equipment Stash Grid
+                Column(modifier = Modifier.weight(1.06f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val filterItems: List<Pair<EquipSlot?, String>> = listOf(null to "全部") + EquipSlot.entries.map { it to it.label }
+                        filterItems.forEach { (slot, label) ->
+                            val active = slotFilter == slot
+                            Surface(
+                                onClick = { slotFilter = slot },
+                                color = if (active) CyberCyan.copy(alpha = 0.25f) else SpireVoid.copy(alpha = 0.85f),
+                                border = BorderStroke(1.dp, if (active) CyberCyan else SpireBorder),
+                                shape = RoundedCornerShape(5.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontSize = 9.sp,
+                                    color = if (active) CyberCyan else TextSecondary,
+                                    fontWeight = if (active) FontWeight.Black else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Surface(
+                            onClick = { sortByRarity = !sortByRarity },
+                            color = AmberGold.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.65f)),
+                            shape = RoundedCornerShape(5.dp)
+                        ) {
+                            Text(
+                                text = if (sortByRarity) "按品质" else "按评分",
+                                fontSize = 9.sp,
+                                color = AmberGold,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = { if (bulkRareCandidates.isNotEmpty()) showBulkConfirm = true },
+                            color = if (bulkRareCandidates.isNotEmpty()) CrimsonMoon.copy(alpha = 0.20f) else SpireVoid.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, if (bulkRareCandidates.isNotEmpty()) CrimsonMoon else SpireBorder),
+                            shape = RoundedCornerShape(5.dp)
+                        ) {
+                            Text(
+                                text = "分解精良(${bulkRareCandidates.size})",
+                                fontSize = 8.5.sp,
+                                color = if (bulkRareCandidates.isNotEmpty()) CrimsonMoon else TextSecondary.copy(alpha = 0.55f),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (filteredStash.isEmpty()) {
                         Surface(
                             color = SpireVoid.copy(alpha = 0.72f),
                             border = BorderStroke(1.dp, SpireBorder),
@@ -228,7 +311,7 @@ fun EquipmentPanel(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
-                                    "装备仓库空空如也",
+                                    if (equipmentState.stash.isEmpty()) "装备仓库空空如也" else "当前筛选无装备",
                                     style = MaterialTheme.typography.titleSmall,
                                     color = AmberGold,
                                     fontWeight = FontWeight.Bold
@@ -257,8 +340,9 @@ fun EquipmentPanel(
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                             verticalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
-                            gridItems(equipmentState.stash, key = { it.uid }) { item ->
+                            gridItems(filteredStash, key = { it.uid }) { item ->
                                 val isEquipped = equipmentState.equippedBySlot[item.slot] == item.uid
+                                val isItemLocked = item.uid in equipmentState.lockedUids
                                 val isSelected = item.uid == selectedItem?.uid
                                 val itemBmp = remember(item.slot, item.rarity) { PixelSpriteAtlas.equipSlotIcon(item.slot, item.rarity) }
                                 PixelRpgFrame(
@@ -295,6 +379,14 @@ fun EquipmentPanel(
                                                     filterQuality = FilterQuality.None,
                                                     modifier = Modifier.fillMaxSize().padding(3.dp)
                                                 )
+                                                if (isItemLocked) {
+                                                    Icon(
+                                                        Icons.Default.Lock,
+                                                        contentDescription = "已锁定",
+                                                        tint = AmberGold,
+                                                        modifier = Modifier.align(Alignment.TopEnd).size(13.dp)
+                                                    )
+                                                }
                                             }
                                             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                 Text(
@@ -329,17 +421,34 @@ fun EquipmentPanel(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Surface(
-                                            color = SpireVoid,
-                                            shape = RoundedCornerShape(4.dp)
-                                        ) {
-                                            Text(
-                                                text = item.slot.label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontSize = 8.5.sp,
-                                                color = TextSecondary,
-                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                            )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Surface(
+                                                color = SpireVoid,
+                                                shape = RoundedCornerShape(4.dp)
+                                            ) {
+                                                Text(
+                                                    text = item.slot.label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontSize = 8.5.sp,
+                                                    color = TextSecondary,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                )
+                                            }
+                                            if (item.setKind != EquipSetKind.NONE) {
+                                                Surface(
+                                                    color = item.setKind.accentColor.copy(alpha = 0.20f),
+                                                    shape = RoundedCornerShape(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = item.setKind.label,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontSize = 8.sp,
+                                                        color = item.setKind.accentColor,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
                                         }
                                         Text(
                                             text = "${item.primaryDisplayText()}  ${item.affixes.joinToString(" · ") { "T${it.tier}${it.type.label}" }}",
@@ -354,6 +463,7 @@ fun EquipmentPanel(
                                 }
                             }
                         }
+                    }
                     }
                 }
 
@@ -374,9 +484,13 @@ fun EquipmentPanel(
                             )
                         }
                     } else {
+                        val isLocked = selectedItem.uid in equipmentState.lockedUids
+                        val equippedInSlot = equipmentState.equippedForSlot(selectedItem.slot)
                         EquipmentInspectorPane(
                             item = selectedItem,
-                            isEquipped = equipmentState.equippedBySlot[selectedItem.slot] == selectedItem.uid,
+                            equippedInSlot = equippedInSlot,
+                            isEquipped = equippedInSlot?.uid == selectedItem.uid,
+                            isItemLocked = isLocked,
                             playerShards = profile.soulShards,
                             onEquipToggle = {
                                 if (equipmentState.equippedBySlot[selectedItem.slot] == selectedItem.uid) {
@@ -387,11 +501,9 @@ fun EquipmentPanel(
                             },
                             onEnhance = { viewModel.enhanceEquipment(selectedItem.uid) },
                             onToggleLock = { idx -> viewModel.toggleLockAffix(selectedItem.uid, idx) },
+                            onToggleItemLock = { viewModel.toggleLockEquipment(selectedItem.uid) },
                             onReroll = { viewModel.rerollEquipmentAffixes(selectedItem.uid) },
-                            onDismantle = {
-                                viewModel.dismantleEquipment(selectedItem.uid)
-                                selectedUid = null
-                            }
+                            onDismantle = { pendingDismantleItem = selectedItem }
                         )
                     }
                 }
@@ -415,16 +527,80 @@ fun EquipmentPanel(
             )
         }
     }
+
+    pendingDismantleItem?.let { target ->
+        val refund = target.rarity.dismantleShards + target.enhanceLevel * 20L
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingDismantleItem = null },
+            containerColor = Color(0xFF141028),
+            title = { Text("确认分解装备？", color = CrimsonMoon, fontWeight = FontWeight.Black) },
+            text = {
+                Text(
+                    "确定要分解 [${target.rarity.label}] ${target.displayName} 吗？\n预计返还 +$refund 魂晶，分解后无法找回。",
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                RpgGameButton(
+                    onClick = {
+                        viewModel.dismantleEquipment(target.uid)
+                        if (selectedUid == target.uid) selectedUid = null
+                        pendingDismantleItem = null
+                    },
+                    containerColor = CrimsonMoon,
+                    contentColor = Color.White,
+                    modifier = Modifier.height(42.dp)
+                ) { Text("确认分解", fontWeight = FontWeight.Black) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { pendingDismantleItem = null }) { Text("取消", color = TextSecondary) }
+            }
+        )
+    }
+
+    if (showBulkConfirm) {
+        val totalRefund = bulkRareCandidates.sumOf { it.rarity.dismantleShards + it.enhanceLevel * 20L }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showBulkConfirm = false },
+            containerColor = Color(0xFF141028),
+            title = { Text("一键分解精良装备", color = AmberGold, fontWeight = FontWeight.Black) },
+            text = {
+                Text(
+                    "将分解 ${bulkRareCandidates.size} 件未穿戴且未锁定的【精良】装备，\n共计获得 +$totalRefund 魂晶。",
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                RpgGameButton(
+                    onClick = {
+                        viewModel.dismantleAllUnlockedRare()
+                        showBulkConfirm = false
+                    },
+                    containerColor = AmberGold,
+                    contentColor = SpireVoid,
+                    modifier = Modifier.height(42.dp)
+                ) { Text("确认一键分解", fontWeight = FontWeight.Black) }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showBulkConfirm = false }) { Text("取消", color = TextSecondary) }
+            }
+        )
+    }
 }
 
 @Composable
 private fun EquipmentInspectorPane(
     item: EquipmentItem,
+    equippedInSlot: EquipmentItem?,
     isEquipped: Boolean,
+    isItemLocked: Boolean,
     playerShards: Long,
     onEquipToggle: () -> Unit,
     onEnhance: () -> Unit,
     onToggleLock: (Int) -> Unit,
+    onToggleItemLock: () -> Unit,
     onReroll: () -> Unit,
     onDismantle: () -> Unit
 ) {
@@ -472,12 +648,74 @@ private fun EquipmentInspectorPane(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                Text(
-                    text = "评分 ${item.powerScore()}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = CyberCyan,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "评分 ${item.powerScore()}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CyberCyan,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        onClick = onToggleItemLock,
+                        color = if (isItemLocked) AmberGold.copy(alpha = 0.22f) else SpireVoid,
+                        border = BorderStroke(1.dp, if (isItemLocked) AmberGold else SpireBorder),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Icon(
+                                if (isItemLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                                contentDescription = if (isItemLocked) "解锁装备" else "锁定装备",
+                                tint = if (isItemLocked) AmberGold else TextSecondary,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(if (isItemLocked) "已锁定" else "锁定", fontSize = 8.5.sp, color = if (isItemLocked) AmberGold else TextSecondary, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            if (!isEquipped && equippedInSlot != null) {
+                val primaryDiff = item.effectivePrimary - equippedInSlot.effectivePrimary
+                val scoreDiff = item.powerScore() - equippedInSlot.powerScore()
+                val pColor = if (primaryDiff > 0.05f) EmeraldVital else if (primaryDiff < -0.05f) CrimsonMoon else TextSecondary
+                val sColor = if (scoreDiff > 0) EmeraldVital else if (scoreDiff < 0) CrimsonMoon else TextSecondary
+                val pText = if (primaryDiff >= 0f) "↑+${String.format(java.util.Locale.US, "%.1f", primaryDiff)}" else "↓${String.format(java.util.Locale.US, "%.1f", primaryDiff)}"
+                val sText = if (scoreDiff >= 0) "↑+$scoreDiff" else "↓$scoreDiff"
+                Surface(
+                    color = SpireVoid.copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, SpireBorder),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("对比当前穿戴：", fontSize = 9.sp, color = TextSecondary)
+                        Text("${item.slot.primaryLabel} $pText", fontSize = 9.5.sp, color = pColor, fontWeight = FontWeight.Black)
+                        Text("评分 $sText", fontSize = 9.5.sp, color = sColor, fontWeight = FontWeight.Black)
+                    }
+                }
+            }
+
+            if (item.setKind != EquipSetKind.NONE) {
+                Surface(
+                    color = item.setKind.accentColor.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, item.setKind.accentColor.copy(alpha = 0.55f)),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
+                        Text("套装：${item.setKind.label}", fontSize = 9.5.sp, color = item.setKind.accentColor, fontWeight = FontWeight.Black)
+                        Text(item.setKind.twoPieceDesc, fontSize = 8.5.sp, color = TextPrimary.copy(alpha = 0.88f))
+                        Text(item.setKind.fourPieceDesc, fontSize = 8.5.sp, color = TextSecondary)
+                    }
+                }
             }
 
             val canLock = item.affixes.size > 1
@@ -552,13 +790,19 @@ private fun EquipmentInspectorPane(
                 }
                 OutlinedButton(
                     onClick = onDismantle,
-                    border = BorderStroke(1.dp, CrimsonMoon),
+                    enabled = !isItemLocked,
+                    border = BorderStroke(1.dp, if (isItemLocked) SpireBorder else CrimsonMoon),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.weight(0.85f).height(48.dp).testTag("equip_dismantle_button")
                 ) {
-                    Icon(Icons.Default.DeleteOutline, contentDescription = "分解", tint = CrimsonMoon, modifier = Modifier.size(16.dp))
+                    Icon(
+                        if (isItemLocked) Icons.Default.Lock else Icons.Default.DeleteOutline,
+                        contentDescription = if (isItemLocked) "已锁定" else "分解",
+                        tint = if (isItemLocked) TextSecondary else CrimsonMoon,
+                        modifier = Modifier.size(16.dp)
+                    )
                     Spacer(Modifier.width(3.dp))
-                    Text("分解", color = CrimsonMoon, fontWeight = FontWeight.Bold)
+                    Text(if (isItemLocked) "已锁" else "分解", color = if (isItemLocked) TextSecondary else CrimsonMoon, fontWeight = FontWeight.Bold)
                 }
             }
         }

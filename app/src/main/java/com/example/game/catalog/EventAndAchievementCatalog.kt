@@ -20,7 +20,13 @@ enum class EventOutcomeType {
     BUY_RELIC_BOOST,
     CURSED_TREASURE,
     SPAWN_ELITE_BOUNTY,
-    GAIN_GOLD_AND_SHARDS
+    GAIN_GOLD_AND_SHARDS,
+    GAMBLE_DICE,
+    TEMPER_SIGNATURE,
+    SCHOLAR_STUDY,
+    MANA_WELLSPRING,
+    SHADOW_CONTRACT,
+    MIRROR_RELIC
 }
 
 data class EventOption(
@@ -196,7 +202,67 @@ object EventAndAchievementCatalog {
             options = listOf(
                 EventOption("[一脚踹开]", "按层数概率掉落武器 + 魂晶，惊动 2 名精英怪", Color(0xFFFF2E63), EventOutcomeType.CURSED_TREASURE),
                 EventOption("[接下悬赏]", "召唤悬赏精英，击败赚双倍积分与武器", Color(0xFF00F0FF), EventOutcomeType.SPAWN_ELITE_BOUNTY),
-                EventOption("[稳妥离开]", "攻击 +8%、血量上限 +12", Color(0xFF2EE59D), EventOutcomeType.BUY_RELIC_BOOST)
+                EventOption("[稳妥离开]", "攻击力 +8%、血量上限 +12", Color(0xFF2EE59D), EventOutcomeType.BUY_RELIC_BOOST)
+            )
+        ),
+        SpireRandomEvent(
+            id = "evt_gambler_dice",
+            title = "霓虹赌徒的骰桌",
+            tag = "博弈",
+            narrative = "戴着像素狐面的庄家摇晃着两颗发光骰子：「压一次大的吗？赢了满载而归，输了留点彩头。」",
+            options = listOf(
+                EventOption("[孤注一掷]", "50%概率获 180金币、25魂晶与精良+武器；50%损失20%当前血量并获50金币", Color(0xFFFFB830), EventOutcomeType.GAMBLE_DICE),
+                EventOption("[礼貌谢绝]", "回复血量 +25、金币 +80、魂晶 +10", Color(0xFF2EE59D), EventOutcomeType.GAIN_GOLD_AND_SHARDS)
+            )
+        ),
+        SpireRandomEvent(
+            id = "evt_weapon_temper",
+            title = "星陨古炉遗迹",
+            tag = "淬炼",
+            narrative = "半截埋在星尘里的古炉仍残留着炽蓝余烬，恰好能淬炼你随身的专属武装。",
+            options = listOf(
+                EventOption("[淬炼专属武装]", "花费120金币(不足则免费)使专属武器强化 +2 并觉醒新词缀", Color(0xFF00F0FF), EventOutcomeType.TEMPER_SIGNATURE),
+                EventOption("[收集星尘]", "攻击力 +8%、血量上限 +12", Color(0xFFFFB830), EventOutcomeType.BUY_RELIC_BOOST)
+            )
+        ),
+        SpireRandomEvent(
+            id = "evt_wandering_scholar",
+            title = "漂流秘典学者",
+            tag = "秘典",
+            narrative = "抱着厚厚古书的少女推了推圆框眼镜：「要借阅我的残本吗？或许能悟出新的招式。」",
+            options = listOf(
+                EventOption("[研习秘典残卷]", "35%概率掉落适配技能书；否则蓝量上限 +30 且蓝量回复速度 +15%", Color(0xFFC084FC), EventOutcomeType.SCHOLAR_STUDY),
+                EventOption("[打听宝藏线索]", "金币 +80、魂晶 +10、回复血量 +25", Color(0xFFFFB830), EventOutcomeType.GAIN_GOLD_AND_SHARDS)
+            )
+        ),
+        SpireRandomEvent(
+            id = "evt_mana_wellspring",
+            title = "星能灵泉",
+            tag = "祝福",
+            narrative = "地脉裂隙中涌出澄澈的青蓝星泉，空气里弥漫着令人精神一振的魔力微光。",
+            options = listOf(
+                EventOption("[畅饮星泉]", "蓝量回满、蓝量上限 +35 并立即重置全部技能冷却", Color(0xFF38BDF8), EventOutcomeType.MANA_WELLSPRING),
+                EventOption("[静心调息]", "血量、护盾、蓝量全回满", Color(0xFF2EE59D), EventOutcomeType.HEAL_FULL)
+            )
+        ),
+        SpireRandomEvent(
+            id = "evt_shadow_broker",
+            title = "暗影契约使者",
+            tag = "契约",
+            narrative = "「我能让你手中的兵刃锋芒倍增，代价只是让接下来的猎物……稍微狂躁一点。」",
+            options = listOf(
+                EventOption("[签署契约]", "本局永久攻击力 +22%、暴击率 +12%；后续怪物进入狂暴强化", Color(0xFFFF2E63), EventOutcomeType.SHADOW_CONTRACT),
+                EventOption("[拒绝诱惑]", "攻击力 +8%、血量上限 +12", Color(0xFF2EE59D), EventOutcomeType.BUY_RELIC_BOOST)
+            )
+        ),
+        SpireRandomEvent(
+            id = "evt_relic_mirror",
+            title = "幻影双生之镜",
+            tag = "镜像",
+            narrative = "水银般的镜面映出你携带的战利品，微光晃动间仿佛能复制出第二份力量。",
+            options = listOf(
+                EventOption("[映照增益]", "随机复制 1 个已有增益效果（若无增益则直接赐予 1 个随机增益）", Color(0xFFE879F9), EventOutcomeType.MIRROR_RELIC),
+                EventOption("[击碎镜面]", "暴击率 +7%、攻击速度 +8%、魂晶 +12", Color(0xFF00F0FF), EventOutcomeType.GLITCH_OVERCLOCK)
             )
         )
     )

@@ -28,6 +28,7 @@ import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.SkillCatalog
 import com.example.game.catalog.SkillSlotType
+import com.example.game.engine.GameDifficulty
 import com.example.game.engine.GameMode
 import com.example.game.engine.MetaBonuses
 import com.example.game.engine.RemoteTeammateRender
@@ -411,8 +412,56 @@ class MainViewModel(
             shardBonusMult = 1f + profile.greedLevel * 0.15f + gear.shardBonusPct / 100f,
             luckBonus = profile.greedLevel * 0.04f + gear.luckPct / 100f,
             gearVampOnKill = gear.vampOnKill,
-            maxBagSlots = controlSettings.value.maxBagSlots
+            maxBagSlots = controlSettings.value.maxBagSlots,
+            activeSetFourPieceIds = gear.activeSetFourPieceIds,
+            activeSetSummaries = gear.activeSets.map { s ->
+                if (s.has4pc) "${s.setKind.label} 4件套" else "${s.setKind.label} 2件套"
+            }
         )
+    }
+
+    fun selectDifficulty(difficulty: GameDifficulty) {
+        updateControlSettings { it.copy(selectedDifficultyName = difficulty.name) }
+    }
+
+    fun toggleLockEquipment(uid: String) {
+        val target = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return
+        val willLock = uid !in equipmentState.value.lockedUids
+        updateEquipmentStorage { cur ->
+            val nextLocks = if (willLock) cur.lockedUids + uid else cur.lockedUids - uid
+            cur.copy(lockedUids = nextLocks)
+        }
+        _statusToast.value = if (willLock) "已锁定「${target.displayName}」，防止误分解" else "已解除「${target.displayName}」锁定"
+    }
+
+    fun dismantleAllUnlockedRare() {
+        launchEconomyOp {
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val cur = equipmentState.value
+            val equippedUids = cur.equippedBySlot.values.toSet()
+            val targets = cur.stash.filter {
+                it.rarity == EquipRarity.RARE && it.uid !in equippedUids && it.uid !in cur.lockedUids
+            }
+            if (targets.isEmpty()) {
+                _statusToast.value = "没有可一键分解的未锁定精良装备"
+                return@launchEconomyOp
+            }
+            val refund = targets.sumOf { it.rarity.dismantleShards + it.enhanceLevel * 20L }
+            val nextShards = (profile.soulShards + refund).coerceIn(0L, 1_000_000_000L)
+            val removeSet = targets.map { it.uid }.toSet()
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to nextShards))
+                .onSuccess {
+                    lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
+                    updateEquipmentStorage { st ->
+                        st.copy(
+                            stash = st.stash.filterNot { it.uid in removeSet },
+                            lockedUids = st.lockedUids - removeSet
+                        )
+                    }
+                    _statusToast.value = "已一键分解 ${targets.size} 件精良装备，获得 +$refund 魂晶"
+                }
+                .onFailure { _statusToast.value = "一键分解失败：${it.localizedMessage}" }
+        }
     }
 
     private fun updateEquipmentStorage(transform: (EquipmentStorageState) -> EquipmentStorageState) {
@@ -538,6 +587,10 @@ class MainViewModel(
     }
 
     fun dismantleEquipment(uid: String) {
+        if (uid in equipmentState.value.lockedUids) {
+            _statusToast.value = "该装备已锁定，请先解锁再分解"
+            return
+        }
         launchEconomyOp {
             val profile = latestProfileOrNull() ?: return@launchEconomyOp
             val item = equipmentState.value.stash.firstOrNull { it.uid == uid } ?: return@launchEconomyOp
@@ -550,7 +603,8 @@ class MainViewModel(
                         val nextEquipped = cur.equippedBySlot.filterValues { it != uid }
                         cur.copy(
                             stash = cur.stash.filterNot { it.uid == uid },
-                            equippedBySlot = nextEquipped
+                            equippedBySlot = nextEquipped,
+                            lockedUids = cur.lockedUids - uid
                         )
                     }
                     _statusToast.value = "已分解「${item.displayName}」，返还 +$refund 魂晶"

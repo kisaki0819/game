@@ -76,17 +76,32 @@ data class WeaponTemplate(
     val isSynthesizedOnly: Boolean = false
 )
 
+data class SignatureAwakeningOption(
+    val branch: Int,
+    val title: String,
+    val tag: String,
+    val desc: String,
+    val accentColor: Color
+)
+
 data class WeaponInstance(
     val uid: String,
     val template: WeaponTemplate,
     val rarity: WeaponRarity,
     val affixes: List<WeaponAffix>,
     val upgradeLevel: Int = 0,
-    val isSignature: Boolean = false
+    val isSignature: Boolean = false,
+    val awakeningBranch: Int = 0
 ) {
+    val awakeningLabel: String?
+        get() = if (isSignature && awakeningBranch > 0) {
+            WeaponCatalog.awakeningLabelFor(template.id, awakeningBranch)
+        } else null
+
     val displayName: String
         get() = buildString {
             if (upgradeLevel > 0) append("+").append(upgradeLevel).append(" ")
+            awakeningLabel?.let { append("【").append(it).append("】") }
             append(template.name)
         }
 
@@ -233,6 +248,41 @@ object WeaponCatalog {
         WeaponType.STAFF -> "阿卡西·圣典"
         WeaponType.LASER -> "苍穹·裁决"
         WeaponType.SCYTHE -> "永夜·灭世"
+    }
+
+    fun signatureAwakeningOptionsFor(heroId: String): List<SignatureAwakeningOption> = when (heroId) {
+        "iceya" -> listOf(
+            SignatureAwakeningOption(1, "双月冰痕", "连斩增幅", "每次近战斩击额外释放 2 道扇形霜蓝穿透剑气，触发冰霜减速", Color(0xFF67E8F9)),
+            SignatureAwakeningOption(2, "极寒破甲", "暴击毁灭", "专属武器基础伤害 +24%，暴击伤害额外 +35%，对减速目标造成必暴斩击", Color(0xFF00F0FF))
+        )
+        "lumina" -> listOf(
+            SignatureAwakeningOption(1, "超频双膛", "倾泻连射", "攻击速度 +22%、额外 +1 发弹体，且暴击返还 4 点蓝量", Color(0xFFFFB830)),
+            SignatureAwakeningOption(2, "微导轰炸", "追踪爆破", "每第 2 次射击发射高爆追踪微弹，命中产生范围灼烧爆裂", Color(0xFFFF4D6D))
+        )
+        "nova" -> listOf(
+            SignatureAwakeningOption(1, "群星分裂", "弹幕法阵", "星弹数量 +2 且附带强力自动追踪，命中几率触发冰霜减速", Color(0xFFC084FC)),
+            SignatureAwakeningOption(2, "秘术雷涌", "雷链增幅", "法杖攻击必定附带雷链跳跃，暴击额外缩减技能冷却 0.35 秒", Color(0xFF38BDF8))
+        )
+        "lilith" -> listOf(
+            SignatureAwakeningOption(1, "猩红旋风", "范围清弹", "巨镰斩击范围 +35% 并附带烈焰灼烧，劈散弹幕时回复 5 点护盾", Color(0xFFFF2E63)),
+            SignatureAwakeningOption(2, "噬魂血宴", "嗜血狂斩", "专属武器伤害 +20%、暴击率 +12%，暴击回复 4 点血量并附加斩杀效果", Color(0xFFE879F9))
+        )
+        else -> listOf(
+            SignatureAwakeningOption(1, "星锋觉醒", "连斩增幅", "专属武器攻击速度 +18%，额外释放 1 道穿透星刃", Color(0xFF00F0FF)),
+            SignatureAwakeningOption(2, "破晓觉醒", "暴击毁灭", "专属武器伤害 +24%，暴击率 +10%", Color(0xFFFFB830))
+        )
+    }
+
+    fun awakeningLabelFor(weaponTemplateId: String, branch: Int): String? {
+        if (branch <= 0) return null
+        val heroId = when (weaponTemplateId) {
+            "wpn_pulse_katana" -> "iceya"
+            "wpn_crimson_pistols" -> "lumina"
+            "wpn_astral_staff" -> "nova"
+            "wpn_shadow_scythe" -> "lilith"
+            else -> ""
+        }
+        return signatureAwakeningOptionsFor(heroId).firstOrNull { it.branch == branch }?.title
     }
 
     fun rollWeaponDrop(
@@ -627,7 +677,8 @@ object WeaponCatalog {
             rarity = targetRarity,
             affixes = finalAffixes,
             upgradeLevel = nextUpgrade,
-            isSignature = primary.isSignature
+            isSignature = primary.isSignature,
+            awakeningBranch = if (primary.isSignature) primary.awakeningBranch else 0
         )
         val label = forged.rarityDisplayLabel
         val msg = when {

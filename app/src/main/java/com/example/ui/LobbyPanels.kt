@@ -1211,11 +1211,41 @@ fun PetSanctuaryPanel(
                     }
                 }
 
-                // Bottom Full-Width Pet Growth Bar (Image 4 Style)
+                // Bottom Full-Width Pet Growth Bar (Image 4 Style) + Lv.5/10/15 Milestones
                 val curDmg = HeroCatalog.petScaledDamage(inspectingPet, selectedPetLv)
                 val nextDmg = HeroCatalog.petScaledDamage(inspectingPet, (selectedPetLv + 1).coerceAtMost(selectedPetMax))
                 val curCd = String.format(java.util.Locale.US, "%.2f", HeroCatalog.petScaledFireInterval(inspectingPet, selectedPetLv))
                 val nextCd = String.format(java.util.Locale.US, "%.2f", HeroCatalog.petScaledFireInterval(inspectingPet, (selectedPetLv + 1).coerceAtMost(selectedPetMax)))
+                val milestones = remember(inspectingPet.id, selectedPetLv) {
+                    HeroCatalog.petMilestoneSummary(inspectingPet, selectedPetLv)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    milestones.forEach { (reqLv, desc, unlocked) ->
+                        Surface(
+                            color = if (unlocked) AmberGold.copy(alpha = 0.20f) else SpireVoid.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, if (unlocked) AmberGold else SpireBorder),
+                            shape = RoundedCornerShape(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)) {
+                                Text(
+                                    text = if (unlocked) "★ Lv.$reqLv 已解锁" else "Lv.$reqLv 解锁",
+                                    fontSize = 8.5.sp,
+                                    color = if (unlocked) AmberGold else TextSecondary,
+                                    fontWeight = FontWeight.Black
+                                )
+                                Text(
+                                    text = desc,
+                                    fontSize = 8.sp,
+                                    lineHeight = 10.sp,
+                                    color = if (unlocked) TextPrimary else TextSecondary.copy(alpha = 0.72f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
                 PixelRpgFrame(
                     tier = RpgTier.SECTION,
                     borderColor = inspectingPet.accentColor.copy(alpha = 0.85f),
@@ -1304,10 +1334,12 @@ fun CoopHubPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Surface(
-                color = SpireSurfaceElevated,
-                border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.65f)),
-                shape = RoundedCornerShape(12.dp),
+            PixelRpgFrame(
+                tier = RpgTier.SECTION,
+                borderColor = CyberCyan.copy(alpha = 0.72f),
+                accentStripeColor = CyberCyan,
+                cutSize = 5.dp,
+                showRivets = true,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1395,10 +1427,12 @@ fun CoopHubPanel(
         }
 
         item {
-            Surface(
-                color = SpireSurfaceElevated,
-                border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.65f)),
-                shape = RoundedCornerShape(12.dp),
+            PixelRpgFrame(
+                tier = RpgTier.SECTION,
+                borderColor = AmberGold.copy(alpha = 0.72f),
+                accentStripeColor = AmberGold,
+                cutSize = 5.dp,
+                showRivets = true,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1761,6 +1795,7 @@ fun SettingsPanel(
     val context = LocalContext.current
     var nameDraft by remember(profile.displayName) { mutableStateOf(profile.displayName) }
     var giftCodeDraft by remember { mutableStateOf("") }
+    var showCombatGuide by remember { mutableStateOf(false) }
     val masterCodeRedeemed = MainViewModel.MASTER_SHARD_GIFT_CODE_NORMALIZED in redeemedCodes
     val fpsChoices = listOf(60, 120, 144, 240)
 
@@ -1795,10 +1830,12 @@ fun SettingsPanel(
     ) {
         // 0. Gift / Redeem Code Card (top of Settings for instant visibility)
         item {
-            Surface(
-                color = SpireSurfaceElevated,
-                border = BorderStroke(1.2.dp, AmberGold.copy(alpha = 0.78f)),
-                shape = RoundedCornerShape(12.dp),
+            PixelRpgFrame(
+                tier = RpgTier.SECTION,
+                borderColor = AmberGold.copy(alpha = 0.78f),
+                accentStripeColor = AmberGold,
+                cutSize = 5.dp,
+                showRivets = true,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1863,12 +1900,44 @@ fun SettingsPanel(
             }
         }
 
+        // 0.5 Combat Guide Quick Button
+        item {
+            PixelRpgFrame(
+                tier = RpgTier.SLOT,
+                borderColor = CyberCyan.copy(alpha = 0.78f),
+                accentStripeColor = CyberCyan,
+                cutSize = 5.dp,
+                showRivets = false,
+                onClick = { showCombatGuide = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("战斗操作与机制指南", style = MaterialTheme.typography.titleMedium, color = CyberCyan, fontWeight = FontWeight.Bold)
+                        Text("极限闪避、元素反应（融化/超导）、共鸣套装、分支传送门与武器觉醒说明", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                    }
+                    RpgGameButton(
+                        onClick = { showCombatGuide = true },
+                        containerColor = CyberCyan,
+                        contentColor = SpireVoid,
+                        modifier = Modifier.height(40.dp)
+                    ) { Text("查看", fontWeight = FontWeight.Black) }
+                }
+            }
+        }
+
         // 1. Audio Volume & Haptics Card
         item {
-            Surface(
-                color = SpireSurfaceElevated,
-                border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.65f)),
-                shape = RoundedCornerShape(12.dp),
+            PixelRpgFrame(
+                tier = RpgTier.SECTION,
+                borderColor = AmberGold.copy(alpha = 0.65f),
+                accentStripeColor = AmberGold,
+                cutSize = 5.dp,
+                showRivets = false,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2223,4 +2292,41 @@ fun SettingsPanel(
             }
         }
     }
+
+    if (showCombatGuide) {
+        CombatGuideDialog(onDismiss = { showCombatGuide = false })
+    }
+}
+
+@Composable
+fun CombatGuideDialog(onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF141028),
+        title = {
+            Text("✦ 战斗操作与机制指南", color = AmberGold, fontWeight = FontWeight.Black)
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text("• 双摇杆操作：轻点攻击自动索敌；拖动瞄准可预览弹道，蓄力/投掷/构筑武器拖回中心可取消发射。", color = TextPrimary, style = MaterialTheme.typography.bodySmall)
+                Text("• 近战劈弹：光刃与巨镰挥砍时可劈散敌方弹幕；莉莉丝觉醒【猩红旋风】劈弹可额外回盾。", color = TextPrimary, style = MaterialTheme.typography.bodySmall)
+                Text("• 极限闪避：在敌方子弹或Boss预警圈边缘使用闪避，触发蓝量+18、技能与奥义冷却-1.5秒、暴击率+25%(2.5秒)。", color = CyberCyan, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                Text("• 元素反应：冰霜+灼烧触发【融化】额外爆发伤害；寒霜减速+雷链/暴击雷电触发【超导】破盾与范围冲击。", color = Color(0xFFC084FC), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                Text("• 增益共鸣：同类别增益集齐 3 件自动激活锋刃/铁壁/幻影/元素共鸣，局外装备支持 2件/4件套装加成。", color = EmeraldVital, style = MaterialTheme.typography.bodySmall)
+                Text("• 背包拖动换位：在次元行囊内按住非专属武器拖动即可交换快捷栏与备战格位置。", color = TextPrimary, style = MaterialTheme.typography.bodySmall)
+                Text("• 分支传送门与觉醒：清层后可自由选择精英门/工坊门/奇遇门；通关第 2 层可永久觉醒本局专属武装。", color = AmberGold, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {
+            RpgGameButton(
+                onClick = onDismiss,
+                containerColor = AmberGold,
+                contentColor = SpireVoid,
+                modifier = Modifier.height(40.dp)
+            ) { Text("我知道了", fontWeight = FontWeight.Black) }
+        }
+    )
 }

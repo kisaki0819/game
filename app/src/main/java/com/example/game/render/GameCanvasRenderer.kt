@@ -43,18 +43,31 @@ import kotlin.math.hypot
 import kotlin.math.sin
 
 private val floatingTextFillPaint = android.graphics.Paint().apply {
-    isAntiAlias = true
+    isAntiAlias = false
     textAlign = android.graphics.Paint.Align.CENTER
-    typeface = android.graphics.Typeface.DEFAULT_BOLD
+    typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
 }
 
 private val floatingTextStrokePaint = android.graphics.Paint().apply {
-    isAntiAlias = true
+    isAntiAlias = false
     textAlign = android.graphics.Paint.Align.CENTER
-    typeface = android.graphics.Typeface.DEFAULT_BOLD
+    typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
     style = android.graphics.Paint.Style.STROKE
-    strokeWidth = 4.5f
+    strokeWidth = 5f
     color = android.graphics.Color.BLACK
+}
+
+private val propLabelBgPaint = android.graphics.Paint().apply {
+    isAntiAlias = false
+    style = android.graphics.Paint.Style.FILL
+    color = android.graphics.Color.argb(205, 10, 8, 22)
+}
+
+private val propLabelTextPaint = android.graphics.Paint().apply {
+    isAntiAlias = false
+    textAlign = android.graphics.Paint.Align.CENTER
+    typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+    textSize = 13f
 }
 
 /**
@@ -111,16 +124,10 @@ fun GameCanvasRenderer(
             drawBossTelegraphs(engine)
             drawAimTrajectoryPreview(engine)
             drawFloorDecals(engine, viewLeft, viewRight, viewTop, viewBottom)
-            drawObstacles(engine, viewLeft, viewRight, viewTop, viewBottom)
-            drawInteractiveProps(engine)
             drawGroundDrops(engine)
             drawPickups(engine, viewLeft, viewRight, viewTop, viewBottom, powerSaveMode)
-            drawRemoteTeammates(engine)
-            drawPet(engine)
-            drawEnemies(engine)
+            drawYSortedScene(engine, viewLeft, viewRight, viewTop, viewBottom)
             drawSkillCastRings(engine)
-            drawAfterimages(engine)
-            drawPlayer(engine)
             drawMuzzleFlashes(engine)
             drawSlashArcs(engine)
             drawProjectiles(engine, viewLeft, viewRight, viewTop, viewBottom, powerSaveMode)
@@ -236,8 +243,7 @@ private fun DrawScope.drawDungeonFloorAndWalls(
     val cEnd = (((viewRight - wall) / tileSize).toInt() + 1).coerceIn(0, cols)
     val rStart = (((viewTop - wall) / tileSize).toInt() - 1).coerceIn(0, rows)
     val rEnd = (((viewBottom - wall) / tileSize).toInt() + 1).coerceIn(0, rows)
-    val mortarColor = Color.Black.copy(alpha = 0.36f)
-    val highlightColor = Color.White.copy(alpha = 0.05f)
+    val biomeTiles = PixelSpriteAtlas.biomeFloorTiles(biome.id)
 
     for (r in rStart until rEnd) {
         for (c in cStart until cEnd) {
@@ -246,66 +252,32 @@ private fun DrawScope.drawDungeonFloorAndWalls(
             val w = (engine.worldWidth - wall - tx).coerceAtMost(tileSize)
             val h = (engine.worldHeight - wall - ty).coerceAtMost(tileSize)
             if (w <= 0f || h <= 0f) continue
-
-            val hash = (r * 31 + c * 17) and 0x7FFF
-            val isAlt = (r + c) % 2 == 0
-            drawRect(
-                color = if (isAlt) tileDark else tileLight,
-                topLeft = Offset(tx, ty),
-                size = Size(w, h)
+            val hash = ((r * 31 + c * 17) and 0x7FFF)
+            val tileIdx = when {
+                hash % 11 == 0 -> 2
+                hash % 5 == 0 -> 1
+                else -> 0
+            }.coerceIn(0, biomeTiles.lastIndex)
+            drawImage(
+                image = biomeTiles[tileIdx],
+                dstOffset = IntOffset(tx.toInt(), ty.toInt()),
+                dstSize = IntSize(w.toInt().coerceAtLeast(1), h.toInt().coerceAtLeast(1)),
+                filterQuality = FilterQuality.None
             )
-            drawRect(
-                color = mortarColor,
-                topLeft = Offset(tx, ty),
-                size = Size(w, h),
-                style = Stroke(width = 1.5f)
-            )
-            drawLine(
-                color = highlightColor,
-                start = Offset(tx + 2f, ty + 2f),
-                end = Offset(tx + w - 2f, ty + 2f),
-                strokeWidth = 2f
-            )
-
-            when (hash % 13) {
-                0 -> {
-                    drawLine(
-                        color = accent.copy(alpha = 0.22f),
-                        start = Offset(tx + 10f, ty + h * 0.5f),
-                        end = Offset(tx + w - 10f, ty + h * 0.5f),
-                        strokeWidth = 2f
-                    )
-                    drawRect(
-                        color = accent.copy(alpha = 0.32f),
-                        topLeft = Offset(tx + w * 0.5f - 4f, ty + h * 0.5f - 4f),
-                        size = Size(8f, 8f)
-                    )
-                }
-                3, 8 -> {
-                    drawLine(
-                        color = Color.Black.copy(alpha = 0.28f),
-                        start = Offset(tx + 14f, ty + 18f),
-                        end = Offset(tx + 28f, ty + 30f),
-                        strokeWidth = 2f
-                    )
-                    drawLine(
-                        color = Color.Black.copy(alpha = 0.22f),
-                        start = Offset(tx + 28f, ty + 30f),
-                        end = Offset(tx + 38f, ty + 24f),
-                        strokeWidth = 1.5f
-                    )
-                }
-                6 -> {
-                    drawRect(
-                        color = Color.White.copy(alpha = 0.045f),
-                        topLeft = Offset(tx + 12f, ty + 12f),
-                        size = Size(w - 24f, h - 24f),
-                        style = Stroke(width = 1.5f)
-                    )
-                }
-            }
         }
     }
+
+    // Crisp wall inner edge drop shadow for 2.5D depth
+    drawRect(
+        color = Color.Black.copy(alpha = 0.42f),
+        topLeft = Offset(wall, wall),
+        size = Size(engine.worldWidth - wall * 2, 16f)
+    )
+    drawRect(
+        color = Color.Black.copy(alpha = 0.28f),
+        topLeft = Offset(wall, wall),
+        size = Size(12f, engine.worldHeight - wall * 2)
+    )
 
     drawRect(
         color = Color.Black.copy(alpha = 0.55f),
@@ -706,274 +678,301 @@ private fun DrawScope.drawAimTrajectoryPreview(engine: RoguelikeEngine) {
     }
 }
 
-private fun DrawScope.drawObstacles(
+private fun DrawScope.drawYSortedScene(
     engine: RoguelikeEngine,
     viewLeft: Float,
     viewRight: Float,
     viewTop: Float,
     viewBottom: Float
 ) {
-    val wallColor = Color(engine.biome.wallHex)
-    val accent = Color(engine.biome.accentHex)
+    // Ground-layer casts for props & obstacles stay underneath sprites
+    val obstacleBmp = PixelSpriteAtlas.biomeObstacleTile(engine.biome.id)
+    drawAfterimages(engine)
+    val items = ArrayList<Pair<Float, () -> Unit>>(engine.obstacles.size + engine.props.size + engine.enemies.size + engine.remoteTeammates.size + 2)
     for (o in engine.obstacles) {
         if (o.x + o.w < viewLeft || o.x > viewRight || o.y + o.h < viewTop || o.y > viewBottom) continue
-        if (o.isCrystalWall) {
-            // Player-constructed glowing cyan energy crystal barrier!
-            drawRect(color = Color(0xFF00F0FF).copy(alpha = 0.28f), topLeft = Offset(o.x - 4f, o.y - 4f), size = Size(o.w + 8f, o.h + 8f))
-            drawRect(color = Color(0xFF123B54), topLeft = Offset(o.x, o.y), size = Size(o.w, o.h))
-            drawRect(color = Color(0xFF67E8F9), topLeft = Offset(o.x, o.y), size = Size(o.w, o.h), style = Stroke(width = 3f))
-            drawLine(color = Color.White.copy(alpha = 0.75f), start = Offset(o.x + 6f, o.y + 6f), end = Offset(o.x + o.w - 6f, o.y + 6f), strokeWidth = 2.5f)
-            continue
-        }
-        drawRect(
-            color = Color.Black.copy(alpha = 0.52f),
-            topLeft = Offset(o.x + 8f, o.y + 10f),
-            size = Size(o.w, o.h)
-        )
-        drawRect(
-            color = wallColor,
-            topLeft = Offset(o.x, o.y),
-            size = Size(o.w, o.h)
-        )
-        drawRect(
-            color = Color.White.copy(alpha = 0.10f),
-            topLeft = Offset(o.x + 2f, o.y + 2f),
-            size = Size(o.w - 4f, (o.h * 0.28f).coerceAtMost(16f))
-        )
-        drawRect(
-            color = Color.Black.copy(alpha = 0.85f),
-            topLeft = Offset(o.x, o.y),
-            size = Size(o.w, o.h),
-            style = Stroke(width = 3f)
-        )
-        drawRect(
-            color = accent.copy(alpha = 0.52f),
-            topLeft = Offset(o.x + 6f, o.y + 6f),
-            size = Size(o.w - 12f, o.h - 12f),
-            style = Stroke(width = 2f)
-        )
-        drawCircle(
-            color = accent.copy(alpha = 0.24f),
-            radius = 16f,
-            center = Offset(o.x + o.w * 0.5f, o.y + o.h * 0.5f)
-        )
-        drawRect(
-            color = accent.copy(alpha = 0.65f),
-            topLeft = Offset(o.x + o.w * 0.5f - 5f, o.y + o.h * 0.5f - 5f),
-            size = Size(10f, 10f)
-        )
+        items.add((o.y + o.h) to { drawSingleObstacle(o, obstacleBmp) })
+    }
+    for (prop in engine.props) {
+        if (prop.used && prop.kind != "anvil" && prop.kind != "chest") continue
+        items.add((prop.y + 18f) to { drawSingleProp(engine, prop) })
+    }
+    for (mate in engine.remoteTeammates) {
+        items.add((mate.y + 24f) to { drawSingleRemoteTeammate(engine, mate) })
+    }
+    for (e in engine.enemies) {
+        items.add((e.y + e.radius) to { drawSingleEnemy(engine, e) })
+    }
+    items.add((engine.pet.y + 16f) to { drawPet(engine) })
+    items.add((engine.playerY + 26f) to { drawPlayer(engine) })
+    items.sortBy { it.first }
+    for (entry in items) {
+        entry.second.invoke()
     }
 }
 
-private fun DrawScope.drawInteractiveProps(engine: RoguelikeEngine) {
+private fun DrawScope.drawSingleObstacle(
+    o: com.example.game.engine.ObstacleRect,
+    obstacleBmp: androidx.compose.ui.graphics.ImageBitmap
+) {
+    if (o.isCrystalWall) {
+        drawRect(color = Color(0xFF00F0FF).copy(alpha = 0.28f), topLeft = Offset(o.x - 4f, o.y - 4f), size = Size(o.w + 8f, o.h + 8f))
+        drawRect(color = Color(0xFF123B54), topLeft = Offset(o.x, o.y), size = Size(o.w, o.h))
+        drawRect(color = Color(0xFF67E8F9), topLeft = Offset(o.x, o.y), size = Size(o.w, o.h), style = Stroke(width = 3f))
+        drawLine(color = Color.White.copy(alpha = 0.75f), start = Offset(o.x + 6f, o.y + 6f), end = Offset(o.x + o.w - 6f, o.y + 6f), strokeWidth = 2.5f)
+        return
+    }
+    drawRect(
+        color = Color.Black.copy(alpha = 0.48f),
+        topLeft = Offset(o.x + 8f, o.y + 10f),
+        size = Size(o.w, o.h)
+    )
+    drawImage(
+        image = obstacleBmp,
+        dstOffset = IntOffset(o.x.toInt(), (o.y - 10f).toInt()),
+        dstSize = IntSize(o.w.toInt().coerceAtLeast(1), (o.h + 10f).toInt().coerceAtLeast(1)),
+        filterQuality = FilterQuality.None
+    )
+}
+
+private fun DrawScope.drawPropTag(x: Float, y: Float, text: String, accentHex: Int) {
+    val width = (text.length * 14f + 16f).coerceAtLeast(48f)
+    val left = x - width * 0.5f
+    val top = y - 18f
+    drawContext.canvas.nativeCanvas.drawRect(left, top, left + width, top + 20f, propLabelBgPaint)
+    drawRect(color = Color(accentHex).copy(alpha = 0.85f), topLeft = Offset(left, top), size = Size(width, 20f), style = Stroke(width = 1.5f))
+    propLabelTextPaint.color = accentHex
+    drawContext.canvas.nativeCanvas.drawText(text, x, top + 14.5f, propLabelTextPaint)
+}
+
+private fun DrawScope.drawSingleProp(engine: RoguelikeEngine, prop: com.example.game.engine.InteractiveProp) {
     val t = engine.elapsedTime
     val pulse = 0.55f + 0.45f * sin(t * 5f)
-    for (prop in engine.props) {
-        if (prop.used && prop.kind != "anvil" && prop.kind != "chest") continue
-        when (prop.kind) {
-            "portal" -> {
-                val portalFrame = ((t * 7f).toInt()) and 3
-                val portalBmp = PixelSpriteAtlas.portalSprite(portalFrame)
+    when (prop.kind) {
+        "portal" -> {
+            val portalFrame = ((t * 7f).toInt()) and 3
+            val portalBmp = PixelSpriteAtlas.portalSprite(portalFrame)
+            val route = prop.routeKind
+            val primaryColor = if (route != null) Color(route.accentHex) else Color(0xFF00F0FF)
+            val secondaryColor = if (route == com.example.game.engine.RoomRouteKind.WORKSHOP) Color(0xFFFF6B1A) else Color(0xFFB366FF)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(primaryColor.copy(alpha = 0.36f * pulse), secondaryColor.copy(alpha = 0.18f), Color.Transparent),
+                    center = Offset(prop.x, prop.y),
+                    radius = 92f
+                ),
+                radius = 92f,
+                center = Offset(prop.x, prop.y)
+            )
+            drawOval(
+                color = Color.Black.copy(alpha = 0.45f),
+                topLeft = Offset(prop.x - 48f, prop.y + 42f),
+                size = Size(96f, 20f)
+            )
+            drawImage(
+                image = portalBmp,
+                dstOffset = IntOffset((prop.x - 60f).toInt(), (prop.y - 60f).toInt()),
+                dstSize = IntSize(120, 120),
+                colorFilter = if (route != null && route != com.example.game.engine.RoomRouteKind.STANDARD) {
+                    ColorFilter.tint(primaryColor.copy(alpha = 0.42f), BlendMode.SrcAtop)
+                } else null,
+                filterQuality = FilterQuality.None
+            )
+            for (k in 0 until 10) {
+                val pCycle = ((t * 0.95f + k * 0.1f) % 1f)
+                val dist = (1f - pCycle) * 74f + 10f
+                val ang = k * (PI.toFloat() * 0.2f) + t * 2.6f + pCycle * 2.2f
+                val px = prop.x + cos(ang) * dist
+                val py = prop.y + sin(ang) * (dist * 0.85f)
+                val sz = if (k % 3 == 0) 6f else 4f
+                val col = when (k % 3) {
+                    0 -> primaryColor
+                    1 -> secondaryColor
+                    else -> Color(0xFFFFFFFF)
+                }.copy(alpha = sin(pCycle * PI.toFloat()).coerceIn(0.15f, 1f))
+                drawRect(
+                    color = col,
+                    topLeft = Offset(px - sz * 0.5f, py - sz * 0.5f),
+                    size = Size(sz, sz)
+                )
+            }
+            val portalTag = route?.shortTag ?: if (prop.label.contains("通关")) "通关门" else "传送门"
+            drawPropTag(prop.x, prop.y - 64f, portalTag, primaryColor.toArgbInt())
+        }
+        "anvil" -> {
+            val lit = !prop.used && prop.remainingUses != 0
+            val furnaceBmp = PixelSpriteAtlas.furnaceSprite(lit)
+            drawOval(
+                color = Color.Black.copy(alpha = 0.48f),
+                topLeft = Offset(prop.x - 38f, prop.y + 26f),
+                size = Size(76f, 18f)
+            )
+            if (lit) {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF00F0FF).copy(alpha = 0.34f * pulse), Color(0xFFB366FF).copy(alpha = 0.18f), Color.Transparent),
-                        center = Offset(prop.x, prop.y),
-                        radius = 92f
+                        colors = listOf(Color(0xFFFF7A29).copy(alpha = 0.42f * pulse), Color(0xFF00F0FF).copy(alpha = 0.12f), Color.Transparent),
+                        center = Offset(prop.x, prop.y + 6f),
+                        radius = 66f
                     ),
-                    radius = 92f,
-                    center = Offset(prop.x, prop.y)
+                    radius = 66f,
+                    center = Offset(prop.x, prop.y + 6f)
                 )
-                drawOval(
-                    color = Color.Black.copy(alpha = 0.45f),
-                    topLeft = Offset(prop.x - 48f, prop.y + 42f),
-                    size = Size(96f, 20f)
-                )
-                drawImage(
-                    image = portalBmp,
-                    dstOffset = IntOffset((prop.x - 60f).toInt(), (prop.y - 60f).toInt()),
-                    dstSize = IntSize(120, 120),
-                    filterQuality = FilterQuality.None
-                )
-                for (k in 0 until 10) {
-                    val pCycle = ((t * 0.95f + k * 0.1f) % 1f)
-                    val dist = (1f - pCycle) * 74f + 10f
-                    val ang = k * (PI.toFloat() * 0.2f) + t * 2.6f + pCycle * 2.2f
-                    val px = prop.x + cos(ang) * dist
-                    val py = prop.y + sin(ang) * (dist * 0.85f)
-                    val sz = if (k % 3 == 0) 6f else 4f
-                    val col = when (k % 3) {
-                        0 -> Color(0xFF00F0FF)
-                        1 -> Color(0xFFC084FC)
-                        else -> Color(0xFFFFFFFF)
-                    }.copy(alpha = sin(pCycle * PI.toFloat()).coerceIn(0.15f, 1f))
-                    drawRect(
-                        color = col,
-                        topLeft = Offset(px - sz * 0.5f, py - sz * 0.5f),
-                        size = Size(sz, sz)
-                    )
-                }
             }
-            "anvil" -> {
-                val lit = !prop.used && prop.remainingUses != 0
-                val furnaceBmp = PixelSpriteAtlas.furnaceSprite(lit)
-                drawOval(
-                    color = Color.Black.copy(alpha = 0.48f),
-                    topLeft = Offset(prop.x - 38f, prop.y + 26f),
-                    size = Size(76f, 18f)
-                )
-                if (lit) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0xFFFF7A29).copy(alpha = 0.42f * pulse), Color(0xFF00F0FF).copy(alpha = 0.12f), Color.Transparent),
-                            center = Offset(prop.x, prop.y + 6f),
-                            radius = 66f
-                        ),
-                        radius = 66f,
-                        center = Offset(prop.x, prop.y + 6f)
-                    )
+            drawImage(
+                image = furnaceBmp,
+                dstOffset = IntOffset((prop.x - 44f).toInt(), (prop.y - 48f).toInt()),
+                dstSize = IntSize(88, 88),
+                filterQuality = FilterQuality.None
+            )
+            if (lit) {
+                for (k in 0 until 7) {
+                    val life = ((t * (0.9f + (k % 3) * 0.25f) + k * 0.19f) % 1f)
+                    val ex = prop.x + sin(t * 5f + k * 1.4f) * 14f + ((k - 3) * 3f)
+                    val ey = prop.y + 8f - life * 58f
+                    val sz = (6f - life * 2.5f).coerceAtLeast(3f)
+                    val col = (if (k % 2 == 0) Color(0xFFFFD166) else Color(0xFFFF6B1A)).copy(alpha = (1f - life) * 0.92f)
+                    drawRect(col, Offset(ex - sz * 0.5f, ey - sz * 0.5f), Size(sz, sz))
                 }
-                drawImage(
-                    image = furnaceBmp,
-                    dstOffset = IntOffset((prop.x - 44f).toInt(), (prop.y - 48f).toInt()),
-                    dstSize = IntSize(88, 88),
-                    filterQuality = FilterQuality.None
-                )
-                if (lit) {
-                    for (k in 0 until 7) {
-                        val life = ((t * (0.9f + (k % 3) * 0.25f) + k * 0.19f) % 1f)
-                        val ex = prop.x + sin(t * 5f + k * 1.4f) * 14f + ((k - 3) * 3f)
-                        val ey = prop.y + 8f - life * 58f
-                        val sz = (6f - life * 2.5f).coerceAtLeast(3f)
-                        val col = (if (k % 2 == 0) Color(0xFFFFD166) else Color(0xFFFF6B1A)).copy(alpha = (1f - life) * 0.92f)
-                        drawRect(col, Offset(ex - sz * 0.5f, ey - sz * 0.5f), Size(sz, sz))
-                    }
-                } else {
-                    for (k in 0 until 4) {
-                        val life = ((t * 0.45f + k * 0.25f) % 1f)
-                        val sx = prop.x + sin(t * 1.8f + k) * 9f
-                        val sy = prop.y - 34f - life * 34f
-                        val sz = 5f + life * 6f
-                        drawRect(Color(0xFF94A3B8).copy(alpha = (1f - life) * 0.42f), Offset(sx - sz * 0.5f, sy - sz * 0.5f), Size(sz, sz))
-                    }
-                }
-            }
-            "chest" -> {
-                val opened = prop.used
-                val chestBmp = PixelSpriteAtlas.chestSprite(opened)
-                drawOval(
-                    color = Color.Black.copy(alpha = 0.46f),
-                    topLeft = Offset(prop.x - 34f, prop.y + 20f),
-                    size = Size(68f, 16f)
-                )
-                if (!opened) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(Color(0xFFFFD166).copy(alpha = 0.40f * pulse), Color.Transparent),
-                            center = Offset(prop.x, prop.y),
-                            radius = 58f
-                        ),
-                        radius = 58f,
-                        center = Offset(prop.x, prop.y)
-                    )
-                }
-                drawImage(
-                    image = chestBmp,
-                    dstOffset = IntOffset((prop.x - 38f).toInt(), (prop.y - 40f).toInt()),
-                    dstSize = IntSize(76, 76),
-                    filterQuality = FilterQuality.None
-                )
-                if (!opened) {
-                    for (k in 0 until 4) {
-                        val life = ((t * 0.85f + k * 0.25f) % 1f)
-                        val gx = prop.x + cos(k * 1.6f + t * 1.5f) * 24f
-                        val gy = prop.y + 4f - life * 36f
-                        val sz = if (k % 2 == 0) 5f else 4f
-                        drawRect(Color(0xFFFEF08A).copy(alpha = sin(life * PI.toFloat()).coerceIn(0f, 1f)), Offset(gx - sz * 0.5f, gy - sz * 0.5f), Size(sz, sz))
-                    }
-                }
-            }
-            "merchant" -> {
-                val merchBmp = PixelSpriteAtlas.merchantSprite(engine.merchantVariant)
-                val bob = sin(t * 3.8f) * 2.5f
-                drawOval(
-                    color = Color.Black.copy(alpha = 0.46f),
-                    topLeft = Offset(prop.x - 32f, prop.y + 34f),
-                    size = Size(64f, 16f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFFFB830).copy(alpha = 0.34f * pulse), Color(0xFF2EE59D).copy(alpha = 0.16f), Color.Transparent),
-                        center = Offset(prop.x, prop.y + 8f),
-                        radius = 70f
-                    ),
-                    radius = 70f,
-                    center = Offset(prop.x, prop.y + 8f)
-                )
-                drawImage(
-                    image = merchBmp,
-                    dstOffset = IntOffset((prop.x - 53f).toInt(), (prop.y - 60f + bob).toInt()),
-                    dstSize = IntSize(106, 106),
-                    filterQuality = FilterQuality.None
-                )
-                for (k in 0 until 5) {
-                    val ang = t * 1.9f + k * (2f * PI.toFloat() / 5f)
-                    val ox = cos(ang) * 44f
-                    val oy = sin(ang) * 18f + 16f
-                    val col = if (k % 2 == 0) Color(0xFFFFE066) else Color(0xFF6EE7B7)
-                    drawRect(col.copy(alpha = 0.88f), Offset(prop.x + ox - 3f, prop.y + oy - 3f), Size(6f, 6f))
-                }
-            }
-            "shrine" -> {
-                val shrineBmp = PixelSpriteAtlas.shrineSprite()
-                drawOval(
-                    color = Color.Black.copy(alpha = 0.46f),
-                    topLeft = Offset(prop.x - 34f, prop.y + 24f),
-                    size = Size(68f, 16f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFC084FC).copy(alpha = 0.40f * pulse), Color(0xFF38BDF8).copy(alpha = 0.16f), Color.Transparent),
-                        center = Offset(prop.x, prop.y - 6f),
-                        radius = 64f
-                    ),
-                    radius = 64f,
-                    center = Offset(prop.x, prop.y - 6f)
-                )
-                drawImage(
-                    image = shrineBmp,
-                    dstOffset = IntOffset((prop.x - 41f).toInt(), (prop.y - 48f).toInt()),
-                    dstSize = IntSize(82, 82),
-                    filterQuality = FilterQuality.None
-                )
+                val label = if (prop.maxUses > 0) "星炉 ${prop.remainingUses}/${prop.maxUses}" else "星炉"
+                drawPropTag(prop.x, prop.y - 52f, label, 0xFFFFB830.toInt())
+            } else {
                 for (k in 0 until 4) {
-                    val ang = t * 2.2f + k * (PI.toFloat() * 0.5f)
-                    val ox = cos(ang) * 26f
-                    val oy = sin(ang) * 10f - 22f - ((t * 14f + k * 9f) % 18f)
-                    val col = if (k % 2 == 0) Color(0xFFE9D5FF) else Color(0xFF67E8F9)
-                    drawRect(col.copy(alpha = 0.90f), Offset(prop.x + ox - 2.5f, prop.y + oy - 2.5f), Size(5f, 5f))
+                    val life = ((t * 0.45f + k * 0.25f) % 1f)
+                    val sx = prop.x + sin(t * 1.8f + k) * 9f
+                    val sy = prop.y - 34f - life * 34f
+                    val sz = 5f + life * 6f
+                    drawRect(Color(0xFF94A3B8).copy(alpha = (1f - life) * 0.42f), Offset(sx - sz * 0.5f, sy - sz * 0.5f), Size(sz, sz))
                 }
-            }
-            else -> {
-                val bmp = PixelSpriteAtlas.propSprite(prop.kind)
-                val glowColor = Color(engine.biome.accentHex)
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glowColor.copy(alpha = 0.36f * pulse), Color.Transparent),
-                        center = Offset(prop.x, prop.y),
-                        radius = 48f
-                    ),
-                    radius = 48f,
-                    center = Offset(prop.x, prop.y)
-                )
-                drawImage(
-                    image = bmp,
-                    dstOffset = IntOffset((prop.x - 30f).toInt(), (prop.y - 24f).toInt()),
-                    dstSize = IntSize(60, 48),
-                    filterQuality = FilterQuality.None
-                )
+                drawPropTag(prop.x, prop.y - 52f, "已熄灭", 0xFF94A3B8.toInt())
             }
         }
+        "chest" -> {
+            val opened = prop.used
+            val chestBmp = PixelSpriteAtlas.chestSprite(opened)
+            drawOval(
+                color = Color.Black.copy(alpha = 0.46f),
+                topLeft = Offset(prop.x - 34f, prop.y + 20f),
+                size = Size(68f, 16f)
+            )
+            if (!opened) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFFFD166).copy(alpha = 0.40f * pulse), Color.Transparent),
+                        center = Offset(prop.x, prop.y),
+                        radius = 58f
+                    ),
+                    radius = 58f,
+                    center = Offset(prop.x, prop.y)
+                )
+            }
+            drawImage(
+                image = chestBmp,
+                dstOffset = IntOffset((prop.x - 38f).toInt(), (prop.y - 40f).toInt()),
+                dstSize = IntSize(76, 76),
+                filterQuality = FilterQuality.None
+            )
+            if (!opened) {
+                for (k in 0 until 4) {
+                    val life = ((t * 0.85f + k * 0.25f) % 1f)
+                    val gx = prop.x + cos(k * 1.6f + t * 1.5f) * 24f
+                    val gy = prop.y + 4f - life * 36f
+                    val sz = if (k % 2 == 0) 5f else 4f
+                    drawRect(Color(0xFFFEF08A).copy(alpha = sin(life * PI.toFloat()).coerceIn(0f, 1f)), Offset(gx - sz * 0.5f, gy - sz * 0.5f), Size(sz, sz))
+                }
+                drawPropTag(prop.x, prop.y - 46f, "宝箱", 0xFFFFD166.toInt())
+            }
+        }
+        "merchant" -> {
+            val merchBmp = PixelSpriteAtlas.merchantSprite(engine.merchantVariant)
+            val bob = sin(t * 3.8f) * 2.5f
+            drawOval(
+                color = Color.Black.copy(alpha = 0.46f),
+                topLeft = Offset(prop.x - 32f, prop.y + 34f),
+                size = Size(64f, 16f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFFB830).copy(alpha = 0.34f * pulse), Color(0xFF2EE59D).copy(alpha = 0.16f), Color.Transparent),
+                    center = Offset(prop.x, prop.y + 8f),
+                    radius = 70f
+                ),
+                radius = 70f,
+                center = Offset(prop.x, prop.y + 8f)
+            )
+            drawImage(
+                image = merchBmp,
+                dstOffset = IntOffset((prop.x - 53f).toInt(), (prop.y - 60f + bob).toInt()),
+                dstSize = IntSize(106, 106),
+                filterQuality = FilterQuality.None
+            )
+            for (k in 0 until 5) {
+                val ang = t * 1.9f + k * (2f * PI.toFloat() / 5f)
+                val ox = cos(ang) * 44f
+                val oy = sin(ang) * 18f + 16f
+                val col = if (k % 2 == 0) Color(0xFFFFE066) else Color(0xFF6EE7B7)
+                drawRect(col.copy(alpha = 0.88f), Offset(prop.x + ox - 3f, prop.y + oy - 3f), Size(6f, 6f))
+            }
+            drawPropTag(prop.x, prop.y - 66f, "行商", 0xFF2EE59D.toInt())
+        }
+        "shrine" -> {
+            val shrineBmp = PixelSpriteAtlas.shrineSprite()
+            drawOval(
+                color = Color.Black.copy(alpha = 0.46f),
+                topLeft = Offset(prop.x - 34f, prop.y + 24f),
+                size = Size(68f, 16f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFC084FC).copy(alpha = 0.40f * pulse), Color(0xFF38BDF8).copy(alpha = 0.16f), Color.Transparent),
+                    center = Offset(prop.x, prop.y - 6f),
+                    radius = 64f
+                ),
+                radius = 64f,
+                center = Offset(prop.x, prop.y - 6f)
+            )
+            drawImage(
+                image = shrineBmp,
+                dstOffset = IntOffset((prop.x - 41f).toInt(), (prop.y - 48f).toInt()),
+                dstSize = IntSize(82, 82),
+                filterQuality = FilterQuality.None
+            )
+            for (k in 0 until 4) {
+                val ang = t * 2.2f + k * (PI.toFloat() * 0.5f)
+                val ox = cos(ang) * 26f
+                val oy = sin(ang) * 10f - 22f - ((t * 14f + k * 9f) % 18f)
+                val col = if (k % 2 == 0) Color(0xFFE9D5FF) else Color(0xFF67E8F9)
+                drawRect(col.copy(alpha = 0.90f), Offset(prop.x + ox - 2.5f, prop.y + oy - 2.5f), Size(5f, 5f))
+            }
+            drawPropTag(prop.x, prop.y - 54f, "奇遇", 0xFFC084FC.toInt())
+        }
+        else -> {
+            val bmp = PixelSpriteAtlas.propSprite(prop.kind)
+            val glowColor = Color(engine.biome.accentHex)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(glowColor.copy(alpha = 0.36f * pulse), Color.Transparent),
+                    center = Offset(prop.x, prop.y),
+                    radius = 48f
+                ),
+                radius = 48f,
+                center = Offset(prop.x, prop.y)
+            )
+            drawImage(
+                image = bmp,
+                dstOffset = IntOffset((prop.x - 30f).toInt(), (prop.y - 24f).toInt()),
+                dstSize = IntSize(60, 48),
+                filterQuality = FilterQuality.None
+            )
+        }
     }
+}
+
+private fun Color.toArgbInt(): Int {
+    val a = (alpha * 255f).toInt().coerceIn(0, 255)
+    val r = (red * 255f).toInt().coerceIn(0, 255)
+    val g = (green * 255f).toInt().coerceIn(0, 255)
+    val b = (blue * 255f).toInt().coerceIn(0, 255)
+    return (a shl 24) or (r shl 16) or (g shl 8) or b
 }
 
 private fun DrawScope.drawGroundDrops(engine: RoguelikeEngine) {
@@ -1151,40 +1150,38 @@ private fun DrawScope.drawPickups(
     }
 }
 
-private fun DrawScope.drawRemoteTeammates(engine: RoguelikeEngine) {
+private fun DrawScope.drawSingleRemoteTeammate(engine: RoguelikeEngine, mate: com.example.game.engine.RemoteTeammateRender) {
     val bob = sin(engine.elapsedTime * 7f) * 2.5f
-    for (mate in engine.remoteTeammates) {
-        val frameIdx = HeroPoseMapper.resolveFrameIndex(
-            mate.skinId,
-            if (mate.firing) PlayerActionState.ATTACK else PlayerActionState.IDLE,
-            isUltimateSkill = false
-        )
-        val sprite = PixelSpriteAtlas.heroineAnimFrameByIndex(mate.heroId, mate.skinId, frameIdx)
-        val glow = Color(HeroCatalog.skinById(mate.skinId).palette.glow)
-        val facingLeft = cos(mate.aimAngle) < 0f
-        drawOval(
-            color = Color.Black.copy(alpha = 0.45f),
-            topLeft = Offset(mate.x - 24f, mate.y + 24f),
-            size = Size(48f, 14f)
-        )
-        drawCircle(color = glow.copy(alpha = 0.24f), radius = 38f, center = Offset(mate.x, mate.y + 4f))
-        withTransform({
-            if (facingLeft) {
-                scale(scaleX = -1f, scaleY = 1f, pivot = Offset(mate.x, mate.y))
-            }
-        }) {
-            drawImage(
-                image = sprite,
-                dstOffset = IntOffset((mate.x - 56f).toInt(), (mate.y - 68f + bob).toInt()),
-                dstSize = IntSize(112, 112),
-                alpha = if (mate.alive) 0.94f else 0.35f,
-                filterQuality = FilterQuality.None
-            )
+    val frameIdx = HeroPoseMapper.resolveFrameIndex(
+        mate.skinId,
+        if (mate.firing) PlayerActionState.ATTACK else PlayerActionState.IDLE,
+        isUltimateSkill = false
+    )
+    val sprite = PixelSpriteAtlas.heroineAnimFrameByIndex(mate.heroId, mate.skinId, frameIdx)
+    val glow = Color(HeroCatalog.skinById(mate.skinId).palette.glow)
+    val facingLeft = cos(mate.aimAngle) < 0f
+    drawOval(
+        color = Color.Black.copy(alpha = 0.45f),
+        topLeft = Offset(mate.x - 24f, mate.y + 24f),
+        size = Size(48f, 14f)
+    )
+    drawCircle(color = glow.copy(alpha = 0.24f), radius = 38f, center = Offset(mate.x, mate.y + 4f))
+    withTransform({
+        if (facingLeft) {
+            scale(scaleX = -1f, scaleY = 1f, pivot = Offset(mate.x, mate.y))
         }
-        val ratio = (mate.hp.toFloat() / mate.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
-        drawRect(color = Color(0xFF140D24), topLeft = Offset(mate.x - 28f, mate.y - 64f), size = Size(56f, 6f))
-        drawRect(color = Color(0xFF2EE59D), topLeft = Offset(mate.x - 28f, mate.y - 64f), size = Size(56f * ratio, 6f))
+    }) {
+        drawImage(
+            image = sprite,
+            dstOffset = IntOffset((mate.x - 56f).toInt(), (mate.y - 68f + bob).toInt()),
+            dstSize = IntSize(112, 112),
+            alpha = if (mate.alive) 0.94f else 0.35f,
+            filterQuality = FilterQuality.None
+        )
     }
+    val ratio = (mate.hp.toFloat() / mate.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
+    drawRect(color = Color(0xFF140D24), topLeft = Offset(mate.x - 28f, mate.y - 64f), size = Size(56f, 6f))
+    drawRect(color = Color(0xFF2EE59D), topLeft = Offset(mate.x - 28f, mate.y - 64f), size = Size(56f * ratio, 6f))
 }
 
 private fun DrawScope.drawPet(engine: RoguelikeEngine) {
@@ -1259,94 +1256,111 @@ private fun DrawScope.drawPet(engine: RoguelikeEngine) {
     }
 }
 
-private fun DrawScope.drawEnemies(engine: RoguelikeEngine) {
-    for (e in engine.enemies) {
-        val sprite = PixelSpriteAtlas.enemySprite(e.kind)
-        // Pure blazing white hit-flash on hit makes every landed strike immediately unmistakable!
-        val activeFilter = if (e.hitFlashTimer > 0f) {
-            PixelSpriteAtlas.hitFlashWhiteFilter
-        } else {
-            PixelSpriteAtlas.enemyColorFilter(e.kind)
-        }
-        val drawSize = when {
-            e.isBoss -> (e.radius * 3.85f).toInt().coerceAtLeast(188)
-            e.isElite -> (e.radius * 4.2f).toInt().coerceAtLeast(122)
-            else -> (e.radius * 3.1f).toInt().coerceIn(66, 88)
-        }
-        val bob = sin(engine.elapsedTime * 7f + e.id * 1.3f) * (if (e.isBoss) 3.5f else 2.2f)
-        val facingLeft = engine.playerX < e.x
+private fun DrawScope.drawSingleEnemy(engine: RoguelikeEngine, e: com.example.game.engine.EnemyEntity) {
+    val sprite = PixelSpriteAtlas.enemySprite(e.kind)
+    val activeFilter = if (e.hitFlashTimer > 0f) {
+        PixelSpriteAtlas.hitFlashWhiteFilter
+    } else {
+        PixelSpriteAtlas.enemyColorFilter(e.kind)
+    }
+    val drawSize = when {
+        e.isBoss -> (e.radius * 3.85f).toInt().coerceAtLeast(188)
+        e.isElite -> (e.radius * 4.2f).toInt().coerceAtLeast(122)
+        else -> (e.radius * 3.1f).toInt().coerceIn(66, 88)
+    }
+    val bob = sin(engine.elapsedTime * 7f + e.id * 1.3f) * (if (e.isBoss) 3.5f else 2.2f)
+    val facingLeft = engine.playerX < e.x
+    val squashProgress = (e.hitSquashTimer / 0.12f).coerceIn(0f, 1f)
+    val sx = (1f + squashProgress * 0.22f) * if (facingLeft) -1f else 1f
+    val sy = 1f - squashProgress * 0.18f
 
-        // Squash & stretch deformation on hit
-        val squashProgress = (e.hitSquashTimer / 0.12f).coerceIn(0f, 1f)
-        val sx = (1f + squashProgress * 0.22f) * if (facingLeft) -1f else 1f
-        val sy = 1f - squashProgress * 0.18f
-
-        drawOval(
-            color = Color.Black.copy(alpha = 0.48f),
-            topLeft = Offset(e.x - drawSize * 0.34f, e.y + drawSize * 0.28f),
-            size = Size(drawSize * 0.68f, drawSize * 0.2f)
+    drawOval(
+        color = Color.Black.copy(alpha = 0.48f),
+        topLeft = Offset(e.x - drawSize * 0.34f, e.y + drawSize * 0.28f),
+        size = Size(drawSize * 0.68f, drawSize * 0.2f)
+    )
+    if (e.isElite || e.isBoss) {
+        val auraColor = if (e.isBoss) Color(0xFFFF2E63) else Color(0xFFFFB830)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(auraColor.copy(alpha = 0.34f), Color.Transparent),
+                center = Offset(e.x, e.y),
+                radius = drawSize * 0.65f
+            ),
+            radius = drawSize * 0.65f,
+            center = Offset(e.x, e.y)
         )
-        if (e.isElite || e.isBoss) {
-            val auraColor = if (e.isBoss) Color(0xFFFF2E63) else Color(0xFFFFB830)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(auraColor.copy(alpha = 0.34f), Color.Transparent),
-                    center = Offset(e.x, e.y),
-                    radius = drawSize * 0.65f
-                ),
-                radius = drawSize * 0.65f,
-                center = Offset(e.x, e.y)
-            )
+    }
+    withTransform({
+        scale(scaleX = sx, scaleY = sy, pivot = Offset(e.x, e.y + drawSize * 0.22f))
+    }) {
+        drawImage(
+            image = sprite,
+            dstOffset = IntOffset((e.x - drawSize / 2).toInt(), (e.y - drawSize * 0.56f + bob).toInt()),
+            dstSize = IntSize(drawSize, drawSize),
+            colorFilter = activeFilter,
+            filterQuality = FilterQuality.None
+        )
+    }
+    if (e.shieldHp > 0) {
+        drawCircle(
+            color = Color(0xFF38BDF8).copy(alpha = 0.52f),
+            radius = drawSize * 0.46f,
+            center = Offset(e.x, e.y),
+            style = Stroke(width = 3.5f)
+        )
+    }
+    if (e.invulnTimer > 0f) {
+        drawCircle(
+            color = Color(0xFFFFD166).copy(alpha = 0.85f),
+            radius = drawSize * 0.52f,
+            center = Offset(e.x, e.y),
+            style = Stroke(width = 4.5f)
+        )
+    }
+    if (e.burnTimer > 0f) {
+        // Rising pixel fire squares around burning enemy
+        val t = engine.elapsedTime
+        for (k in 0 until 4) {
+            val cycle = (t * 2.2f + k * 0.27f) % 1f
+            val fx = e.x + sin(t * 7f + k * 1.9f) * (e.radius * 0.72f)
+            val fy = e.y + e.radius * 0.45f - cycle * (e.radius * 1.9f)
+            val sz = (7f - cycle * 3f).coerceAtLeast(3f)
+            val col = (if (k % 2 == 0) Color(0xFFFF7A45) else Color(0xFFFFD166)).copy(alpha = (1f - cycle) * 0.92f)
+            drawRect(col, Offset(fx - sz * 0.5f, fy - sz * 0.5f), Size(sz, sz))
         }
-        withTransform({
-            scale(scaleX = sx, scaleY = sy, pivot = Offset(e.x, e.y + drawSize * 0.22f))
-        }) {
-            drawImage(
-                image = sprite,
-                dstOffset = IntOffset((e.x - drawSize / 2).toInt(), (e.y - drawSize * 0.56f + bob).toInt()),
-                dstSize = IntSize(drawSize, drawSize),
-                colorFilter = activeFilter,
-                filterQuality = FilterQuality.None
-            )
-        }
-        if (e.shieldHp > 0) {
-            drawCircle(
-                color = Color(0xFF38BDF8).copy(alpha = 0.52f),
-                radius = drawSize * 0.46f,
-                center = Offset(e.x, e.y),
-                style = Stroke(width = 3.5f)
-            )
-        }
-        if (e.invulnTimer > 0f) {
-            drawCircle(
-                color = Color(0xFFFFD166).copy(alpha = 0.85f),
-                radius = drawSize * 0.52f,
-                center = Offset(e.x, e.y),
-                style = Stroke(width = 4.5f)
-            )
-        }
-        if (e.slowTimer > 0f) {
-            drawCircle(
-                color = Color(0xFF67E8F9).copy(alpha = 0.45f),
-                radius = drawSize * 0.42f,
-                center = Offset(e.x, e.y),
-                style = Stroke(2.5f)
-            )
-        }
-        if (!e.isBoss && (e.hp < e.maxHp || e.shieldHp > 0)) {
-            val ratio = (e.hp.toFloat() / e.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
-            val bw = (drawSize * 0.65f).coerceAtLeast(42f)
-            val barY = e.y - drawSize * 0.60f
-            drawRect(color = Color(0xFF0E091A), topLeft = Offset(e.x - bw / 2f - 1f, barY - 1f), size = Size(bw + 2f, 7f))
-            drawRect(
-                color = if (e.hitFlashTimer > 0f) Color.White else Color(0xFFFF2E63),
-                topLeft = Offset(e.x - bw / 2f, barY),
-                size = Size(bw * ratio, 5f)
-            )
-            if (e.shieldHp > 0 && e.maxShieldHp > 0) {
-                val sr = (e.shieldHp.toFloat() / e.maxShieldHp).coerceIn(0f, 1f)
-                drawRect(color = Color(0xFF38BDF8), topLeft = Offset(e.x - bw / 2f, barY - 5f), size = Size(bw * sr, 3.5f))
+    }
+    if (e.slowTimer > 0f) {
+        // Orbiting pixel cyan ice diamonds around chilled/slowed enemy
+        val t = engine.elapsedTime
+        drawCircle(
+            color = Color(0xFF67E8F9).copy(alpha = 0.45f),
+            radius = drawSize * 0.42f,
+            center = Offset(e.x, e.y),
+            style = Stroke(2.5f)
+        )
+        for (k in 0 until 3) {
+            val ang = t * 3.1f + k * (PI.toFloat() * 2f / 3f)
+            val ix = e.x + cos(ang) * (drawSize * 0.42f)
+            val iy = e.y + sin(ang) * (drawSize * 0.22f)
+            withTransform({ rotate(45f, Offset(ix, iy)) }) {
+                drawRect(Color(0xFFBAE6FD), Offset(ix - 4f, iy - 4f), Size(8f, 8f))
             }
+        }
+    }
+    if (!e.isBoss && (e.hp < e.maxHp || e.shieldHp > 0)) {
+        val ratio = (e.hp.toFloat() / e.maxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val bw = (drawSize * 0.65f).coerceAtLeast(42f)
+        val barY = e.y - drawSize * 0.60f
+        drawRect(color = Color(0xFF0E091A), topLeft = Offset(e.x - bw / 2f - 1f, barY - 1f), size = Size(bw + 2f, 7f))
+        drawRect(
+            color = if (e.hitFlashTimer > 0f) Color.White else Color(0xFFFF2E63),
+            topLeft = Offset(e.x - bw / 2f, barY),
+            size = Size(bw * ratio, 5f)
+        )
+        if (e.shieldHp > 0 && e.maxShieldHp > 0) {
+            val sr = (e.shieldHp.toFloat() / e.maxShieldHp).coerceIn(0f, 1f)
+            drawRect(color = Color(0xFF38BDF8), topLeft = Offset(e.x - bw / 2f, barY - 5f), size = Size(bw * sr, 3.5f))
         }
     }
 }

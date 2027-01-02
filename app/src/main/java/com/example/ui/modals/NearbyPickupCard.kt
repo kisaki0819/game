@@ -65,7 +65,8 @@ fun NearbyPickupInspectionOverlay(
     nearbyPrompt: String?,
     bagFull: Boolean,
     onInteractClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    activeWeapon: WeaponInstance? = null
 ) {
     when {
         nearbySkillBookDrop != null -> {
@@ -89,11 +90,12 @@ fun NearbyPickupInspectionOverlay(
                             .background(skill.accentColor.copy(alpha = 0.20f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
+                        val bookBmp = remember(skill.rarity) { PixelSpriteAtlas.skillBookSprite(skill.rarity) }
+                        Image(
+                            bitmap = bookBmp,
                             contentDescription = skill.name,
-                            tint = skill.accentColor,
-                            modifier = Modifier.size(26.dp)
+                            filterQuality = FilterQuality.None,
+                            modifier = Modifier.size(38.dp)
                         )
                     }
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -155,6 +157,7 @@ fun NearbyPickupInspectionOverlay(
         nearbyWeaponDrop != null -> {
             WeaponPickupCard(
                 weapon = nearbyWeaponDrop.weapon,
+                activeWeapon = activeWeapon,
                 bagFull = bagFull,
                 onPickUp = onInteractClick,
                 modifier = modifier
@@ -192,6 +195,7 @@ fun NearbyPickupInspectionOverlay(
 @Composable
 private fun WeaponPickupCard(
     weapon: WeaponInstance,
+    activeWeapon: WeaponInstance?,
     bagFull: Boolean,
     onPickUp: () -> Unit,
     modifier: Modifier = Modifier
@@ -199,6 +203,12 @@ private fun WeaponPickupCard(
     val wpnBmp = remember(weapon.template.id) { PixelSpriteAtlas.weaponSprite(weapon.template) }
     val rarityColor = weapon.rarity.color
     val fireRate = 1f / weapon.effectiveFireInterval.coerceAtLeast(0.05f)
+    val thisDps = (weapon.effectiveDamage * weapon.effectiveProjectileCount * fireRate).toInt()
+    val activeDps = activeWeapon?.let {
+        (it.effectiveDamage * it.effectiveProjectileCount / it.effectiveFireInterval.coerceAtLeast(0.05f)).toInt()
+    }
+    val dpsDiff = if (activeDps != null) thisDps - activeDps else null
+    val atkDiff = if (activeWeapon != null) (weapon.effectiveDamage * weapon.effectiveProjectileCount) - (activeWeapon.effectiveDamage * activeWeapon.effectiveProjectileCount) else null
     val dmgText = if (weapon.effectiveProjectileCount > 1) {
         "${weapon.effectiveDamage}×${weapon.effectiveProjectileCount}"
     } else {
@@ -335,6 +345,29 @@ private fun WeaponPickupCard(
                 )
                 WeaponStatCell(label = "蓝量消耗", value = energyText, accent = CyberCyan, modifier = Modifier.weight(1f))
                 WeaponStatCell(label = "射程", value = "${weapon.template.range.toInt()}", accent = AmberGold, modifier = Modifier.weight(1f))
+            }
+
+            if (dpsDiff != null && atkDiff != null) {
+                val dpsColor = if (dpsDiff > 0) EmeraldVital else if (dpsDiff < 0) Color(0xFFFF4D6D) else TextSecondary
+                val atkColor = if (atkDiff > 0) EmeraldVital else if (atkDiff < 0) Color(0xFFFF4D6D) else TextSecondary
+                val dpsStr = if (dpsDiff > 0) "↑+$dpsDiff" else if (dpsDiff < 0) "↓$dpsDiff" else "持平"
+                val atkStr = if (atkDiff > 0) "↑+$atkDiff" else if (atkDiff < 0) "↓$atkDiff" else "持平"
+                Surface(
+                    color = Color(0xFF141028),
+                    border = BorderStroke(1.dp, Color(0xFF3E3664)),
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("对比当前手持", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, color = TextSecondary)
+                        Text("每秒伤害 $dpsStr", style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = dpsColor, fontWeight = FontWeight.Black)
+                        Text("单轮攻击 $atkStr", style = MaterialTheme.typography.labelSmall, fontSize = 10.sp, color = atkColor, fontWeight = FontWeight.Black)
+                    }
+                }
             }
 
             // Affix Tags with Effects

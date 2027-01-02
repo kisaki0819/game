@@ -604,6 +604,28 @@ object HeroCatalog {
         return ((raw / 10.0).roundToLong() * 10L).coerceAtLeast(90L)
     }
 
+    fun petMilestoneSummary(pet: PetSpec, level: Int): List<Triple<Int, String, Boolean>> {
+        val lv = level.coerceIn(1, 15)
+        val m5 = when (pet.abilityType) {
+            PetAbilityType.ARCANE_BOLT -> "强化普攻：双发追踪星弹"
+            PetAbilityType.INTERCEPT_LASER -> "强化普攻：双联拦截激光"
+            PetAbilityType.SHADOW_CLAW -> "强化普攻：双连暗影月刃"
+            PetAbilityType.CRIMSON_BREATH -> "强化普攻：三向宽幅灼炎吐息"
+        }
+        val m10 = when (pet.abilityType) {
+            PetAbilityType.ARCANE_BOLT -> "奥义协同：同步发射8发追踪星雨并回蓝15"
+            PetAbilityType.INTERCEPT_LASER -> "奥义协同：展开340px清弹力场并回盾25"
+            PetAbilityType.SHADOW_CLAW -> "奥义协同：发动6连高暴击暗影爪突袭"
+            PetAbilityType.CRIMSON_BREATH -> "奥义协同：喷射三叉穿透灼烧龙炎"
+        }
+        val m15 = "金色进化光环：伙伴伤害与协同威力 +25%"
+        return listOf(
+            Triple(5, m5, lv >= 5),
+            Triple(10, m10, lv >= 10),
+            Triple(15, m15, lv >= 15)
+        )
+    }
+
     fun heroRoleLabel(heroId: String): String = when (heroId) {
         "iceya", "lilith" -> "近战"
         else -> "远程"

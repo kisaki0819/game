@@ -53,6 +53,8 @@ object PixelSpriteAtlas {
     private val drawableCache = HashMap<Int, ImageBitmap>()
     private val animFramesCache = HashMap<Int, List<ImageBitmap>>()
     private val propCache = HashMap<String, ImageBitmap>()
+    private val biomeFloorCache = HashMap<String, List<ImageBitmap>>()
+    private val biomeObstacleCache = HashMap<String, ImageBitmap>()
     private val equipIconCache = HashMap<Pair<EquipSlot, EquipRarity>, ImageBitmap>()
     private val enemyFilterCache = HashMap<EnemyKind, ColorFilter?>()
 
@@ -1205,6 +1207,139 @@ object PixelSpriteAtlas {
             }
         }
         return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+
+    /** Generates 3 crisp 16x16 pixel-art floor tile variants for each of the 6 biomes (cached once). */
+    fun biomeFloorTiles(biomeId: String): List<ImageBitmap> {
+        synchronized(biomeFloorCache) {
+            biomeFloorCache[biomeId]?.let { return it }
+            val tiles = buildBiomeFloorTiles(biomeId)
+            biomeFloorCache[biomeId] = tiles
+            return tiles
+        }
+    }
+
+    /** Generates a crisp 16x20 2.5D beveled pixel pillar/obstacle sprite per biome (cached once). */
+    fun biomeObstacleTile(biomeId: String): ImageBitmap {
+        synchronized(biomeObstacleCache) {
+            biomeObstacleCache[biomeId]?.let { return it }
+            val bmp = buildBiomeObstacleTile(biomeId)
+            biomeObstacleCache[biomeId] = bmp
+            return bmp
+        }
+    }
+
+    private fun buildBiomeFloorTiles(biomeId: String): List<ImageBitmap> {
+        val (base, alt, grout, hi, acc) = when (biomeId) {
+            "crimson_spire" -> intArrayOf(0xFF1E0D1B.toInt(), 0xFF281223.toInt(), 0xFF11070F.toInt(), 0xFF3A1A32.toInt(), 0xFFFF2E63.toInt())
+            "void_foundry" -> intArrayOf(0xFF1B150E.toInt(), 0xFF251D13.toInt(), 0xFF0E0B07.toInt(), 0xFF382C1D.toInt(), 0xFFFFB830.toInt())
+            "frost_sanctum" -> intArrayOf(0xFF0D202E.toInt(), 0xFF132D40.toInt(), 0xFF061119.toInt(), 0xFF1E445E.toInt(), 0xFF67E8F9.toInt())
+            "venom_crypt" -> intArrayOf(0xFF0D2118.toInt(), 0xFF142E21.toInt(), 0xFF06120C.toInt(), 0xFF204533.toInt(), 0xFF2EE59D.toInt())
+            "astral_core" -> intArrayOf(0xFF150C2E.toInt(), 0xFF1F1240.toInt(), 0xFF0A0619.toInt(), 0xFF2F1D5E.toInt(), 0xFFC084FC.toInt())
+            else -> intArrayOf(0xFF121126.toInt(), 0xFF191733.toInt(), 0xFF090814.toInt(), 0xFF25234A.toInt(), 0xFF00F0FF.toInt())
+        }.let { c -> listOf(c[0], c[1], c[2], c[3], c[4]) }
+        val palette = mapOf('.' to base, ',' to alt, 'g' to grout, 'h' to hi, 'a' to acc)
+        val v0 = renderGrid(
+            listOf(
+                "hhhhhhhhhhhhhhhg",
+                "h..............g",
+                "h.,..........,.,",
+                "h...,........,,g",
+                "h.......g......g",
+                "h...,,.,g......g",
+                "h......ggg.....g",
+                "h..,,,,...,,,..g",
+                "h.........,....g",
+                "h...,........,,g",
+                "h......,.......g",
+                "h..g........g..g",
+                "h.,...........,g",
+                "h......,,,.....g",
+                "h..............g",
+                "gggggggggggggggg"
+            ),
+            palette
+        )
+        val v1 = renderGrid(
+            listOf(
+                "hhhhhhhhhhhhhhhg",
+                "h.,.,.,.,.,.,.,g",
+                "h,..,,,,,,,,..,g",
+                "h..,...,,...,..g",
+                "h..,........,..g",
+                "h..,...,,...,..g",
+                "h..,..a..a..,..g",
+                "h..,...aa...,..g",
+                "h..,...aa...,..g",
+                "h..,..a..a..,..g",
+                "h..,...,,...,..g",
+                "h..,........,..g",
+                "h..,...,,...,..g",
+                "h,..,,,,,,,,..,g",
+                "h.,.,.,.,.,.,.,g",
+                "gggggggggggggggg"
+            ),
+            palette
+        )
+        val v2 = renderGrid(
+            listOf(
+                "hhhhhhhhhhhhhhhg",
+                "h...g......g...g",
+                "h...g..aa..g...g",
+                "h...g......g...g",
+                "hgggg......ggggg",
+                "h..............g",
+                "h..,..,,,,..,..g",
+                "h..,.,....,.a..g",
+                "h..a.,....,...,g",
+                "h..,..,,,,..,..g",
+                "h..............g",
+                "hgggg......ggggg",
+                "h...g......g...g",
+                "h...g..,,..g...g",
+                "h...g......g...g",
+                "gggggggggggggggg"
+            ),
+            palette
+        )
+        return listOf(v0, v1, v2)
+    }
+
+    private fun buildBiomeObstacleTile(biomeId: String): ImageBitmap {
+        val (top, topHi, face, faceDark, rim, acc, out) = when (biomeId) {
+            "crimson_spire" -> intArrayOf(0xFF4B1C36.toInt(), 0xFF70284E.toInt(), 0xFF2B0F1F.toInt(), 0xFF1A0813.toInt(), 0xFF8C3662.toInt(), 0xFFFF2E63.toInt(), 0xFF0A040A.toInt())
+            "void_foundry" -> intArrayOf(0xFF4A3A25.toInt(), 0xFF6B5336.toInt(), 0xFF2D2216.toInt(), 0xFF1C150D.toInt(), 0xFF8F6E3E.toInt(), 0xFFFFB830.toInt(), 0xFF0B0805.toInt())
+            "frost_sanctum" -> intArrayOf(0xFF234D6B.toInt(), 0xFF3E779E.toInt(), 0xFF122C40.toInt(), 0xFF0A1A26.toInt(), 0xFF7DD3FC.toInt(), 0xFF67E8F9.toInt(), 0xFF050E16.toInt())
+            "venom_crypt" -> intArrayOf(0xFF244F39.toInt(), 0xFF387555.toInt(), 0xFF143022.toInt(), 0xFF0B1C13.toInt(), 0xFF4EA879.toInt(), 0xFF2EE59D.toInt(), 0xFF040D08.toInt())
+            "astral_core" -> intArrayOf(0xFF3B2475.toInt(), 0xFF5A38AD.toInt(), 0xFF211347.toInt(), 0xFF130B2B.toInt(), 0xFF936BFF.toInt(), 0xFFC084FC.toInt(), 0xFF070412.toInt())
+            else -> intArrayOf(0xFF2E2A59.toInt(), 0xFF484385.toInt(), 0xFF1B1838.toInt(), 0xFF100E24.toInt(), 0xFF645EB0.toInt(), 0xFF00F0FF.toInt(), 0xFF070612.toInt())
+        }.let { c -> listOf(c[0], c[1], c[2], c[3], c[4], c[5], c[6]) }
+        val palette = mapOf('T' to top, 'H' to topHi, 'F' to face, 'D' to faceDark, 'R' to rim, 'A' to acc, 'o' to out)
+        return renderGrid(
+            listOf(
+                "oooooooooooooooo",
+                "oHHHHHHHHHHHHHHo",
+                "oHTTTTTTTTTTTTHo",
+                "oHTRRTTTTTTRRTHo",
+                "oHTRAAATTTAAARTo",
+                "oHTRTTTTTTTTARTo",
+                "oHTTRTTTTTTRRTTo",
+                "oHTTTTTTTTTTTTHo",
+                "oRRRRRRRRRRRRRRo",
+                "oFFFFFFFFFFFFFFo",
+                "oFFAAFFFFFFAAFFo",
+                "oFFAAFFFFFFAAFFo",
+                "oFFFFFFAAFFFFFFo",
+                "oFFFFFFAAFFFFFFo",
+                "oFDFFFFFFFFFFDFo",
+                "oFDFFAAAAAAFFDFo",
+                "oFDDDDDDDDDDDDFo",
+                "oDDDDDDDDDDDDDDo",
+                "oDDDDDDDDDDDDDDo",
+                "oooooooooooooooo"
+            ),
+            palette
+        )
     }
 
     private fun buildPropSprite(propKey: String): ImageBitmap {

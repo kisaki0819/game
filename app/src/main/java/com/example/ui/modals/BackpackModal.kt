@@ -377,7 +377,7 @@ fun BackpackModal(
                                     selectedIdx = slotIdx
                                 },
                                 onTapLocked = {
-                                    quickSwapHint = "可在营地升级「战术行囊」解锁更多备战格"
+                                    quickSwapHint = "可在营地升级「次元行囊」解锁更多备战格"
                                 },
                                 modifier = Modifier
                                     .weight(0.44f)
@@ -622,6 +622,20 @@ private fun HeroDossierColumn(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        if (hud.petLevel >= 5) {
+                            Text(
+                                text = when {
+                                    hud.petLevel >= 15 -> "★ Lv.15 金色进化光环"
+                                    hud.petLevel >= 10 -> "★ Lv.10 奥义协同已解锁"
+                                    else -> "★ Lv.5 强化形态已解锁"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 8.sp,
+                                color = AmberGold,
+                                fontWeight = FontWeight.Black,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
@@ -633,7 +647,7 @@ private fun HeroDossierColumn(
                 PixelVitalBar(energyIcon, "蓝量", hud.energy, hud.maxEnergy, CyberCyan, valueWidth = 46.dp)
             }
 
-            // Compact Live Combat Telemetry Chips (2×2)
+            // Compact Live Combat Telemetry Chips (3×2 full names)
             Surface(
                 color = Color(0xFF0E0B1C),
                 border = BorderStroke(1.dp, Color(0xFF393259)),
@@ -649,8 +663,12 @@ private fun HeroDossierColumn(
                         DossierStatChip("暴击率", "${(hud.critRate * 100f).roundToInt()}%", CrimsonMoon)
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        DossierStatChip("暴击伤害", "${(hud.critDamageMult * 100f).roundToInt()}%", Color(0xFFFF8C42))
                         DossierStatChip("攻击速度", "${(hud.fireRateMult * 100f).roundToInt()}%", CyberCyan)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         DossierStatChip("移动速度", "${(hud.moveSpeedMult * 100f).roundToInt()}%", EmeraldVital)
+                        DossierStatChip("冷却缩减", "${(hud.skillCdrReduction * 100f).roundToInt()}%", ArcaneViolet)
                     }
                 }
             }
@@ -1267,8 +1285,13 @@ private fun WeaponDetailInspectorPane(
                     }
 
                     if (weapon.isSignature) {
+                        val awakeLabel = weapon.awakeningLabel
                         Text(
-                            text = "✦ 专属绑定武器：不可拖动换位、丢弃或作为锻造祭品",
+                            text = if (awakeLabel != null) {
+                                "✦ 专属已觉醒【$awakeLabel】：不可拖动换位、丢弃或作为锻造祭品"
+                            } else {
+                                "✦ 专属绑定武器：不可拖动换位、丢弃或作为锻造祭品"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             fontSize = 8.5.sp,
                             color = AmberGold
@@ -1400,6 +1423,39 @@ private fun BuffTabPane(hud: HudSnapshot, modifier: Modifier = Modifier) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 BonusSummaryPill("技能冷却缩减", "${(hud.skillCdrReduction * 100f).roundToInt()}%", ArcaneViolet, Modifier.weight(1f))
                 BonusSummaryPill("移动速度", "${(hud.moveSpeedMult * 100f).roundToInt()}%", EmeraldVital, Modifier.weight(1f))
+            }
+        }
+
+        if (hud.activeResonances.isNotEmpty() || hud.activeSetSummaries.isNotEmpty()) {
+            PixelRpgFrame(
+                tier = RpgTier.SLOT,
+                borderColor = AmberGold.copy(alpha = 0.72f),
+                accentStripeColor = AmberGold,
+                backgroundColor = Color(0xEC18122E),
+                cutSize = 4.dp,
+                showRivets = false,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("共鸣与套装激活", style = MaterialTheme.typography.labelSmall, color = AmberGold, fontWeight = FontWeight.Black)
+                    hud.activeResonances.forEach { res ->
+                        Text(
+                            text = "★ ${res.title} (${res.count}件${res.category})：${res.desc}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
+                            color = Color(res.accentHex)
+                        )
+                    }
+                    if (hud.activeSetSummaries.isNotEmpty()) {
+                        Text(
+                            text = "装备套装：${hud.activeSetSummaries.joinToString(" · ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
+                            color = CyberCyan,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
             }
         }
 

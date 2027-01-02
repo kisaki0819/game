@@ -17,6 +17,60 @@ enum class GameMode(val label: String, val cloudValue: String) {
     COOP("联机合作", "COOP")
 }
 
+enum class GameDifficulty(
+    val label: String,
+    val desc: String,
+    val enemyHpMult: Float,
+    val enemyDmgMult: Float,
+    val shardMult: Float,
+    val luckBonus: Float,
+    val accentHex: Int
+) {
+    NORMAL("普通", "标准尖塔难度", 1.0f, 1.0f, 1.0f, 0f, 0xFF2EE59D.toInt()),
+    HARD("困难", "敌方血量+35% 伤害+20% · 魂晶×1.4 幸运+10%", 1.35f, 1.20f, 1.40f, 0.10f, 0xFFFFB830.toInt()),
+    NIGHTMARE("噩梦", "敌方血量+80% 伤害+45% · 魂晶×2.0 幸运+22%", 1.80f, 1.45f, 2.00f, 0.22f, 0xFFFF2E63.toInt())
+}
+
+enum class RoomRouteKind(
+    val label: String,
+    val shortTag: String,
+    val desc: String,
+    val accentHex: Int
+) {
+    STANDARD("常规前哨", "常规门", "标准波次与稳定补给", 0xFF00F0FF.toInt()),
+    ELITE_TRIAL("精英试炼", "精英门", "精英增援 · 魂晶×2 且高阶武器掉率提升", 0xFFFF2E63.toInt()),
+    WORKSHOP("星炉工坊", "工坊门", "必出星炉锻造台 + 地牢行商 + 宝箱", 0xFFFFB830.toInt()),
+    MYSTERY_SHRINE("异界奇遇", "奇遇门", "双重奇遇祭坛 · 高风险高回报", 0xFFC084FC.toInt())
+}
+
+enum class FloorAffix(
+    val label: String,
+    val desc: String,
+    val accentHex: Int
+) {
+    NONE("", "", 0xFF94A3B8.toInt()),
+    LOW_GRAVITY_MANA("星能潮汐", "全技能与武器蓝量消耗 -25%", 0xFF38BDF8.toInt()),
+    ELITE_SURGE("深渊涌动", "精英增援增加 · 魂晶收益 +40%", 0xFFFF2E63.toInt()),
+    OVERCLOCK_ARENA("超频战场", "玩家与敌人攻击速度均 +20%", 0xFFFFB830.toInt()),
+    GLASS_CANNON("锋刃狂宴", "玩家暴击伤害 +40% · 敌人伤害 +20%", 0xFFE879F9.toInt())
+}
+
+data class ActiveBuffIndicator(
+    val id: String,
+    val label: String,
+    val remainingSec: Float,
+    val maxSec: Float,
+    val accentHex: Int
+)
+
+data class ActiveResonanceInfo(
+    val category: String,
+    val title: String,
+    val desc: String,
+    val count: Int,
+    val accentHex: Int
+)
+
 enum class PlayerActionState {
     IDLE,
     RUN,
@@ -126,7 +180,9 @@ data class MetaBonuses(
     val shardBonusMult: Float = 1f,
     val luckBonus: Float = 0f,
     val maxBagSlots: Int = 3,
-    val gearVampOnKill: Int = 0
+    val gearVampOnKill: Int = 0,
+    val activeSetFourPieceIds: Set<String> = emptySet(),
+    val activeSetSummaries: List<String> = emptyList()
 )
 
 data class ObstacleRect(
@@ -446,7 +502,8 @@ data class InteractiveProp(
     val y: Float,
     var used: Boolean = false,
     var remainingUses: Int = -1,
-    val maxUses: Int = -1
+    val maxUses: Int = -1,
+    val routeKind: RoomRouteKind? = null
 )
 
 data class RunSummary(
@@ -459,7 +516,11 @@ data class RunSummary(
     val synthesesPerformed: Int,
     val heroId: String,
     val skinId: String,
-    val equipmentObtained: List<com.example.game.catalog.EquipmentItem> = emptyList()
+    val equipmentObtained: List<com.example.game.catalog.EquipmentItem> = emptyList(),
+    val maxCombo: Int = 0,
+    val weaponSummaries: List<String> = emptyList(),
+    val unlockedBookNames: List<String> = emptyList(),
+    val difficultyLabel: String = "普通"
 )
 
 data class HudSnapshot(
@@ -524,7 +585,17 @@ data class HudSnapshot(
     val merchantRefreshRemaining: Int = 3,
     val anvilUsesRemaining: Int = 0,
     val anvilUsesMax: Int = 0,
-    val merchantVariant: Int = 0
+    val merchantVariant: Int = 0,
+    val activeBuffTimers: List<ActiveBuffIndicator> = emptyList(),
+    val currentRoomRoute: RoomRouteKind = RoomRouteKind.STANDARD,
+    val floorAffix: FloorAffix = FloorAffix.NONE,
+    val difficulty: GameDifficulty = GameDifficulty.NORMAL,
+    val maxCombo: Int = 0,
+    val pendingAwakeningOptions: List<com.example.game.catalog.SignatureAwakeningOption> = emptyList(),
+    val relicRerollCost: Int = 90,
+    val relicRerollAvailable: Boolean = true,
+    val activeResonances: List<ActiveResonanceInfo> = emptyList(),
+    val activeSetSummaries: List<String> = emptyList()
 )
 
 data class OffscreenWorldTarget(

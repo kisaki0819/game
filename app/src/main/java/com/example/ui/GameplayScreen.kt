@@ -108,10 +108,13 @@ import com.example.game.catalog.SpireRandomEvent
 import com.example.game.catalog.WeaponCatalog
 import com.example.game.catalog.WeaponInstance
 import com.example.game.catalog.WeaponTrajectory
+import com.example.game.engine.FloorAffix
+import com.example.game.engine.GameDifficulty
 import com.example.game.engine.GameMode
 import com.example.game.engine.HudSnapshot
 import com.example.game.engine.MetaBonuses
 import com.example.game.engine.RoguelikeEngine
+import com.example.game.engine.RoomRouteKind
 import com.example.game.engine.RunSummary
 import com.example.game.render.GameCanvasRenderer
 import com.example.game.render.PixelSpriteAtlas
@@ -121,7 +124,6 @@ import com.example.ui.modals.NearbyPickupInspectionOverlay
 import com.example.ui.modals.SkillBookLearnModal
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.ArcaneViolet
-import com.example.ui.theme.ComboDisplayFamily
 import com.example.ui.theme.CrimsonMoon
 import com.example.ui.theme.CyberCyan
 import com.example.ui.theme.EmeraldVital
@@ -179,7 +181,10 @@ fun GameplayScreen(
     val hero = remember(effectiveHeroId) { HeroCatalog.heroById(effectiveHeroId) }
     val pet = remember(effectivePetId) { HeroCatalog.petById(effectivePetId) }
 
-    val engine = remember(seed, hero.id, effectiveSkinId, pet.id, effectivePetLevel, effectivePetSkinId, mode, savedRun?.savedAtMillis) {
+    val selectedDifficulty = remember(controlSettings.selectedDifficultyName) {
+        GameDifficulty.entries.firstOrNull { it.name == controlSettings.selectedDifficultyName } ?: GameDifficulty.NORMAL
+    }
+    val engine = remember(seed, hero.id, effectiveSkinId, pet.id, effectivePetLevel, effectivePetSkinId, mode, savedRun?.savedAtMillis, selectedDifficulty) {
         RoguelikeEngine(
             hero = hero,
             skinId = effectiveSkinId,
@@ -195,7 +200,8 @@ fun GameplayScreen(
             petSkinId = effectivePetSkinId,
             initialSkill1Id = initialSkill1,
             initialSkill2Id = initialSkill2,
-            onSkillBookUnlocked = { skill -> viewModel.unlockSkillBook(skill.id) }
+            onSkillBookUnlocked = { skill -> viewModel.unlockSkillBook(skill.id) },
+            difficulty = selectedDifficulty
         )
     }
 
@@ -206,6 +212,7 @@ fun GameplayScreen(
     var showForgeModal by remember { mutableStateOf(false) }
     var showMerchantModal by remember { mutableStateOf(false) }
     var showKeybindEditor by remember { mutableStateOf(false) }
+    var showCombatGuide by remember { mutableStateOf(false) }
     var summarySubmitted by remember { mutableStateOf(false) }
 
     // Keep screen awake strictly during active combat screens (API 1+, clears on exit)
@@ -255,8 +262,11 @@ fun GameplayScreen(
         }
     }
 
-    val hasMandatoryChoiceModal = hud.pendingSkillBook != null || hud.activeEvent != null || hud.relicChoices.isNotEmpty()
-    val hasBlockingModal = showBagModal || showForgeModal || showMerchantModal || showKeybindEditor ||
+    val hasMandatoryChoiceModal = hud.pendingSkillBook != null ||
+        hud.pendingAwakeningOptions.isNotEmpty() ||
+        hud.activeEvent != null ||
+        hud.relicChoices.isNotEmpty()
+    val hasBlockingModal = showBagModal || showForgeModal || showMerchantModal || showKeybindEditor || showCombatGuide ||
         hud.isPaused || hasMandatoryChoiceModal || hud.runSummary != null
 
     LaunchedEffect(
@@ -331,7 +341,9 @@ fun GameplayScreen(
                 showForgeModal ||
                 showMerchantModal ||
                 showKeybindEditor ||
+                showCombatGuide ||
                 engine.pendingSkillBook != null ||
+                engine.pendingAwakeningOptions.isNotEmpty() ||
                 engine.activeEvent != null ||
                 engine.relicChoices.isNotEmpty() ||
                 engine.runSummary != null
@@ -364,6 +376,7 @@ fun GameplayScreen(
                         engine.runSummary != null ||
                         engine.activeEvent != null ||
                         engine.relicChoices.isNotEmpty() ||
+                        engine.pendingAwakeningOptions.isNotEmpty() ||
                         engine.pendingSkillBook != null
                     ) {
                         hud = engine.snapshotHud(measuredFps)
@@ -458,6 +471,47 @@ fun GameplayScreen(
                     hud = hud,
                     skinId = effectiveSkinId
                 )
+                if (hud.activeBuffTimers.isNotEmpty()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.widthIn(max = 272.dp)
+                    ) {
+                        items(hud.activeBuffTimers, key = { it.id }) { bf ->
+                            val c = Color(bf.accentHex)
+                            val frac = (bf.remainingSec / bf.maxSec.coerceAtLeast(0.1f)).coerceIn(0f, 1f)
+                            PixelRpgFrame(
+                                tier = RpgTier.CANVAS,
+                                borderColor = c.copy(alpha = 0.85f),
+                                backgroundColor = Color(0xDC0E0B1D),
+                                cutSize = 3.dp,
+                                showRivets = false
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)) {
+                                    Text(
+                                        text = "${bf.label} ${String.format(java.util.Locale.US, "%.1f", bf.remainingSec)}s",
+                                        fontSize = 8.5.sp,
+                                        color = c,
+                                        fontWeight = FontWeight.Black,
+                                        maxLines = 1
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .width(48.dp)
+                                            .height(2.dp)
+                                            .background(Color(0xFF28203E))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(frac)
+                                                .fillMaxHeight()
+                                                .background(c)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.Top
@@ -521,6 +575,30 @@ fun GameplayScreen(
                             style = MaterialTheme.typography.labelMedium,
                             color = CyberCyan
                         )
+                        if (hud.difficulty != GameDifficulty.NORMAL) {
+                            Text(
+                                text = hud.difficulty.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(hud.difficulty.accentHex),
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                        if (hud.currentRoomRoute != RoomRouteKind.STANDARD) {
+                            Text(
+                                text = hud.currentRoomRoute.shortTag,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(hud.currentRoomRoute.accentHex),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (hud.floorAffix != FloorAffix.NONE) {
+                            Text(
+                                text = hud.floorAffix.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(hud.floorAffix.accentHex),
+                                fontWeight = FontWeight.Black
+                            )
+                        }
                         if (hud.teammateCount > 0) {
                             Text(
                                 text = "队友 ${hud.teammateCount}",
@@ -771,6 +849,7 @@ fun GameplayScreen(
                 nearbyWeaponDrop = hud.nearbyWeaponDrop,
                 nearbyPrompt = hud.nearbyPrompt,
                 bagFull = hud.weapons.size >= hud.maxBagSlots,
+                activeWeapon = hud.weapons.getOrNull(hud.activeWeaponIndex),
                 onInteractClick = {
                     if (hasBlockingModal) return@NearbyPickupInspectionOverlay
                     val hasDrop = engine.findNearbySkillBookDrop() != null || engine.findNearbyWeaponDrop() != null
@@ -907,6 +986,17 @@ fun GameplayScreen(
             RelicPickModal(
                 floorNext = hud.floor + 1,
                 relics = hud.relicChoices,
+                gold = hud.gold,
+                rerollCost = hud.relicRerollCost,
+                rerollAvailable = hud.relicRerollAvailable,
+                onReroll = {
+                    engine.rerollRelicChoices()
+                    hud = engine.snapshotHud(measuredFps)
+                },
+                onSkip = {
+                    engine.skipRelicAndAdvanceFloor()
+                    hud = engine.snapshotHud(measuredFps)
+                },
                 onPick = { relic ->
                     engine.selectRelicAndAdvanceFloor(relic)
                     hud = engine.snapshotHud(measuredFps)
@@ -914,12 +1004,24 @@ fun GameplayScreen(
             )
         }
 
-        if (hud.isPaused && !showBagModal && !showForgeModal && !showMerchantModal && !showKeybindEditor && hud.pendingSkillBook == null && hud.activeEvent == null && hud.relicChoices.isEmpty() && hud.runSummary == null) {
+        if (hud.pendingAwakeningOptions.isNotEmpty()) {
+            SignatureAwakeningModal(
+                weaponName = hud.weapons.firstOrNull { it.isSignature }?.template?.name ?: "专属武装",
+                options = hud.pendingAwakeningOptions,
+                onChoose = { branch ->
+                    engine.chooseSignatureAwakening(branch)
+                    hud = engine.snapshotHud(measuredFps)
+                }
+            )
+        }
+
+        if (hud.isPaused && !showBagModal && !showForgeModal && !showMerchantModal && !showKeybindEditor && !showCombatGuide && hud.pendingSkillBook == null && hud.pendingAwakeningOptions.isEmpty() && hud.activeEvent == null && hud.relicChoices.isEmpty() && hud.runSummary == null) {
             PauseOverlayModal(
                 hud = hud,
                 controlSettings = controlSettings,
                 onUpdateControlSettings = { viewModel.updateControlSettings(it) },
                 onOpenKeybindEditor = { showKeybindEditor = true },
+                onOpenCombatGuide = { showCombatGuide = true },
                 onResume = {
                     engine.isPaused = false
                     hud = engine.snapshotHud(measuredFps)
@@ -936,6 +1038,10 @@ fun GameplayScreen(
                     hud = engine.snapshotHud(measuredFps)
                 }
             )
+        }
+
+        if (showCombatGuide) {
+            CombatGuideDialog(onDismiss = { showCombatGuide = false })
         }
 
         if (showKeybindEditor) {
@@ -1664,33 +1770,33 @@ private fun ForgeAnvilModal(
                             val catPos = catalystIndices.indexOf(idx)
                             val isCatalyst = catPos >= 0
                             val wpnBmp = remember(wpn.template.id) { PixelSpriteAtlas.weaponSprite(wpn.template) }
-                            Surface(
-                                color = when {
-                                    isPrimary -> AmberGold.copy(alpha = 0.18f)
+                            PixelRpgFrame(
+                                tier = RpgTier.SLOT,
+                                backgroundColor = when {
+                                    isPrimary -> AmberGold.copy(alpha = 0.20f)
                                     isCatalyst -> ArcaneViolet.copy(alpha = 0.22f)
                                     else -> SpireSurfaceElevated
                                 },
-                                border = BorderStroke(
-                                    1.3.dp,
+                                borderColor = when {
+                                    isPrimary -> AmberGold
+                                    isCatalyst -> ArcaneViolet
+                                    else -> wpn.rarity.color.copy(alpha = 0.65f)
+                                },
+                                accentStripeColor = wpn.rarity.color,
+                                cutSize = 4.dp,
+                                showRivets = false,
+                                onClick = {
                                     when {
-                                        isPrimary -> AmberGold
-                                        isCatalyst -> ArcaneViolet
-                                        else -> wpn.rarity.color.copy(alpha = 0.65f)
+                                        isPrimary -> primaryIdx = null
+                                        isCatalyst -> catalystIndices = catalystIndices.filter { it != idx }
+                                        wpn.isSignature -> primaryIdx = idx
+                                        primaryIdx == null -> primaryIdx = idx
+                                        catalystIndices.size < 2 -> catalystIndices = catalystIndices + idx
+                                        else -> catalystIndices = listOf(catalystIndices[1], idx)
                                     }
-                                ),
-                                shape = RoundedCornerShape(10.dp),
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        when {
-                                            isPrimary -> primaryIdx = null
-                                            isCatalyst -> catalystIndices = catalystIndices.filter { it != idx }
-                                            wpn.isSignature -> primaryIdx = idx
-                                            primaryIdx == null -> primaryIdx = idx
-                                            catalystIndices.size < 2 -> catalystIndices = catalystIndices + idx
-                                            else -> catalystIndices = listOf(catalystIndices[1], idx)
-                                        }
-                                    }
                                     .testTag("forge_weapon_$idx")
                             ) {
                                 Row(
@@ -2106,11 +2212,14 @@ private fun RandomEventModal(
                                 com.example.game.catalog.EventAndAchievementCatalog.describeEventWeaponOdds(floor, isCursedVault = true)
                             else -> null
                         }
-                        Surface(
+                        PixelRpgFrame(
+                            tier = RpgTier.SLOT,
+                            borderColor = opt.accentColor,
+                            accentStripeColor = opt.accentColor,
+                            backgroundColor = SpireSurfaceElevated,
+                            cutSize = 4.dp,
+                            showRivets = false,
                             onClick = { onChoose(opt) },
-                            color = SpireSurfaceElevated,
-                            border = BorderStroke(1.2.dp, opt.accentColor),
-                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.fillMaxWidth().testTag("event_option_$idx")
                         ) {
                             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -2129,9 +2238,81 @@ private fun RandomEventModal(
 }
 
 @Composable
+private fun SignatureAwakeningModal(
+    weaponName: String,
+    options: List<com.example.game.catalog.SignatureAwakeningOption>,
+    onChoose: (Int) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(SpireVoid.copy(alpha = 0.88f))
+            .consumeAllPointerEvents(),
+        contentAlignment = Alignment.Center
+    ) {
+        PixelRpgFrame(
+            modifier = Modifier.fillMaxWidth(0.84f).widthIn(max = 640.dp),
+            tier = RpgTier.CANVAS,
+            borderColor = AmberGold,
+            accentStripeColor = AmberGold,
+            showRivets = true
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("★ 专属武装觉醒 · $weaponName", style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Black)
+                Text("选择一项永久觉醒分支，本局内强化保留至锻造升阶！", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    options.forEach { opt ->
+                        PixelRpgFrame(
+                            tier = RpgTier.SLOT,
+                            borderColor = opt.accentColor,
+                            accentStripeColor = opt.accentColor,
+                            backgroundColor = SpireSurfaceElevated,
+                            cutSize = 5.dp,
+                            showRivets = true,
+                            onClick = { onChoose(opt.branch) },
+                            modifier = Modifier.weight(1f).height(152.dp).testTag("awaken_branch_${opt.branch}")
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(12.dp),
+                                verticalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                                        Text(opt.title, style = MaterialTheme.typography.titleMedium, color = opt.accentColor, fontWeight = FontWeight.Black)
+                                        Surface(color = opt.accentColor.copy(alpha = 0.20f), shape = RoundedCornerShape(4.dp)) {
+                                            Text(opt.tag, fontSize = 9.sp, color = opt.accentColor, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                        }
+                                    }
+                                    Text(opt.desc, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                                }
+                                RpgGameButton(
+                                    onClick = { onChoose(opt.branch) },
+                                    containerColor = opt.accentColor,
+                                    contentColor = SpireVoid,
+                                    modifier = Modifier.fillMaxWidth().height(36.dp)
+                                ) { Text("觉醒此分支", fontWeight = FontWeight.Black) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun RelicPickModal(
     floorNext: Int,
     relics: List<RoguelikeRelic>,
+    gold: Int,
+    rerollCost: Int,
+    rerollAvailable: Boolean,
+    onReroll: () -> Unit,
+    onSkip: () -> Unit,
     onPick: (RoguelikeRelic) -> Unit
 ) {
     Box(
@@ -2142,9 +2323,10 @@ private fun RelicPickModal(
         contentAlignment = Alignment.Center
     ) {
         PixelRpgFrame(
-            modifier = Modifier.fillMaxWidth(0.84f).widthIn(max = 660.dp),
+            modifier = Modifier.fillMaxWidth(0.86f).widthIn(max = 680.dp),
             tier = RpgTier.SECTION,
-            borderColor = AmberGold
+            borderColor = AmberGold,
+            showRivets = true
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
@@ -2154,15 +2336,18 @@ private fun RelicPickModal(
                 Text("选择一项增益  前往第 $floorNext 层", style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Bold)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     relics.forEachIndexed { idx, relic ->
-                        Surface(
+                        PixelRpgFrame(
+                            tier = RpgTier.SLOT,
+                            borderColor = relic.accentColor,
+                            accentStripeColor = relic.accentColor,
+                            backgroundColor = SpireSurfaceElevated,
+                            cutSize = 5.dp,
+                            showRivets = false,
                             onClick = { onPick(relic) },
-                            color = SpireSurfaceElevated,
-                            border = BorderStroke(1.5.dp, relic.accentColor),
-                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f).height(148.dp).testTag("relic_pick_$idx")
                         ) {
                             Column(
-                                modifier = Modifier.padding(12.dp),
+                                modifier = Modifier.fillMaxSize().padding(12.dp),
                                 verticalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Row(
@@ -2187,6 +2372,34 @@ private fun RelicPickModal(
                         }
                     }
                 }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RpgGameButton(
+                        onClick = onReroll,
+                        enabled = rerollAvailable && gold >= rerollCost,
+                        containerColor = CyberCyan,
+                        contentColor = SpireVoid,
+                        modifier = Modifier.weight(1f).height(42.dp).testTag("relic_reroll_button")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "刷新增益", modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (rerollAvailable) "刷新选项 (${rerollCost}金币)" else "本层已刷新",
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                    RpgGameButton(
+                        onClick = onSkip,
+                        containerColor = Color(0xFF2B2244),
+                        contentColor = EmeraldVital,
+                        borderColor = EmeraldVital,
+                        modifier = Modifier.weight(1f).height(42.dp).testTag("relic_skip_button")
+                    ) {
+                        Text("放弃换补给 (+80金币 & 血量+25%)", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    }
+                }
             }
         }
     }
@@ -2198,6 +2411,7 @@ private fun PauseOverlayModal(
     controlSettings: PlayerControlSettings,
     onUpdateControlSettings: ((PlayerControlSettings) -> PlayerControlSettings) -> Unit,
     onOpenKeybindEditor: () -> Unit,
+    onOpenCombatGuide: () -> Unit,
     onResume: () -> Unit,
     onSaveAndExit: () -> Unit,
     onSettleAndExit: () -> Unit
@@ -2313,6 +2527,16 @@ private fun PauseOverlayModal(
                 }
 
                 RpgGameButton(
+                    onClick = onOpenCombatGuide,
+                    containerColor = Color(0xFF1F1B38),
+                    contentColor = CyberCyan,
+                    borderColor = CyberCyan.copy(alpha = 0.72f),
+                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                ) {
+                    Text("战斗操作与机制指南", fontWeight = FontWeight.Bold)
+                }
+
+                RpgGameButton(
                     onClick = onResume,
                     containerColor = AmberGold,
                     contentColor = SpireVoid,
@@ -2359,51 +2583,107 @@ private fun RunSummaryModal(
         contentAlignment = Alignment.Center
     ) {
         PixelRpgFrame(
-            modifier = Modifier.widthIn(min = 360.dp, max = 480.dp),
-            tier = RpgTier.SECTION,
-            borderColor = if (summary.victory) AmberGold else CrimsonMoon
+            modifier = Modifier.widthIn(min = 380.dp, max = 560.dp).heightIn(max = 430.dp),
+            tier = RpgTier.CANVAS,
+            borderColor = if (summary.victory) AmberGold else CrimsonMoon,
+            showRivets = true
         ) {
             Column(
-                modifier = Modifier.padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    text = if (summary.victory) "征服尖塔！" else "探索结束",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = if (summary.victory) AmberGold else CrimsonMoon,
-                    fontWeight = FontWeight.Black
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (summary.victory) "征服尖塔！" else "探索结束",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = if (summary.victory) AmberGold else CrimsonMoon,
+                        fontWeight = FontWeight.Black
+                    )
+                    Surface(
+                        color = SpireVoid,
+                        border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.7f)),
+                        shape = RoundedCornerShape(5.dp)
+                    ) {
+                        Text(
+                            text = summary.difficultyLabel,
+                            fontSize = 10.sp,
+                            color = AmberGold,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     SummaryStat("到达层数", "F${summary.floorReached}", CyberCyan)
                     SummaryStat("战绩积分", "${summary.score}", AmberGold)
                     SummaryStat("击败敌人", "${summary.kills}", CrimsonMoon)
+                    SummaryStat("最高连击", "${summary.maxCombo}", Color(0xFFFF8C42))
                     SummaryStat("带回魂晶", "+${summary.shardsEarned}", ArcaneViolet)
                 }
-                if (summary.equipmentObtained.isNotEmpty()) {
-                    Surface(
-                        color = SpireVoid.copy(alpha = 0.85f),
-                        border = BorderStroke(1.2.dp, AmberGold.copy(alpha = 0.8f)),
-                        shape = RoundedCornerShape(9.dp),
-                        modifier = Modifier.fillMaxWidth()
+                if (summary.weaponSummaries.isNotEmpty() || summary.unlockedBookNames.isNotEmpty() || summary.equipmentObtained.isNotEmpty()) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 150.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text(
-                                text = "本局获得装备 (${summary.equipmentObtained.size}件，已入库)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = AmberGold,
-                                fontWeight = FontWeight.Bold
-                            )
-                            summary.equipmentObtained.take(3).forEach { eq ->
-                                Text(
-                                    text = "[${eq.rarity.label}] ${eq.name} (${eq.slot.label})  ${eq.primaryDisplayText()}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = eq.rarity.color,
-                                    fontWeight = FontWeight.Bold
-                                )
+                        if (summary.weaponSummaries.isNotEmpty()) {
+                            item {
+                                Surface(
+                                    color = SpireVoid.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.dp, CyberCyan.copy(alpha = 0.5f)),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("本局武装 (${summary.weaponSummaries.size}把)", style = MaterialTheme.typography.labelSmall, color = CyberCyan, fontWeight = FontWeight.Bold)
+                                        Text(summary.weaponSummaries.joinToString("  ·  "), style = MaterialTheme.typography.labelSmall, color = TextPrimary)
+                                    }
+                                }
+                            }
+                        }
+                        if (summary.unlockedBookNames.isNotEmpty()) {
+                            item {
+                                Surface(
+                                    color = SpireVoid.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.dp, ArcaneViolet.copy(alpha = 0.7f)),
+                                    shape = RoundedCornerShape(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("永久解锁秘籍 (${summary.unlockedBookNames.size}本)", style = MaterialTheme.typography.labelSmall, color = ArcaneViolet, fontWeight = FontWeight.Bold)
+                                        Text(summary.unlockedBookNames.joinToString("  ·  ") { "《$it》" }, style = MaterialTheme.typography.labelSmall, color = Color(0xFFE9D5FF))
+                                    }
+                                }
+                            }
+                        }
+                        if (summary.equipmentObtained.isNotEmpty()) {
+                            item {
+                                Surface(
+                                    color = SpireVoid.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.2.dp, AmberGold.copy(alpha = 0.8f)),
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = "本局获得装备 (${summary.equipmentObtained.size}件，已全部入库)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = AmberGold,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        summary.equipmentObtained.forEach { eq ->
+                                            Text(
+                                                text = "[${eq.rarity.label}] ${eq.name} (${eq.slot.label})  ${eq.primaryDisplayText()}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = eq.rarity.color,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

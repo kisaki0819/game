@@ -2188,6 +2188,214 @@ class GameEngineUnitTest {
         // Unified HUD crit damage multiplier matches combat constant
         assertEquals(RoguelikeEngine.BASE_CRIT_DAMAGE_MULT, restoredM.snapshotHud(60).critDamageMult, 0.001f)
     }
+
+    @Test
+    fun `v1311 perfect dodge grants mana, cooldown refund, crit buff, and parry callback`() {
+        var parryCount = 0
+        val listener = object : com.example.game.audio.CombatFeedbackListener {
+            override fun onAttack(isMelee: Boolean) {}
+            override fun onHit(isCrit: Boolean) {}
+            override fun onKill(isBoss: Boolean) {}
+            override fun onPlayerHurt(tookHpDamage: Boolean, shieldBroken: Boolean) {}
+            override fun onBulletParry() { parryCount++ }
+        }
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 131101L,
+            feedback = listener
+        )
+        engine.energy = 50
+        engine.skillCooldown = 5.0f
+        engine.skill2Cooldown = 10.0f
+        engine.projectiles.add(
+            com.example.game.engine.Projectile(
+                x = engine.playerX + 40f,
+                y = engine.playerY,
+                vx = -100f,
+                vy = 0f,
+                radius = 8f,
+                damage = 10,
+                fromPlayer = false,
+                colorHex = 0xFFFF2E63.toInt(),
+                life = 2f
+            )
+        )
+        engine.triggerDash()
+        assertEquals("Perfect dodge must refund +18 mana", 68, engine.energy)
+        assertEquals("Perfect dodge must shave 1.5s from skill 1 cooldown", 3.5f, engine.skillCooldown, 0.01f)
+        assertEquals("Perfect dodge must shave 1.5s from skill 2 cooldown", 8.5f, engine.skill2Cooldown, 0.01f)
+        assertTrue("Perfect dodge buff timer must be active", engine.perfectDodgeBuffTimer > 2.0f)
+        assertEquals("Perfect dodge must invoke onBulletParry()", 1, parryCount)
+    }
+
+    @Test
+    fun `v1311 elemental melt and superconduct reactions and relic resonances work`() {
+        val engine = RoguelikeEngine(
+            hero = HeroCatalog.heroById("iceya"),
+            skinId = "iceya_default",
+            petSpec = HeroCatalog.petById("pet_wisp"),
+            mode = GameMode.ENDLESS,
+            meta = MetaBonuses(),
+            seed = 131102L
+        )
+        engine.enemies.clear()
+        val mob = com.example.game.engine.EnemyEntity(
+            id = 8801,
+            kind = com.example.game.render.EnemyKind.VOID_KNIGHT,
+            x = engine.playerX + 60f,
+            y = engine.playerY,
+            radius = 24f,
+            hp = 5000,
+            maxHp = 5000,
+            speed = 0f,
+            contactDamage = 0,
+            scoreValue = 100,
+            shieldHp = 200,
+            maxShieldHp = 200,
+            attackTimer = 999f
+        )
+        engine.enemies.add(mob)
+        mob.burnTimer = 2.0f
+        engine.applyDamageToEnemyInternal(mob, 100, false, frost = true, ignite = false, vampiric = false)
+        assertTrue("Melt reaction should emit 融化! floating text", engine.floatingTexts.any { it.text.contains("融化") })
+        assertTrue("Melt bonus damage must deal more than base hit (hp=${mob.hp})", mob.hp < 5000)
+
+        // Add 3 Mobility relics -> activates 幻影共鸣; 3 Elemental relics -> 元索共鸣
+        val mobRelics = com.example.game.catalog.EventAndAchievementCatalog.relics.filter { it.category == "机动" }.take(3)
+        val elemRelics = com.example.game.catalog.EventAndAchievementCatalog.relics.filter { it.category == "元素" }.take(3)
+        engine.ownedRelics.addAll(mobRelics)
+        engine.ownedRelics.addAll(elemRelics)
+        val res = engine.computeActiveResonances()
+        assertTrue("Mobility resonance must be active", res.any { it.title == "幻影共鸣" })
+        assertTrue("Elemental resonance must be active", res.any { it.title == "元素共鸣" })
+        engine.dashCooldown = 0f
+        engine.triggerDash()
+        // Step 0.6s so phantom decoy explodes with "幻影爆裂!"
+        repeat(40) { engine.step(0.016f) }
+        assertTrue("Mobility resonance phantom bomb should detonate", engine.floatingTexts.any { it.text.contains("幻影爆裂") })
+    }
+
+    @Test
+    fun `v1311 equipment sets aggregate 2pc and 4pc bonuses and locked items survive eviction`() {
+        val set = com.example.game.catalog.EquipSetKind.BLOOD_MOON
+        val items = com.example.game.catalog.EquipSlot.entries.mapIndexed { idx, slot ->
+            com.example.game.catalog.EquipmentItem(
+                uid = "set_$idx",
+                name = "血月测试$idx",
+                slot = slot,
+                rarity = com.example.game.catalog.EquipRarity.LEGENDARY,
+                primaryValue = 10f,
+                enhanceLevel = 0,
+                affixes = emptyList(),
+                setKind = set
+            )
+        }
+        val twoTotals = com.example.game.catalog.EquipmentCatalog.aggregateTotals(items.take(2))
+        assertEquals(1, twoTotals.activeSets.size)
+        assertTrue(twoTotals.activeSets[0].has2pc && !twoTotals.activeSets[0].has4pc)
+        assertTrue("BLOOD_MOON 2pc must grant +12% atkPct", twoTotals.atkPct >= 12f)
+        assertTrue("BLOOD_MOON 2pc must grant +30 bonusHp", twoTotals.bonusHp >= 30)
+
+        val fourTotals = com.example.game.catalog.EquipmentCatalog.aggregateTotals(items)
+        assertTrue("BLOOD_MOON 4pc must appear in activeSetFourPieceIds", "blood_moon" in fourTotals.activeSetFourPieceIds)
+        assertTrue("BLOOD_MOON 4pc must grant vampOnKill >= 3", fourTotals.vampOnKill >= 3)
+
+        // Full stash eviction must NEVER evict locked or equipped items
+        val fullStash = (0 until com.example.game.catalog.EquipmentCatalog.MAX_STASH_SIZE).map { i ->
+            com.example.game.catalog.EquipmentCatalog.generateEquipment(
+                slot = com.example.game.catalog.EquipSlot.HELMET,
+                rarity = if (i == 0) com.example.game.catalog.EquipRarity.RARE else com.example.game.catalog.EquipRarity.EPIC,
+                rng = Random(i + 1)
+            ).copy(uid = "st_$i")
+        }
+        val storage = com.example.data.EquipmentStorageState(stash = fullStash, lockedUids = setOf("st_0"))
+        val newDrop = com.example.game.catalog.EquipmentCatalog.generateEquipment(
+            com.example.game.catalog.EquipSlot.RING,
+            com.example.game.catalog.EquipRarity.MYTHIC,
+            Random(999)
+        ).copy(uid = "drop_new")
+        val after = com.example.data.addDroppedEquipmentToStorage(storage, newDrop)
+        assertTrue("Locked item st_0 must never be evicted", after.stash.any { it.uid == "st_0" })
+        assertTrue("New drop must be stored", after.stash.any { it.uid == "drop_new" })
+    }
+
+    @Test
+    fun `v1311 ten random events, relic reroll and skip, branching portals, awakening, pet synergy, and difficulty scaling`() {
+        assertEquals("Expanded random event pool must have 10 events", 10, com.example.game.catalog.EventAndAchievementCatalog.randomEvents.size)
+        val iceya = HeroCatalog.heroById("iceya")
+        val pet = HeroCatalog.petById("pet_wisp")
+
+        // Difficulty scaling: NIGHTMARE > NORMAL enemy HP
+        val normalEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131110L, difficulty = com.example.game.engine.GameDifficulty.NORMAL)
+        val nmEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131110L, difficulty = com.example.game.engine.GameDifficulty.NIGHTMARE)
+        assertTrue(
+            "Nightmare enemy HP (${nmEng.enemies.map { it.maxHp }.average()}) must exceed Normal (${normalEng.enemies.map { it.maxHp }.average()})",
+            nmEng.enemies.map { it.maxHp }.average() > normalEng.enemies.map { it.maxHp }.average() * 1.5
+        )
+
+        // Endless F10+ rotating FloorAffix
+        val f10Save = normalEng.exportSaveState().copy(floor = 10, wave = 1, floorCleared = false, floorAffixName = "LOW_GRAVITY_MANA")
+        val f10Eng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131110L, savedState = f10Save)
+        assertEquals(com.example.game.engine.FloorAffix.LOW_GRAVITY_MANA, f10Eng.floorAffix)
+
+        // Exercise all 10 random events' options safely
+        for (evt in com.example.game.catalog.EventAndAchievementCatalog.randomEvents) {
+            for (opt in evt.options) {
+                val evEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131111L)
+                evEng.gold = 300
+                evEng.ownedRelics.add(com.example.game.catalog.EventAndAchievementCatalog.relics.first())
+                evEng.activeEvent = evt
+                evEng.resolveEventOption(opt)
+                assertTrue("Event option ${opt.outcome} should clear activeEvent", evEng.activeEvent == null)
+            }
+        }
+
+        // Branching 2 portals on F1 clear + F2 Boss Awakening
+        val brEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131120L)
+        brEng.wave = brEng.totalWaves
+        brEng.enemies.clear()
+        brEng.step(0.016f)
+        val portals = brEng.props.filter { it.kind == "portal" }
+        assertEquals("Floor clear must spawn 2 branching portals", 2, portals.size)
+        assertTrue("Branch portals must carry non-null routeKind", portals.all { it.routeKind != null })
+
+        // Relic reroll & skip
+        brEng.gold = 500
+        brEng.relicChoices = com.example.game.catalog.EventAndAchievementCatalog.relics.take(3)
+        assertTrue("First relic reroll must succeed", brEng.rerollRelicChoices())
+        assertFalse("Second relic reroll on same floor must be rejected", brEng.rerollRelicChoices())
+        val goldBeforeSkip = brEng.gold
+        brEng.skipRelicAndAdvanceFloor()
+        assertEquals("Skipping relic must grant +80 gold", goldBeforeSkip + 80, brEng.gold)
+        assertEquals(2, brEng.floor)
+
+        // F2 clear triggers Signature Weapon Awakening options
+        brEng.wave = brEng.totalWaves
+        brEng.enemies.clear()
+        brEng.step(0.016f)
+        assertEquals("F2 clear must offer 2 awakening branches", 2, brEng.pendingAwakeningOptions.size)
+        brEng.chooseSignatureAwakening(1)
+        assertEquals(1, brEng.weapons[0].awakeningBranch)
+
+        // Awakening survives forge & save/restore
+        brEng.weapons.add(WeaponCatalog.rollWeaponDrop(2, 0f, Random(44)))
+        brEng.forgeWeapons(0, 1)
+        assertEquals("Signature awakening must survive forging", 1, brEng.weapons[0].awakeningBranch)
+        val savedAw = brEng.exportSaveState()
+        val restoredAw = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = savedAw.seed, savedState = savedAw)
+        assertEquals("Signature awakening must survive save/restore", 1, restoredAw.weapons[0].awakeningBranch)
+
+        // Pet Lv.10 Ultimate Synergy fires extra projectiles alongside hero Skill 2
+        val synEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131130L, petLevel = 10)
+        synEng.energy = synEng.maxEnergy
+        synEng.triggerSkill2()
+        assertTrue("Lv.10 pet ultimate synergy must announce synergy floating text", synEng.floatingTexts.any { it.text.contains("协同奥义") })
+        assertTrue("Lv.10 pet ultimate synergy must spawn projectiles", synEng.projectiles.isNotEmpty())
+    }
 }
 
 

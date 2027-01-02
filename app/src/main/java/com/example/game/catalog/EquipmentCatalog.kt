@@ -17,6 +17,27 @@ enum class EquipSlot(val label: String, val primaryLabel: String) {
     CORE("魂核", "暴击率")
 }
 
+enum class EquipSetKind(
+    val id: String,
+    val label: String,
+    val twoPieceDesc: String,
+    val fourPieceDesc: String,
+    val accentColor: Color
+) {
+    NONE("none", "散件", "", "", Color(0xFF94A3B8)),
+    BLOOD_MOON("blood_moon", "血月狂澜", "2件：攻击力 +12%，血量上限 +30", "4件：击杀回复血量 +3；血量低于50%时攻击力额外 +20%", Color(0xFFFF2E63)),
+    FROST_STAR("frost_star", "极寒星轨", "2件：护盾上限 +25，暴击率 +5%", "4件：普攻额外 +20% 冰霜减速触发率，融化反应伤害额外 +25%", Color(0xFF67E8F9)),
+    THUNDER_CORE("thunder_core", "雷鸣过载", "2件：攻击速度 +10%，暴击伤害 +18%", "4件：暴击额外 +25% 雷链触发率，超导冲击范围扩大", Color(0xFFC084FC)),
+    ASTRAL_SOVEREIGN("astral_sovereign", "星界主宰", "2件：技能冷却缩减 +8%，蓝量回复速度 +18%", "4件：技能释放后回复 15% 护盾并提升 15% 移动速度(3秒)", Color(0xFFFFB830))
+}
+
+data class ActiveEquipSetBonus(
+    val setKind: EquipSetKind,
+    val count: Int,
+    val has2pc: Boolean,
+    val has4pc: Boolean
+)
+
 enum class EquipRarity(
     val label: String,
     val color: Color,
@@ -75,7 +96,8 @@ data class EquipmentItem(
     val primaryValue: Float,
     val enhanceLevel: Int = 0,
     val affixes: List<EquipAffixRoll>,
-    val lockedAffixIndex: Int = -1
+    val lockedAffixIndex: Int = -1,
+    val setKind: EquipSetKind = EquipSetKind.NONE
 ) {
     val effectivePrimary: Float
         get() = primaryValue * (1f + enhanceLevel * 0.10f)
@@ -127,7 +149,9 @@ data class EquipmentStatTotals(
     val energyRegenPct: Float = 0f,
     val vampOnKill: Int = 0,
     val shardBonusPct: Float = 0f,
-    val luckPct: Float = 0f
+    val luckPct: Float = 0f,
+    val activeSets: List<ActiveEquipSetBonus> = emptyList(),
+    val activeSetFourPieceIds: Set<String> = emptySet()
 )
 
 object EquipmentCatalog {
@@ -249,6 +273,13 @@ object EquipmentCatalog {
         val primary = basePrimaryForSlot(slot) * rarity.primaryMult * (0.94f + rng.nextFloat() * 0.14f)
         val affixTypes = EquipAffixType.entries.shuffled(rng).take(rarity.affixCount)
         val affixes = affixTypes.map { rollAffix(it, rarity, rng) }
+        val nonNoneSets = EquipSetKind.entries.filter { it != EquipSetKind.NONE }
+        val setChance = when (rarity) {
+            EquipRarity.RARE -> 0.55f
+            EquipRarity.EPIC -> 0.75f
+            EquipRarity.LEGENDARY, EquipRarity.MYTHIC -> 1.0f
+        }
+        val setKind = if (rng.nextFloat() < setChance) nonNoneSets[rng.nextInt(nonNoneSets.size)] else EquipSetKind.NONE
         return EquipmentItem(
             uid = "eq_${System.nanoTime()}_${rng.nextInt(10000, 99999)}",
             name = baseName,
@@ -257,7 +288,8 @@ object EquipmentCatalog {
             primaryValue = (primary * 10f).roundToInt() / 10f,
             enhanceLevel = 0,
             affixes = affixes,
-            lockedAffixIndex = -1
+            lockedAffixIndex = -1,
+            setKind = setKind
         )
     }
 
@@ -311,7 +343,11 @@ object EquipmentCatalog {
         var shard = 0f
         var luck = 0f
 
+        val setCounts = mutableMapOf<EquipSetKind, Int>()
         for (item in equipped) {
+            if (item.setKind != EquipSetKind.NONE) {
+                setCounts[item.setKind] = (setCounts[item.setKind] ?: 0) + 1
+            }
             when (item.slot) {
                 EquipSlot.HELMET -> hp += item.effectivePrimary
                 EquipSlot.ARMOR -> shield += item.effectivePrimary
@@ -335,6 +371,40 @@ object EquipmentCatalog {
                 }
             }
         }
+        val activeSets = mutableListOf<ActiveEquipSetBonus>()
+        val fourPieceIds = mutableSetOf<String>()
+        for ((setKind, count) in setCounts) {
+            if (count >= 2) {
+                val has4 = count >= 4
+                activeSets.add(ActiveEquipSetBonus(setKind, count, has2pc = true, has4pc = has4))
+                when (setKind) {
+                    EquipSetKind.BLOOD_MOON -> {
+                        atkPct += 12f
+                        hp += 30f
+                        if (has4) {
+                            vamp += 3f
+                            fourPieceIds.add(setKind.id)
+                        }
+                    }
+                    EquipSetKind.FROST_STAR -> {
+                        shield += 25f
+                        critRate += 5f
+                        if (has4) fourPieceIds.add(setKind.id)
+                    }
+                    EquipSetKind.THUNDER_CORE -> {
+                        fireRate += 10f
+                        critDmg += 18f
+                        if (has4) fourPieceIds.add(setKind.id)
+                    }
+                    EquipSetKind.ASTRAL_SOVEREIGN -> {
+                        skillCdr += 8f
+                        energyRegen += 18f
+                        if (has4) fourPieceIds.add(setKind.id)
+                    }
+                    EquipSetKind.NONE -> Unit
+                }
+            }
+        }
         return EquipmentStatTotals(
             atkPct = atkPct,
             critRatePct = critRate,
@@ -347,7 +417,9 @@ object EquipmentCatalog {
             energyRegenPct = energyRegen,
             vampOnKill = vamp.roundToInt(),
             shardBonusPct = shard,
-            luckPct = luck
+            luckPct = luck,
+            activeSets = activeSets,
+            activeSetFourPieceIds = fourPieceIds
         )
     }
 }

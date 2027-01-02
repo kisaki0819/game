@@ -40,7 +40,8 @@ data class PlayerControlSettings(
     val bagBtnOffsetX: Float = 0f,
     val bagBtnOffsetY: Float = 0f,
     val bagLevel: Int = 0,
-    val keybindLayoutVersion: Int = CURRENT_KEYBIND_LAYOUT_VERSION
+    val keybindLayoutVersion: Int = CURRENT_KEYBIND_LAYOUT_VERSION,
+    val selectedDifficultyName: String = "NORMAL"
 ) {
     /** Base backpack holds 3 weapons; each bagLevel upgrade adds +1 slot up to 8 slots. */
     val maxBagSlots: Int
@@ -59,7 +60,8 @@ data class SavedWeaponRecord(
     val rarityName: String,
     val affixNames: List<String>,
     val upgradeLevel: Int,
-    val isSignature: Boolean = false
+    val isSignature: Boolean = false,
+    val awakeningBranch: Int = 0
 ) {
     fun toWeaponInstance(): WeaponInstance {
         val tmpl = WeaponCatalog.templateById(templateId)
@@ -71,7 +73,8 @@ data class SavedWeaponRecord(
             rarity = rarity,
             affixes = affixes,
             upgradeLevel = upgradeLevel.coerceAtLeast(0),
-            isSignature = isSignature
+            isSignature = isSignature,
+            awakeningBranch = awakeningBranch
         )
     }
 
@@ -82,7 +85,8 @@ data class SavedWeaponRecord(
             rarityName = w.rarity.name,
             affixNames = w.affixes.map { it.name },
             upgradeLevel = w.upgradeLevel,
-            isSignature = w.isSignature
+            isSignature = w.isSignature,
+            awakeningBranch = w.awakeningBranch
         )
     }
 }
@@ -132,7 +136,14 @@ data class SavedRunState(
     val usedPropKinds: List<String> = emptyList(),
     val merchantRefreshCount: Int = 0,
     val anvilRemainingUses: Int = -1,
-    val anvilMaxUses: Int = -1
+    val anvilMaxUses: Int = -1,
+    val difficultyName: String = "NORMAL",
+    val roomRouteName: String = "STANDARD",
+    val floorAffixName: String = "NONE",
+    val maxCombo: Int = 0,
+    val relicRerollUsed: Boolean = false,
+    val awakeningPrompted: Boolean = false,
+    val unlockedBookNames: List<String> = emptyList()
 ) {
     val gameMode: GameMode
         get() = GameMode.entries.firstOrNull { it.name == modeName } ?: GameMode.ENDLESS
@@ -405,6 +416,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("bagBtnOffsetY", s.bagBtnOffsetY.toDouble())
             put("bagLevel", s.bagLevel)
             put("keybindLayoutVersion", s.keybindLayoutVersion)
+            put("selectedDifficultyName", s.selectedDifficultyName)
         }
         prefs.edit().putString(settingsKey, obj.toString()).apply()
     }
@@ -439,7 +451,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 bagBtnOffsetX = if (resetOffsets) 0f else o.optDouble("bagBtnOffsetX", 0.0).toFloat(),
                 bagBtnOffsetY = if (resetOffsets) 0f else o.optDouble("bagBtnOffsetY", 0.0).toFloat(),
                 bagLevel = o.optInt("bagLevel", 0).coerceIn(0, PlayerControlSettings.MAX_BAG_LEVEL),
-                keybindLayoutVersion = PlayerControlSettings.CURRENT_KEYBIND_LAYOUT_VERSION
+                keybindLayoutVersion = PlayerControlSettings.CURRENT_KEYBIND_LAYOUT_VERSION,
+                selectedDifficultyName = o.optString("selectedDifficultyName", "NORMAL").ifBlank { "NORMAL" }
             )
             if (resetOffsets) {
                 persistSettings(loaded)
@@ -459,6 +472,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                     put("affixNames", JSONArray(w.affixNames))
                     put("upgradeLevel", w.upgradeLevel)
                     put("isSignature", w.isSignature)
+                    put("awakeningBranch", w.awakeningBranch)
                 }
             )
         }
@@ -504,6 +518,13 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("merchantRefreshCount", r.merchantRefreshCount)
             put("anvilRemainingUses", r.anvilRemainingUses)
             put("anvilMaxUses", r.anvilMaxUses)
+            put("difficultyName", r.difficultyName)
+            put("roomRouteName", r.roomRouteName)
+            put("floorAffixName", r.floorAffixName)
+            put("maxCombo", r.maxCombo)
+            put("relicRerollUsed", r.relicRerollUsed)
+            put("awakeningPrompted", r.awakeningPrompted)
+            put("unlockedBookNames", JSONArray(r.unlockedBookNames))
         }
         prefs.edit().putString(saveKey, obj.toString()).apply()
     }
@@ -523,7 +544,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                             rarityName = wo.optString("rarityName", WeaponRarity.COMMON.name),
                             affixNames = wo.optJSONArray("affixNames").toStringList(),
                             upgradeLevel = wo.optInt("upgradeLevel", 0),
-                            isSignature = wo.optBoolean("isSignature", i == 0)
+                            isSignature = wo.optBoolean("isSignature", i == 0),
+                            awakeningBranch = wo.optInt("awakeningBranch", 0)
                         )
                     }.getOrNull()?.let { add(it) }
                 }
@@ -570,7 +592,14 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 usedPropKinds = o.optJSONArray("usedPropKinds").toStringList(),
                 merchantRefreshCount = o.optInt("merchantRefreshCount", 0).coerceAtLeast(0),
                 anvilRemainingUses = o.optInt("anvilRemainingUses", -1),
-                anvilMaxUses = o.optInt("anvilMaxUses", -1)
+                anvilMaxUses = o.optInt("anvilMaxUses", -1),
+                difficultyName = o.optString("difficultyName", "NORMAL").ifBlank { "NORMAL" },
+                roomRouteName = o.optString("roomRouteName", "STANDARD").ifBlank { "STANDARD" },
+                floorAffixName = o.optString("floorAffixName", "NONE").ifBlank { "NONE" },
+                maxCombo = o.optInt("maxCombo", 0).coerceAtLeast(0),
+                relicRerollUsed = o.optBoolean("relicRerollUsed", false),
+                awakeningPrompted = o.optBoolean("awakeningPrompted", false),
+                unlockedBookNames = o.optJSONArray("unlockedBookNames").toStringList()
             )
         }.getOrNull()
     }
@@ -597,6 +626,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 )
             }
             put("shopOffers", shopArr)
+            put("lockedUids", JSONArray(st.lockedUids.toList()))
         }
         prefs.edit().putString(equipKey, obj.toString()).apply()
     }
@@ -644,7 +674,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                     }.getOrNull()?.let { add(it) }
                 }
             }.ifEmpty { com.example.game.catalog.EquipmentCatalog.generateBlackMarketStock() }
-            EquipmentStorageState(stash = stash, equippedBySlot = equipped, shopOffers = offers)
+            val lockedUids = o.optJSONArray("lockedUids").toStringList().filter { uid -> stash.any { it.uid == uid } }.toSet()
+            EquipmentStorageState(stash = stash, equippedBySlot = equipped, shopOffers = offers, lockedUids = lockedUids)
         }.getOrElse {
             EquipmentStorageState(
                 stash = emptyList(),
@@ -662,6 +693,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
         put("primaryValue", primaryValue.toDouble())
         put("enhanceLevel", enhanceLevel)
         put("lockedAffixIndex", lockedAffixIndex)
+        put("setKind", setKind.name)
         val afArr = JSONArray()
         for (af in affixes) {
             afArr.put(
@@ -693,6 +725,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 }.getOrNull()?.let { add(it) }
             }
         }
+        val setKind = com.example.game.catalog.EquipSetKind.entries.firstOrNull { it.name == o.optString("setKind") }
+            ?: com.example.game.catalog.EquipSetKind.NONE
         return com.example.game.catalog.EquipmentItem(
             uid = o.optString("uid", "eq_${System.nanoTime()}"),
             name = o.optString("name", "遗落圣物"),
@@ -701,7 +735,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             primaryValue = o.optDouble("primaryValue", 10.0).toFloat(),
             enhanceLevel = o.optInt("enhanceLevel", 0).coerceIn(0, com.example.game.catalog.EquipmentItem.MAX_ENHANCE_LEVEL),
             affixes = affixes,
-            lockedAffixIndex = o.optInt("lockedAffixIndex", -1)
+            lockedAffixIndex = o.optInt("lockedAffixIndex", -1),
+            setKind = setKind
         )
     }
 
@@ -792,7 +827,8 @@ data class PetProgressState(
 data class EquipmentStorageState(
     val stash: List<com.example.game.catalog.EquipmentItem> = emptyList(),
     val equippedBySlot: Map<com.example.game.catalog.EquipSlot, String> = emptyMap(),
-    val shopOffers: List<com.example.game.catalog.ShopEquipmentOffer> = emptyList()
+    val shopOffers: List<com.example.game.catalog.ShopEquipmentOffer> = emptyList(),
+    val lockedUids: Set<String> = emptySet()
 ) {
     fun equippedItems(): List<com.example.game.catalog.EquipmentItem> =
         equippedBySlot.values.mapNotNull { uid -> stash.firstOrNull { it.uid == uid } }
@@ -814,9 +850,9 @@ fun addDroppedEquipmentToStorage(
     if (cur.stash.size < com.example.game.catalog.EquipmentCatalog.MAX_STASH_SIZE) {
         return cur.copy(stash = listOf(item) + cur.stash)
     }
-    val equippedUids = cur.equippedBySlot.values.toSet()
+    val protectedUids = cur.equippedBySlot.values.toSet() + cur.lockedUids
     val evictIdx = cur.stash.withIndex()
-        .filter { (_, entry) -> entry.uid !in equippedUids }
+        .filter { (_, entry) -> entry.uid !in protectedUids }
         .minWithOrNull(
             compareBy<IndexedValue<com.example.game.catalog.EquipmentItem>>(
                 { it.value.rarity.ordinal },
