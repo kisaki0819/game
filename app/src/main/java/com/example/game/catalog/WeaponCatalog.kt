@@ -91,7 +91,9 @@ data class WeaponInstance(
     val affixes: List<WeaponAffix>,
     val upgradeLevel: Int = 0,
     val isSignature: Boolean = false,
-    val awakeningBranch: Int = 0
+    val awakeningBranch: Int = 0,
+    val forgeMastery: Int = 0,
+    val guaranteedSupremeNext: Boolean = false
 ) {
     val awakeningLabel: String?
         get() = if (isSignature && awakeningBranch > 0) {
@@ -153,7 +155,11 @@ data class ForgePreview(
     val matchedRecipe: SynthesisRecipe?,
     val breakdown: List<String>,
     val resultNamePreview: String,
-    val outcomes: List<ForgeTierOutcome> = emptyList()
+    val outcomes: List<ForgeTierOutcome> = emptyList(),
+    val stageBonus: Float = 0f,
+    val masteryBonus: Float = 0f,
+    val inheritedUpgradeLevel: Int = 0,
+    val isGuaranteed: Boolean = false
 ) {
     fun formattedTotalSuccess(): String = when {
         successChance >= 0.10f -> "${(successChance * 100f).roundToInt()}%"
@@ -369,16 +375,22 @@ object WeaponCatalog {
         }
     }
 
-    fun previewForge(primary: WeaponInstance, catalyst: WeaponInstance): ForgePreview =
-        previewForge(primary, listOf(catalyst))
+    fun previewForge(primary: WeaponInstance, catalyst: WeaponInstance, masteryStepBonus: Float = 0f): ForgePreview =
+        previewForge(primary, listOf(catalyst), masteryStepBonus)
 
     /**
      * 1 Primary + 1..2 Catalysts forging rules:
      * - Triple-Mythic (1 Mythic primary + 2 Mythic catalysts) ONLY unlocks SUPREME tier (20%, +5% recipe).
-     * - Non-triple-mythic attempts cap strictly at min(MYTHIC, max(primary, catalysts) + 1).
-     * - Lowered 1+1 same-tier odds; adding a matching 2nd catalyst brings rates back up (3-in-1).
+     *   If it fails, primary gains +2 upgradeLevel AND guaranteedSupremeNext = true (next attempt is 100%!).
+     * - Both primary & catalyst enhancement stages grant POSITIVE stageBonus and inherit on success.
+     * - Failed non-triple-mythic attempts increment primary.forgeMastery, boosting future odds until 100%.
+     *   Upon success, forgeMastery and guaranteedSupremeNext reset to 0 / false.
      */
-    fun previewForge(primary: WeaponInstance, rawCatalysts: List<WeaponInstance>): ForgePreview {
+    fun previewForge(
+        primary: WeaponInstance,
+        rawCatalysts: List<WeaponInstance>,
+        masteryStepBonus: Float = 0f
+    ): ForgePreview {
         val catalysts = rawCatalysts.take(2)
         if (catalysts.isEmpty()) {
             return ForgePreview(primary.rarity, 0f, null, listOf("请至少放入 1 把祭品武器"), primary.template.name, emptyList())
@@ -389,28 +401,59 @@ object WeaponCatalog {
             catalysts.size == 2 &&
             catalysts.all { it.rarity == WeaponRarity.MYTHIC }
         val matchedRecipe = catalysts.firstNotNullOfOrNull { findRecipe(primary, it) }
-        val maxStage = maxOf(primary.upgradeLevel, catalysts.maxOf { it.upgradeLevel })
+        val primaryStageBonus = (primary.upgradeLevel * 0.015f).coerceAtMost(0.15f)
+        val catalystStageBonus = (catalysts.sumOf { it.upgradeLevel } * 0.025f).coerceAtMost(0.25f)
+        val stageBonus = (primaryStageBonus + catalystStageBonus).coerceAtMost(0.32f)
+        val inheritedUpgradeLevel = primary.upgradeLevel + 1 + (catalysts.sumOf { it.upgradeLevel } / 2).coerceAtMost(4)
+        val perMasteryStep = (0.18f + masteryStepBonus.coerceAtLeast(0f))
+        val masteryBonus = (primary.forgeMastery * perMasteryStep).coerceAtLeast(0f)
         val breakdown = mutableListOf<String>()
 
         if (isTripleMythic) {
+            val title = supremeTitleFor(primary.template.type)
+            if (primary.guaranteedSupremeNext) {
+                breakdown.add("★ 三神话保底已激活：本次必定突破【$title】 (100%)")
+                breakdown.add("成功继承强化 +$inheritedUpgradeLevel（熟练度归零）")
+                return ForgePreview(
+                    targetRarity = WeaponRarity.SUPREME,
+                    successChance = 1.0f,
+                    matchedRecipe = matchedRecipe,
+                    breakdown = breakdown,
+                    resultNamePreview = "$title·${primary.template.name}",
+                    outcomes = listOf(ForgeTierOutcome(WeaponRarity.SUPREME, 1, 1.0f)),
+                    stageBonus = stageBonus,
+                    masteryBonus = 1.0f,
+                    inheritedUpgradeLevel = inheritedUpgradeLevel,
+                    isGuaranteed = true
+                )
+            }
             var chance = 0.20f
             if (matchedRecipe != null) {
                 chance += 0.05f
                 breakdown.add("神话配方共鸣 +5%")
             }
-            val title = supremeTitleFor(primary.template.type)
-            breakdown.add(0, "三神话终极共鸣：可突破至【$title】，失败主武保底强化 +2")
+            if (stageBonus > 0f) {
+                val sb = stageBonus * 0.5f
+                chance += sb
+                breakdown.add("强化阶数加成 +${(sb * 100f).roundToInt()}%")
+            }
+            val clamped = chance.coerceIn(0.20f, 0.95f)
+            breakdown.add(0, "三神话终极共鸣：可突破至【$title】，失败主武强化+2且下次必成！")
             val outcomes = listOf(
-                ForgeTierOutcome(WeaponRarity.MYTHIC, 0, 1f - chance),
-                ForgeTierOutcome(WeaponRarity.SUPREME, 1, chance)
+                ForgeTierOutcome(WeaponRarity.MYTHIC, 0, 1f - clamped),
+                ForgeTierOutcome(WeaponRarity.SUPREME, 1, clamped)
             )
             return ForgePreview(
                 targetRarity = WeaponRarity.SUPREME,
-                successChance = chance,
+                successChance = clamped,
                 matchedRecipe = matchedRecipe,
                 breakdown = breakdown,
                 resultNamePreview = "$title·${primary.template.name}",
-                outcomes = outcomes
+                outcomes = outcomes,
+                stageBonus = stageBonus * 0.5f,
+                masteryBonus = 0f,
+                inheritedUpgradeLevel = inheritedUpgradeLevel,
+                isGuaranteed = false
             )
         }
 
@@ -437,7 +480,6 @@ object WeaponCatalog {
             weights.putAll(table)
             breakdown.add("高阶祭品注能(+${highestCatalystTier - pTier}阶)：最高冲击【${WeaponRarity.entries[maxTier].label}】")
 
-            // Optional 2nd catalyst shifts weight upward while capping cross-tier breakthrough <= 1.2%
             if (catalysts.size == 2) {
                 val secondTier = catalysts.minOf { it.rarity.ordinal }
                 val boostScale = (secondTier + 1) * 0.045f
@@ -449,7 +491,7 @@ object WeaponCatalog {
                 }
                 if (pTier + 2 <= maxTier && highestCatalystTier < WeaponRarity.MYTHIC.ordinal) {
                     val curTop = weights[maxTier] ?: 0f
-                    val bonusTop = minOf(0.012f, curTop * (1.25f + secondTier * 0.10f)) - curTop
+                    val bonusTop = minOf(0.010f, curTop * (1.25f + secondTier * 0.10f)) - curTop
                     val curMid = weights[highestCatalystTier] ?: 0f
                     if (bonusTop > 0f && curMid > bonusTop) {
                         weights[highestCatalystTier] = curMid - bonusTop
@@ -461,7 +503,7 @@ object WeaponCatalog {
 
             if (matchedRecipe != null) {
                 val curTop = weights[maxTier] ?: 0f
-                val maxAllowedTop = if (pTier + 2 <= maxTier && highestCatalystTier < WeaponRarity.MYTHIC.ordinal) 0.015f else 0.92f
+                val maxAllowedTop = if (pTier + 2 <= maxTier && highestCatalystTier < WeaponRarity.MYTHIC.ordinal) 0.010f else 0.92f
                 val boostedTop = minOf(maxAllowedTop, curTop * 1.4f)
                 val delta = (boostedTop - curTop).coerceAtLeast(0f)
                 if (delta > 0f) {
@@ -474,24 +516,37 @@ object WeaponCatalog {
                 }
                 breakdown.add("专属配方共鸣（突破几率提升）")
             }
+
+            // Apply positive stage bonus + mastery bonus strictly moving fail weight into +1 tier (never inflating jackpot!)
+            val extraBoost = stageBonus + masteryBonus
+            if (extraBoost > 0f) {
+                val curFail = weights[pTier] ?: 0f
+                val shift = minOf(curFail, extraBoost)
+                val boostKey = if (weights.containsKey(pTier + 1)) pTier + 1 else highestCatalystTier
+                weights[pTier] = (curFail - shift).coerceAtLeast(0f)
+                weights[boostKey] = (weights[boostKey] ?: 0f) + shift
+                if (stageBonus > 0f) breakdown.add("阶数加成 +${(stageBonus * 100f).roundToInt()}%")
+                if (masteryBonus > 0f) breakdown.add("熟练度保底 Lv.${primary.forgeMastery} (+${(masteryBonus * 100f).roundToInt()}%)")
+            }
         } else if (catalysts.size == 2 && catalysts.all { it.rarity.ordinal == pTier }) {
-            // Exact 3-in-1 same-tier resonance (non-mythic; triple-mythic already handled above)
             var upgrade = base3In1[pTier.coerceIn(0, base3In1.lastIndex)]
             if (matchedRecipe != null) {
                 upgrade += 0.08f
                 breakdown.add("专属配方共鸣 +8%")
             }
-            if (maxStage > 0) {
-                val mult = 1f - (maxStage * 0.02f).coerceAtMost(0.10f)
-                upgrade *= mult
-                breakdown.add("强化稳定修正(+${maxStage}) -${((1f - mult) * 100f).roundToInt()}%")
+            if (stageBonus > 0f) {
+                upgrade += stageBonus
+                breakdown.add("阶数加成 +${(stageBonus * 100f).roundToInt()}%")
             }
-            val clamped = upgrade.coerceIn(0.02f, 0.92f)
+            if (masteryBonus > 0f) {
+                upgrade += masteryBonus
+                breakdown.add("熟练度保底 Lv.${primary.forgeMastery} (+${(masteryBonus * 100f).roundToInt()}%)")
+            }
+            val clamped = upgrade.coerceIn(0.02f, 1.0f)
             breakdown.add(0, "同阶三合一升阶：目标【${WeaponRarity.entries[maxTier].label}】")
-            weights[pTier] = 1f - clamped
+            if (1f - clamped > 0.0001f) weights[pTier] = 1f - clamped
             weights[-1] = clamped
         } else if (highestCatalystTier == pTier) {
-            // 1+1 same tier, or 1+2 where 2nd catalyst is lower tier
             var upgrade = base1Plus1[pTier.coerceIn(0, base1Plus1.lastIndex)]
             if (catalysts.size == 2) {
                 val secondTier = catalysts.minOf { it.rarity.ordinal }
@@ -510,18 +565,20 @@ object WeaponCatalog {
                 upgrade += 0.08f
                 breakdown.add("专属配方共鸣 +8%")
             }
-            if (maxStage > 0) {
-                val mult = 1f - (maxStage * 0.025f).coerceAtMost(0.12f)
-                upgrade *= mult
-                breakdown.add("强化稳定修正(+${maxStage}) -${((1f - mult) * 100f).roundToInt()}%")
+            if (stageBonus > 0f) {
+                upgrade += stageBonus
+                breakdown.add("阶数加成 +${(stageBonus * 100f).roundToInt()}%")
             }
-            val clamped = upgrade.coerceIn(0.01f, 0.92f)
+            if (masteryBonus > 0f) {
+                upgrade += masteryBonus
+                breakdown.add("熟练度保底 Lv.${primary.forgeMastery} (+${(masteryBonus * 100f).roundToInt()}%)")
+            }
+            val clamped = upgrade.coerceIn(0.01f, 1.0f)
             val labelText = if (pTier == WeaponRarity.MYTHIC.ordinal) "神话淬炼（需三神话才可突破太初）" else "目标【${WeaponRarity.entries[maxTier].label}】"
             breakdown.add(0, "同阶共鸣升阶：$labelText")
-            weights[pTier] = 1f - clamped
+            if (1f - clamped > 0.0001f) weights[pTier] = 1f - clamped
             weights[-1] = clamped
         } else {
-            // Lower-tier fodder into a higher-tier primary
             fun fodderContribution(cTier: Int): Float {
                 val gap = pTier - cTier
                 val gapFactor = when (gap) {
@@ -543,21 +600,24 @@ object WeaponCatalog {
                 upgrade *= 1.35f
                 breakdown.add("专属配方共鸣 ×1.35")
             }
-            if (maxStage > 0) {
-                val mult = 1f - (maxStage * 0.025f).coerceAtMost(0.12f)
-                upgrade *= mult
-                breakdown.add("强化稳定修正(+${maxStage}) -${((1f - mult) * 100f).roundToInt()}%")
+            if (stageBonus > 0f) {
+                upgrade += stageBonus * 0.5f
+                breakdown.add("阶数加成 +${(stageBonus * 50f).roundToInt()}%")
             }
-            val clamped = upgrade.coerceIn(0.001f, 0.85f)
-            breakdown.add(0, "低阶祭品淬炼(最高低${pTier - highestCatalystTier}阶)：突破概率大幅衰减")
-            weights[pTier] = 1f - clamped
+            if (masteryBonus > 0f) {
+                upgrade += masteryBonus
+                breakdown.add("熟练度保底 Lv.${primary.forgeMastery} (+${(masteryBonus * 100f).roundToInt()}%)")
+            }
+            val clamped = upgrade.coerceIn(0.001f, 1.0f)
+            breakdown.add(0, "低阶祭品淬炼(最高低${pTier - highestCatalystTier}阶)：基础概率衰减，熟练度可累至100%")
+            if (1f - clamped > 0.0001f) weights[pTier] = 1f - clamped
             weights[-1] = clamped
         }
 
         val totalWeight = weights.values.sum().coerceAtLeast(0.0001f)
         val outcomes = weights.entries.mapNotNull { (tierKey, rawProb) ->
             val prob = (rawProb / totalWeight).coerceAtLeast(0f)
-            if (prob <= 0f) return@mapNotNull null
+            if (prob <= 0.00001f) return@mapNotNull null
             if (tierKey == -1) {
                 ForgeTierOutcome(
                     targetRarity = WeaponRarity.entries[maxTier],
@@ -578,6 +638,10 @@ object WeaponCatalog {
             .sumOf { it.probability.toDouble() }
             .toFloat()
             .coerceIn(0f, 1f)
+        val isGuaranteed = successChance >= 0.9999f
+        if (isGuaranteed) {
+            breakdown.add("★ 熟练度满额：本次锻造必定成功 (100%)！")
+        }
         val targetRarity = WeaponRarity.entries[maxTier]
         val resultName = when {
             primary.isSignature || primary.rarity >= WeaponRarity.MYTHIC -> primary.template.name + if (primary.isSignature) "（专属）" else ""
@@ -591,20 +655,26 @@ object WeaponCatalog {
             matchedRecipe = matchedRecipe,
             breakdown = breakdown,
             resultNamePreview = resultName,
-            outcomes = outcomes
+            outcomes = outcomes,
+            stageBonus = stageBonus,
+            masteryBonus = masteryBonus,
+            inheritedUpgradeLevel = inheritedUpgradeLevel,
+            isGuaranteed = isGuaranteed
         )
     }
 
     fun attemptForge(
         primary: WeaponInstance,
         catalyst: WeaponInstance,
-        rng: Random = Random.Default
-    ): ForgeOutcome = attemptForge(primary, listOf(catalyst), rng)
+        rng: Random = Random.Default,
+        masteryStepBonus: Float = 0f
+    ): ForgeOutcome = attemptForge(primary, listOf(catalyst), rng, masteryStepBonus)
 
     fun attemptForge(
         primary: WeaponInstance,
         rawCatalysts: List<WeaponInstance>,
-        rng: Random = Random.Default
+        rng: Random = Random.Default,
+        masteryStepBonus: Float = 0f
     ): ForgeOutcome {
         val catalysts = rawCatalysts.take(2)
         if (catalysts.isEmpty()) {
@@ -616,7 +686,7 @@ object WeaponCatalog {
         val isTripleMythic = primary.rarity == WeaponRarity.MYTHIC &&
             catalysts.size == 2 &&
             catalysts.all { it.rarity == WeaponRarity.MYTHIC }
-        val preview = previewForge(primary, catalysts)
+        val preview = previewForge(primary, catalysts, masteryStepBonus)
         val rolled = rng.nextFloat()
         var acc = 0f
         var chosen = preview.outcomes.lastOrNull()
@@ -628,28 +698,38 @@ object WeaponCatalog {
                 break
             }
         }
+        if (preview.isGuaranteed) {
+            chosen = preview.outcomes.firstOrNull { it.tierGain > 0 } ?: chosen
+        }
 
         if (chosen.tierGain <= 0) {
             val refundGold = catalysts.sumOf { 35 + it.rarity.ordinal * 28 }
             val refundShards = catalysts.sumOf { 12 + it.rarity.ordinal * 12 }
             if (isTripleMythic) {
-                val pityPrimary = primary.copy(upgradeLevel = primary.upgradeLevel + 2)
+                val pityPrimary = primary.copy(
+                    upgradeLevel = primary.upgradeLevel + 2,
+                    forgeMastery = primary.forgeMastery + 1,
+                    guaranteedSupremeNext = true
+                )
                 return ForgeOutcome(
                     success = false,
                     forgedWeapon = pityPrimary,
                     refundGold = refundGold,
                     refundShards = refundShards,
                     primaryUpgradeBonus = 2,
-                    message = "三神话未突破至太初！保底主武强化 +2（现+${pityPrimary.upgradeLevel}），返还 ${refundGold}金 / ${refundShards}魂晶。"
+                    message = "三神话未突破至太初！保底主武强化 +2（现+${pityPrimary.upgradeLevel}），下次三神话锻造必定成功！返还 ${refundGold}金 / ${refundShards}魂晶。"
                 )
             }
+            val nextMastery = primary.forgeMastery + 1
+            val nextBonusPct = (nextMastery * (0.18f + masteryStepBonus) * 100f).roundToInt()
+            val masteryPrimary = primary.copy(forgeMastery = nextMastery)
             val names = catalysts.joinToString("、") { "「${it.template.name}」" }
             return ForgeOutcome(
                 success = false,
-                forgedWeapon = null,
+                forgedWeapon = masteryPrimary,
                 refundGold = refundGold,
                 refundShards = refundShards,
-                message = "星炉未触发升阶！祭品 $names 碎裂，返还 ${refundGold}金 / ${refundShards}魂晶，主武器保留。"
+                message = "星炉未升阶！祭品 $names 碎裂返还 ${refundGold}金 / ${refundShards}魂晶；主武熟练度提升至 Lv.$nextMastery（下次升阶加成 +${nextBonusPct}%）。"
             )
         }
 
@@ -661,7 +741,7 @@ object WeaponCatalog {
             mergedAffixes.addAll(extra.take(desiredAffixCount - mergedAffixes.size))
         }
         val finalAffixes = mergedAffixes.take(desiredAffixCount)
-        val nextUpgrade = maxOf(primary.upgradeLevel, catalysts.maxOf { it.upgradeLevel }) + 1
+        val nextUpgrade = preview.inheritedUpgradeLevel
 
         val resultTemplate = when {
             primary.isSignature || primary.rarity >= WeaponRarity.MYTHIC -> primary.template
@@ -678,20 +758,22 @@ object WeaponCatalog {
             affixes = finalAffixes,
             upgradeLevel = nextUpgrade,
             isSignature = primary.isSignature,
-            awakeningBranch = if (primary.isSignature) primary.awakeningBranch else 0
+            awakeningBranch = if (primary.isSignature) primary.awakeningBranch else 0,
+            forgeMastery = 0,
+            guaranteedSupremeNext = false
         )
         val label = forged.rarityDisplayLabel
         val msg = when {
             targetRarity == WeaponRarity.SUPREME ->
-                "✦ 至高诞世！三神话突破为【$label】${forged.displayName}！"
+                "✦ 至高诞世！三神话突破为【$label】${forged.displayName}！（熟练度已清零）"
             chosen.tierGain >= 2 && forged.isSignature ->
-                "✦ 奇迹跳阶(+${chosen.tierGain}阶)！专属淬炼为【$label】${forged.displayName}"
+                "✦ 奇迹跳阶(+${chosen.tierGain}阶)！专属淬炼为【$label】${forged.displayName}（熟练度已清零）"
             chosen.tierGain >= 2 ->
-                "✦ 奇迹跳阶(+${chosen.tierGain}阶)！锻造为【$label】${forged.displayName}"
+                "✦ 奇迹跳阶(+${chosen.tierGain}阶)！锻造为【$label】${forged.displayName}（熟练度已清零）"
             forged.isSignature ->
-                "专属淬炼成功！进阶为【$label】${forged.displayName}"
+                "专属淬炼成功！进阶为【$label】${forged.displayName}（熟练度已清零）"
             else ->
-                "锻造成功！升阶为【$label】${forged.displayName}"
+                "锻造成功！升阶为【$label】${forged.displayName}（熟练度已清零）"
         }
         return ForgeOutcome(
             success = true,

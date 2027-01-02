@@ -918,6 +918,7 @@ fun GameplayScreen(
                 activeIndex = hud.activeWeaponIndex,
                 anvilUsesRemaining = hud.anvilUsesRemaining,
                 anvilUsesMax = hud.anvilUsesMax,
+                masteryStepBonus = hud.forgeMasteryStepBonus,
                 onForge = { primaryIdx, catalystIndices ->
                     val outcome = engine.forgeWeapons(primaryIdx, catalystIndices)
                     hud = engine.snapshotHud(measuredFps)
@@ -1665,6 +1666,7 @@ private fun ForgeAnvilModal(
     activeIndex: Int,
     anvilUsesRemaining: Int,
     anvilUsesMax: Int,
+    masteryStepBonus: Float = 0f,
     onForge: (primaryIndex: Int, catalystIndices: List<Int>) -> ForgeOutcome,
     onDismiss: () -> Unit
 ) {
@@ -1884,7 +1886,7 @@ private fun ForgeAnvilModal(
                         val wPrimary = primaryIdx?.let { weapons.getOrNull(it) }
                         val wCatalysts = catalystIndices.mapNotNull { weapons.getOrNull(it) }
                         val preview = if (wPrimary != null && wCatalysts.isNotEmpty()) {
-                            WeaponCatalog.previewForge(wPrimary, wCatalysts)
+                            WeaponCatalog.previewForge(wPrimary, wCatalysts, masteryStepBonus)
                         } else null
 
                         Surface(
@@ -1894,9 +1896,9 @@ private fun ForgeAnvilModal(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (preview != null) {
+                                if (preview != null && wPrimary != null) {
                                     val rateColor = when {
-                                        preview.successChance >= 0.65f -> EmeraldVital
+                                        preview.isGuaranteed || preview.successChance >= 0.65f -> EmeraldVital
                                         preview.successChance >= 0.30f -> AmberGold
                                         else -> CrimsonMoon
                                     }
@@ -1918,11 +1920,59 @@ private fun ForgeAnvilModal(
                                             shape = RoundedCornerShape(6.dp)
                                         ) {
                                             Text(
-                                                text = "升阶概率 ${preview.formattedTotalSuccess()}",
+                                                text = if (preview.isGuaranteed) "100% 必定成功" else "升阶概率 ${preview.formattedTotalSuccess()}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = rateColor,
                                                 fontWeight = FontWeight.Black,
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        if (wPrimary.guaranteedSupremeNext) {
+                                            Surface(
+                                                color = AmberGold.copy(alpha = 0.25f),
+                                                border = BorderStroke(1.dp, AmberGold),
+                                                shape = RoundedCornerShape(5.dp)
+                                            ) {
+                                                Text(
+                                                    text = "★ 三神话保底：下次必成！",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = AmberGold,
+                                                    fontWeight = FontWeight.Black,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        } else if (wPrimary.forgeMastery > 0) {
+                                            Surface(
+                                                color = CyberCyan.copy(alpha = 0.18f),
+                                                border = BorderStroke(1.dp, CyberCyan),
+                                                shape = RoundedCornerShape(5.dp)
+                                            ) {
+                                                Text(
+                                                    text = "熟练度 Lv.${wPrimary.forgeMastery} (+${(preview.masteryBonus * 100).toInt()}%)",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = CyberCyan,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            color = EmeraldVital.copy(alpha = 0.16f),
+                                            border = BorderStroke(1.dp, EmeraldVital.copy(alpha = 0.7f)),
+                                            shape = RoundedCornerShape(5.dp)
+                                        ) {
+                                            Text(
+                                                text = "预计继承强化 +${preview.inheritedUpgradeLevel}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = EmeraldVital,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                     }

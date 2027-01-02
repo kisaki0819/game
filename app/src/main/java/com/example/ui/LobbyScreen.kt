@@ -98,7 +98,9 @@ import com.example.data.EquipmentStorageState
 import com.example.data.PetProgressState
 import com.example.data.SavedRunState
 import com.example.data.SkillProgressState
+import com.example.data.TalentProgressState
 import com.example.data.UserProfile
+import com.example.game.engine.MetaBonuses
 import com.example.game.audio.BgmMode
 import com.example.game.audio.BossBgmPlayer
 import com.example.game.audio.CombatFeedbackManager
@@ -168,6 +170,7 @@ fun LobbyScreen(
     val equipmentState by viewModel.equipmentState.collectAsStateWithLifecycle()
     val petProgressState by viewModel.petProgressState.collectAsStateWithLifecycle()
     val skillProgressState by viewModel.skillProgressState.collectAsStateWithLifecycle()
+    val talentProgressState by viewModel.talentProgressState.collectAsStateWithLifecycle()
     val heroSkinPrefs by viewModel.heroSkinPrefs.collectAsStateWithLifecycle()
     val redeemedCodes by viewModel.redeemedCodes.collectAsStateWithLifecycle()
     val celebrationEvent by viewModel.celebrationEvent.collectAsStateWithLifecycle()
@@ -332,7 +335,7 @@ fun LobbyScreen(
                     // Scenic Full-Bleed Camp Home View (unmounted while an overlay is open to eliminate hidden recomposition & touch-through)
                     CampHomeScene(
                         profile = profile,
-                        equipmentState = equipmentState,
+                        metaBonuses = viewModel.computeMetaBonuses(profile),
                         petProgressState = petProgressState,
                         skillProgressState = skillProgressState,
                         selectedMode = selectedMode,
@@ -402,9 +405,10 @@ fun LobbyScreen(
                                 equipmentState = equipmentState,
                                 viewModel = viewModel
                             )
-                            LobbyTab.TALENTS -> MetaTalentPanel(
+                            LobbyTab.TALENTS -> TalentPanel(
                                 profile = profile,
                                 controlSettings = controlSettings,
+                                talentProgress = talentProgressState,
                                 viewModel = viewModel
                             )
                             LobbyTab.PETS -> PetSanctuaryPanel(
@@ -588,7 +592,7 @@ fun LobbyScreen(
 @Composable
 private fun CampHomeScene(
     profile: UserProfile,
-    equipmentState: EquipmentStorageState,
+    metaBonuses: MetaBonuses,
     petProgressState: PetProgressState,
     skillProgressState: SkillProgressState,
     selectedMode: GameMode,
@@ -625,18 +629,15 @@ private fun CampHomeScene(
     val skill1Icon = remember { PixelSpriteAtlas.hudIcon("btn_skill1") }
     val skill2Icon = remember { PixelSpriteAtlas.hudIcon("btn_skill2") }
 
-    val gearTotals = remember(equipmentState.equippedBySlot, equipmentState.stash) {
-        EquipmentCatalog.aggregateTotals(equipmentState.equippedItems())
-    }
     val petBonusShield = if (pet.abilityType == PetAbilityType.INTERCEPT_LASER && petLevel > 1) (petLevel - 1) * 3 else 0
     val petBonusCrit = if (pet.abilityType == PetAbilityType.SHADOW_CLAW) 0.08f + (petLevel - 1) * 0.007f else 0f
     val petBonusAtkPct = if (pet.abilityType == PetAbilityType.CRIMSON_BREATH) 12f + (petLevel - 1) * 1.1f else 0f
-    val totalHp = hero.baseHp + (profile.hpLevel * 15).toInt() + gearTotals.bonusHp
-    val totalShield = hero.baseShield + (profile.hpLevel * 8).toInt() + gearTotals.bonusShield + petBonusShield
-    val totalAtkPct = (100f + profile.atkLevel * 8f + gearTotals.atkPct + petBonusAtkPct).toInt()
-    val totalSpeed = (hero.moveSpeed * (1f + profile.critLevel * 0.02f + gearTotals.moveSpeedPct / 100f)).toInt()
-    val totalCrit = ((hero.baseCritRate + profile.critLevel * 0.025f + gearTotals.critRatePct / 100f + petBonusCrit) * 100f).toInt()
-    val totalCritDmg = (172f + gearTotals.critDmgPct).toInt()
+    val totalHp = hero.baseHp + metaBonuses.bonusMaxHp
+    val totalShield = hero.baseShield + metaBonuses.bonusMaxShield + petBonusShield
+    val totalAtkPct = (metaBonuses.atkMultiplier * 100f + petBonusAtkPct).toInt()
+    val totalSpeed = (hero.moveSpeed * metaBonuses.moveSpeedMult).toInt()
+    val totalCrit = ((hero.baseCritRate + metaBonuses.bonusCritRate + petBonusCrit) * 100f).toInt()
+    val totalCritDmg = ((1.72f + metaBonuses.bonusCritDamage) * 100f).toInt()
     val unlockedHeroCount = profile.unlockedHeroIds.size
 
     val idleTransition = rememberInfiniteTransition(label = "camp_idle")

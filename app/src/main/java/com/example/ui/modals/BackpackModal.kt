@@ -670,6 +670,12 @@ private fun HeroDossierColumn(
                         DossierStatChip("移动速度", "${(hud.moveSpeedMult * 100f).roundToInt()}%", EmeraldVital)
                         DossierStatChip("冷却缩减", "${(hud.skillCdrReduction * 100f).roundToInt()}%", ArcaneViolet)
                     }
+                    if (hud.critOverflowPct > 0.1f) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            DossierStatChip("超暴击溢出", "+${hud.critOverflowPct.roundToInt()}%", Color(0xFFFF4D6D))
+                            DossierStatChip("溢出暴伤加成", "+${hud.critOverflowCritDmgBonus.roundToInt()}%", AmberGold)
+                        }
+                    }
                 }
             }
         }

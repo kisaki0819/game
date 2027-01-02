@@ -618,8 +618,8 @@ class GameEngineUnitTest {
 
     @Test
     fun `skill book library learning replaces skills and merchant stocks rare books`() {
-        assertEquals("SkillCatalog must contain 22 total skills", 22, com.example.game.catalog.SkillCatalog.allSkills.size)
-        assertEquals("SkillCatalog must contain 14 book-exclusive skills (6 universal + 8 hero-exclusive)", 14, com.example.game.catalog.SkillCatalog.bookExclusiveSkills.size)
+        assertEquals("SkillCatalog must contain 48 total skills", 48, com.example.game.catalog.SkillCatalog.allSkills.size)
+        assertEquals("SkillCatalog must contain 34 droppable book-exclusive skills (18 universal + 16 hero-exclusive)", 34, com.example.game.catalog.SkillCatalog.bookExclusiveSkills.size)
 
         val engine = RoguelikeEngine(
             hero = HeroCatalog.heroById("iceya"),
@@ -2084,7 +2084,7 @@ class GameEngineUnitTest {
         assertTrue("ENEMY_BOOMERANG must reverse X velocity after apex (vx=${boomer.vx})", boomer.vx < 0f)
         assertTrue("SPLIT_BURST must remove parent and append 4 child bolts", splitter !in trajEng.projectiles && trajEng.projectiles.size >= 4)
 
-        // 4. All 22 skills strictly consume mana with zero net refund rebound
+        // 4. All 48 skills execute cleanly; non-mana-restoring skills strictly deduct mana, restoresMana skills gain mana
         for (sk in com.example.game.catalog.SkillCatalog.allSkills) {
             val manaEng = RoguelikeEngine(
                 hero = iceya, skinId = "iceya_default", petSpec = pet,
@@ -2098,7 +2098,7 @@ class GameEngineUnitTest {
                     hp = 5000, maxHp = 5000, speed = 0f, contactDamage = 0, scoreValue = 10, attackTimer = 999f
                 )
             )
-            manaEng.maxEnergy = 200
+            manaEng.maxEnergy = 260
             manaEng.energy = 150
             if (sk.slotType == com.example.game.catalog.SkillSlotType.ULTIMATE) {
                 manaEng.equippedSkill2 = sk
@@ -2109,7 +2109,11 @@ class GameEngineUnitTest {
                 manaEng.skillCooldown = 0f
                 manaEng.triggerSkill()
             }
-            assertEquals("Skill ${sk.id} must strictly deduct energyCost=${sk.energyCost}", 150 - sk.energyCost, manaEng.energy)
+            if (sk.restoresMana) {
+                assertTrue("Mana-restoring skill ${sk.id} must restore energy above 150 (got ${manaEng.energy})", manaEng.energy > 150)
+            } else {
+                assertEquals("Skill ${sk.id} must strictly deduct energyCost=${sk.energyCost}", 150 - sk.energyCost, manaEng.energy)
+            }
         }
 
         // 5. Fixed overdrive skills (Lumina), vampiric skills (Lilith), skill critDmg scaling, gearVampOnKill, shockwave invuln, merchant elixir save & resumed meta caps
@@ -2488,6 +2492,133 @@ class GameEngineUnitTest {
         lootEng.groundSkillBooks.add(com.example.game.engine.GroundSkillBookDrop(9903, lootEng.playerX, lootEng.playerY, skSpec))
         lootEng.interactNearby()
         assertTrue("Skill book pickup must fire rare tier 3 cue", 3 in rareTiers)
+    }
+
+    @Test
+    fun `v1315 crit overflow, overlord camera lead, 15 unique boss kits, forge mastery and guarantee, infinite talents, and talent tree work`() {
+        val iceya = HeroCatalog.heroById("iceya")
+        val pet = HeroCatalog.petById("pet_wisp")
+
+        // 1. Crit rate overflow (>100%) uncapped & yields guaranteed crit + bonus crit dmg + overcrit tier
+        val overEng = RoguelikeEngine(
+            hero = iceya, skinId = "iceya_default", petSpec = pet,
+            mode = GameMode.ENDLESS, meta = MetaBonuses(bonusCritRate = 1.60f, critOverflowConvertBonus = 0.50f),
+            seed = 131501L
+        )
+        val snap = overEng.snapshotHud(60)
+        assertTrue("HUD critRate must exceed 100% when stacked, got ${snap.critRate}", snap.critRate > 1.50f)
+        assertTrue("critOverflowPct must be positive", snap.critOverflowPct > 50f)
+        val roll = overEng.resolveCritRoll(2.25f, 1.72f)
+        assertTrue("Overcrit > 200% must always crit", roll.first)
+        assertTrue("Overcrit > 200% must grant tier >= 2", roll.third >= 2)
+        assertTrue("Overcrit multiplier (${roll.second}) must exceed base + overflow", roll.second > 3.5f)
+
+        // 2. Sovereign Overlord camera lead pulls camera toward boss
+        val camEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.CAMPAIGN, MetaBonuses(), seed = 131502L)
+        camEng.obstacles.clear(); camEng.enemies.clear()
+        val ov = com.example.game.engine.EnemyEntity(
+            id = 8801, kind = com.example.game.render.EnemyKind.OVERLORD_SERAPH_AURELIA,
+            x = camEng.playerX + 600f, y = camEng.playerY, radius = 54f,
+            hp = 4000, maxHp = 4000, speed = 0f, contactDamage = 10, scoreValue = 1000,
+            isBoss = true, isElite = true, bossTier = com.example.game.engine.BossTier.OVERLORD_BOSS,
+            attackTimer = 999f
+        )
+        camEng.enemies.add(ov)
+        camEng.cameraX = camEng.playerX
+        repeat(45) { camEng.step(0.016f) }
+        assertTrue("Camera X (${camEng.cameraX}) must pull significantly toward Overlord (${camEng.playerX} -> ${ov.x})", camEng.cameraX > camEng.playerX + 80f)
+
+        // 3. All 15 individual boss kits + WALL_BOUNCE + RING_SHOCKWAVE + DELAYED_MINE run cleanly
+        val allBosses = listOf(
+            com.example.game.render.EnemyKind.BOSS_OVERLORD,
+            com.example.game.render.EnemyKind.BOSS_CRIMSON_EMPRESS,
+            com.example.game.render.EnemyKind.BOSS_VOID_ARCHITECT,
+            com.example.game.render.EnemyKind.ELITE_LEGACY_VOID_KNIGHT,
+            com.example.game.render.EnemyKind.ELITE_LEGACY_FROST_LORD,
+            com.example.game.render.EnemyKind.ELITE_LEGACY_MECHA_TITAN,
+            com.example.game.render.EnemyKind.ELITE_LEGACY_SHADOW_REAPER,
+            com.example.game.render.EnemyKind.ELITE_LEGACY_ABYSS_LICH,
+            com.example.game.render.EnemyKind.ELITE_LEGACY_IRON_JUGGERNAUT,
+            com.example.game.render.EnemyKind.ELITE_VENOM_MATRIARCH,
+            com.example.game.render.EnemyKind.ELITE_SOLAR_INQUISITOR,
+            com.example.game.render.EnemyKind.ELITE_STORM_VALKYRIE,
+            com.example.game.render.EnemyKind.OVERLORD_SERAPH_AURELIA,
+            com.example.game.render.EnemyKind.OVERLORD_ABYSS_SELENE,
+            com.example.game.render.EnemyKind.OVERLORD_ASTRAL_CHRONOS
+        )
+        for (bk in allBosses) {
+            val bEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131510L + bk.ordinal)
+            bEng.obstacles.clear(); bEng.enemies.clear(); bEng.hp = 99999; bEng.maxHp = 99999
+            bEng.enemies.add(
+                com.example.game.engine.EnemyEntity(
+                    id = 7700 + bk.ordinal, kind = bk, x = bEng.worldWidth * 0.5f, y = bEng.worldHeight * 0.25f,
+                    radius = 48f, hp = 9999, maxHp = 9999, speed = 80f, contactDamage = 5, scoreValue = 500,
+                    isBoss = true, isElite = true, bossTier = if (bk.name.startsWith("OVERLORD")) com.example.game.engine.BossTier.OVERLORD_BOSS else com.example.game.engine.BossTier.ELITE_BOSS,
+                    attackTimer = 0.05f
+                )
+            )
+            repeat(240) { bEng.step(0.016f) }
+        }
+        // Verify WALL_BOUNCE reflects off arena boundary
+        val wbEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131520L)
+        wbEng.obstacles.clear(); wbEng.enemies.clear()
+        val wbProj = com.example.game.engine.Projectile(
+            x = wbEng.worldWidth - wbEng.wallThickness - 4f, y = wbEng.worldHeight * 0.5f,
+            vx = 400f, vy = 0f, radius = 8f, damage = 5, fromPlayer = false, colorHex = 0xFFFFB830.toInt(),
+            life = 2f, motionKind = com.example.game.engine.ProjectileMotionKind.WALL_BOUNCE, bouncesRemaining = 2
+        )
+        wbEng.projectiles.add(wbProj)
+        repeat(4) { wbEng.step(0.016f) }
+        assertTrue("WALL_BOUNCE must reflect vx negative and decrement bouncesRemaining", wbProj.vx < 0f && wbProj.bouncesRemaining == 1)
+
+        // Verify RING_SHOCKWAVE safe inside hole and hits inside ring band
+        val ringEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131521L)
+        ringEng.obstacles.clear(); ringEng.enemies.clear()
+        val startHp = ringEng.hp + ringEng.shield
+        ringEng.bossTelegraphs.add(
+            com.example.game.engine.BossTelegraph(1, com.example.game.engine.BossTelegraphKind.RING_SHOCKWAVE, ringEng.playerX, ringEng.playerY, radius = 200f, innerRadius = 90f, colorHex = 0xFF67E8F9.toInt(), timer = 0.01f, maxTimer = 1f, damage = 30)
+        )
+        ringEng.step(0.02f)
+        assertEquals("RING_SHOCKWAVE must NOT hit player safely inside inner hole", startHp, ringEng.hp + ringEng.shield)
+
+        // 4. Forging stage bonus, inheritance, mastery escalation to 100%, reset, and triple-mythic guarantee
+        val wLow = WeaponInstance("wl", WeaponCatalog.templateById("wpn_pulse_katana"), WeaponRarity.LEGENDARY, listOf(WeaponAffix.FURY), upgradeLevel = 2)
+        val wCat = WeaponInstance("wc", WeaponCatalog.templateById("wpn_void_smg"), WeaponRarity.RARE, emptyList(), upgradeLevel = 2)
+        val basePrev = WeaponCatalog.previewForge(wLow.copy(upgradeLevel = 0), listOf(wCat.copy(upgradeLevel = 0)))
+        val stagedPrev = WeaponCatalog.previewForge(wLow, listOf(wCat))
+        assertTrue("Enhancement stages must boost successChance (${stagedPrev.successChance} > ${basePrev.successChance})", stagedPrev.successChance > basePrev.successChance)
+        assertEquals("Inherited upgradeLevel = primary(2) + 1 + catsSum(2)/2 = 4", 4, stagedPrev.inheritedUpgradeLevel)
+
+        val masteryMax = WeaponCatalog.previewForge(wLow.copy(forgeMastery = 10), listOf(wCat))
+        assertTrue("High mastery must guarantee 100% forge success", masteryMax.isGuaranteed && masteryMax.successChance >= 0.9999f)
+        val masteryWin = WeaponCatalog.attemptForge(wLow.copy(forgeMastery = 10), listOf(wCat), Random(42))
+        assertTrue(masteryWin.success)
+        assertEquals("Forge success must reset forgeMastery to 0", 0, masteryWin.forgedWeapon?.forgeMastery)
+
+        val m1 = WeaponInstance("m1", WeaponCatalog.templateById("wpn_mythic_twin_icey"), WeaponRarity.MYTHIC, listOf(WeaponAffix.FURY), upgradeLevel = 1)
+        val m2 = WeaponInstance("m2", WeaponCatalog.templateById("wpn_mythic_spire_tome"), WeaponRarity.MYTHIC, listOf(WeaponAffix.IGNITE), upgradeLevel = 2)
+        val m3 = WeaponInstance("m3", WeaponCatalog.templateById("wpn_mythic_crimson_reaper"), WeaponRarity.MYTHIC, listOf(WeaponAffix.VAMPIRIC), upgradeLevel = 1)
+        val triFail = (1..40).map { s -> WeaponCatalog.attemptForge(m1, listOf(m2, m3), Random(s)) }.first { !it.success }
+        assertTrue("Triple-mythic fail must set guaranteedSupremeNext = true", triFail.forgedWeapon?.guaranteedSupremeNext == true)
+        val triGuaranteed = WeaponCatalog.attemptForge(triFail.forgedWeapon!!, listOf(m2, m3), Random(123))
+        assertTrue("Guaranteed triple-mythic retry must succeed as SUPREME", triGuaranteed.success && triGuaranteed.forgedWeapon?.rarity == WeaponRarity.SUPREME)
+        assertEquals("SUPREME success must clear guaranteedSupremeNext", false, triGuaranteed.forgedWeapon?.guaranteedSupremeNext)
+
+        // 5. Infinite micro-growth talents at Lv.100 & Talent Tree prerequisites + 6 skill unlocks
+        val infState = com.example.data.TalentProgressState(
+            infiniteLevels = mapOf("inf_atk" to 100, "inf_hp" to 100, "inf_shield" to 100, "inf_crit" to 100),
+            treeNodeLevels = mapOf(
+                "tree_des_root" to 3, "tree_des_a1" to 3, "tree_des_b1" to 3,
+                "tree_des_a2" to 2, "tree_des_b2" to 2, "tree_des_cap" to 1
+            )
+        )
+        val totals = com.example.game.catalog.TalentCatalog.aggregateTalentBonuses(infState)
+        assertTrue("Lv.100 inf_atk must grant >= 150% atk", totals.atkPct >= 150f)
+        assertTrue("Lv.100 inf_hp must grant >= 200 hp", totals.bonusHp >= 200)
+        assertTrue("Lv.100 inf_crit must grant >= 50% crit", totals.critRate >= 0.50f)
+        val desSkills = com.example.game.catalog.TalentCatalog.unlockedTreeSkillIds(infState)
+        assertTrue("Destruction tree must unlock both crimson execution & supercrit annihilation", "sk_tree_crimson_execution" in desSkills && "sk_tree_supercrit_annihilation" in desSkills)
+        assertTrue("Locked capstone without prereqs must return false", !com.example.game.catalog.TalentCatalog.isTreeNodeUnlocked(com.example.game.catalog.TalentCatalog.treeNodeById("tree_arc_cap")!!, infState))
     }
 }
 

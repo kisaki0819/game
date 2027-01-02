@@ -18,6 +18,7 @@ import com.example.data.PlayerControlSettings
 import com.example.data.RemotePeerPacket
 import com.example.data.SavedRunState
 import com.example.data.SkillProgressState
+import com.example.data.TalentProgressState
 import com.example.data.UserProfile
 import com.example.data.addDroppedEquipmentToStorage
 import com.example.game.catalog.EquipRarity
@@ -28,6 +29,7 @@ import com.example.game.catalog.EventAndAchievementCatalog
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.SkillCatalog
 import com.example.game.catalog.SkillSlotType
+import com.example.game.catalog.TalentCatalog
 import com.example.game.engine.GameDifficulty
 import com.example.game.engine.GameMode
 import com.example.game.engine.MetaBonuses
@@ -110,6 +112,142 @@ class MainViewModel(
     private val _fallbackRedeemedCodes = MutableStateFlow<Set<String>>(emptySet())
     val redeemedCodes: StateFlow<Set<String>> =
         settingsStore?.redeemedCodes ?: _fallbackRedeemedCodes.asStateFlow()
+
+    private val _fallbackTalentProgress = MutableStateFlow(TalentProgressState())
+    val talentProgressState: StateFlow<TalentProgressState> =
+        settingsStore?.talentProgressState ?: _fallbackTalentProgress.asStateFlow()
+
+    private fun updateTalentProgress(transform: (TalentProgressState) -> TalentProgressState) {
+        if (settingsStore != null) {
+            settingsStore.updateTalentProgress(transform)
+        } else {
+            _fallbackTalentProgress.value = transform(_fallbackTalentProgress.value)
+        }
+    }
+
+    fun upgradeStandardTalent(talentId: String) {
+        val spec = TalentCatalog.standardTalents.firstOrNull { it.id == talentId } ?: return
+        launchEconomyOp {
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val curLv = (talentProgressState.value.standardLevels[talentId] ?: 0).coerceAtLeast(0)
+            if (curLv >= spec.maxLevel) {
+                _statusToast.value = "${spec.title}已达最高等级"
+                return@launchEconomyOp
+            }
+            val cost = TalentCatalog.standardTalentCost(curLv)
+            if (profile.soulShards < cost) {
+                _statusToast.value = "魂晶不足（需要 $cost 魂晶）"
+                return@launchEconomyOp
+            }
+            val nextShards = (profile.soulShards - cost).coerceAtLeast(0L)
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to nextShards))
+                .onSuccess {
+                    lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
+                    val nextLv = curLv + 1
+                    updateTalentProgress { cur ->
+                        cur.copy(standardLevels = cur.standardLevels + (talentId to nextLv))
+                    }
+                    emitCelebration(
+                        kind = CelebrationKind.UPGRADE,
+                        title = "✦ 进阶天赋 Lv.$nextLv！",
+                        subtitle = "${spec.title}  ${spec.desc}",
+                        accentColor = spec.accentColor
+                    )
+                    _statusToast.value = "${spec.title} 升级至 Lv.$nextLv"
+                }
+                .onFailure { _statusToast.value = "升级失败：${it.localizedMessage}" }
+        }
+    }
+
+    fun upgradeInfiniteTalent(talentId: String, times: Int = 1) {
+        val spec = TalentCatalog.infiniteTalents.firstOrNull { it.id == talentId } ?: return
+        val safeTimes = times.coerceIn(1, 20)
+        launchEconomyOp {
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val curLv = (talentProgressState.value.infiniteLevels[talentId] ?: 0).coerceAtLeast(0)
+            var totalCost = 0L
+            for (step in 0 until safeTimes) {
+                totalCost += TalentCatalog.infiniteTalentCost(curLv + step)
+            }
+            if (profile.soulShards < totalCost) {
+                _statusToast.value = "魂晶不足（连升 $safeTimes 级需要 $totalCost 魂晶）"
+                return@launchEconomyOp
+            }
+            val nextShards = (profile.soulShards - totalCost).coerceAtLeast(0L)
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to nextShards))
+                .onSuccess {
+                    lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
+                    val nextLv = curLv + safeTimes
+                    updateTalentProgress { cur ->
+                        cur.copy(infiniteLevels = cur.infiniteLevels + (talentId to nextLv))
+                    }
+                    emitCelebration(
+                        kind = CelebrationKind.UPGRADE,
+                        title = "✦ 基础成长 Lv.$nextLv！",
+                        subtitle = "${spec.title} (+$safeTimes 级)",
+                        accentColor = spec.accentColor
+                    )
+                    _statusToast.value = "${spec.title} 提升至 Lv.$nextLv"
+                }
+                .onFailure { _statusToast.value = "升级失败：${it.localizedMessage}" }
+        }
+    }
+
+    fun upgradeTalentTreeNode(nodeId: String) {
+        val node = TalentCatalog.treeNodeById(nodeId) ?: return
+        launchEconomyOp {
+            val profile = latestProfileOrNull() ?: return@launchEconomyOp
+            val state = talentProgressState.value
+            if (!TalentCatalog.isTreeNodeUnlocked(node, state)) {
+                _statusToast.value = "前置天赋节点等级不足，无法点亮"
+                return@launchEconomyOp
+            }
+            val curLv = (state.treeNodeLevels[nodeId] ?: 0).coerceAtLeast(0)
+            if (curLv >= node.maxLevel) {
+                _statusToast.value = "${node.title}已达最高等级"
+                return@launchEconomyOp
+            }
+            val cost = TalentCatalog.treeNodeCost(node, curLv)
+            if (profile.soulShards < cost) {
+                _statusToast.value = "魂晶不足（需要 $cost 魂晶）"
+                return@launchEconomyOp
+            }
+            val nextShards = (profile.soulShards - cost).coerceAtLeast(0L)
+            repository.updateProfileFields(currentUserId, mapOf("soulShards" to nextShards))
+                .onSuccess {
+                    lastAuthoritativeProfile = profile.copy(soulShards = nextShards)
+                    val nextLv = curLv + 1
+                    updateTalentProgress { cur ->
+                        cur.copy(treeNodeLevels = cur.treeNodeLevels + (nodeId to nextLv))
+                    }
+                    val unlockedSkId = node.unlocksSkillId
+                    if (unlockedSkId != null && nextLv == 1) {
+                        val sk = SkillCatalog.allSkills.firstOrNull { it.id == unlockedSkId }
+                        if (sk != null) {
+                            updateSkillProgress { cur ->
+                                cur.copy(unlockedSkillIds = cur.unlockedSkillIds + unlockedSkId)
+                            }
+                            emitCelebration(
+                                kind = CelebrationKind.FORGE_MYTHIC,
+                                title = "★ 解锁天赋树专属技能！",
+                                subtitle = "[${sk.rarity.label}] 《${sk.name}》",
+                                accentColor = sk.accentColor
+                            )
+                            _statusToast.value = "点亮「${node.title}」，永久解锁技能《${sk.name}》！"
+                            return@onSuccess
+                        }
+                    }
+                    emitCelebration(
+                        kind = CelebrationKind.UPGRADE,
+                        title = "✦ 天赋树节点进阶 Lv.$nextLv！",
+                        subtitle = node.title,
+                        accentColor = node.branch.accentColor
+                    )
+                    _statusToast.value = "「${node.title}」升级至 Lv.$nextLv/${node.maxLevel}"
+                }
+                .onFailure { _statusToast.value = "点亮失败：${it.localizedMessage}" }
+        }
+    }
 
     fun redeemGiftCode(rawCode: String) {
         val normalized = normalizeGiftCode(rawCode)
@@ -399,24 +537,33 @@ class MainViewModel(
 
     fun computeMetaBonuses(profile: UserProfile): MetaBonuses {
         val gear = EquipmentCatalog.aggregateTotals(equipmentState.value.equippedItems())
+        val tal = TalentCatalog.aggregateTalentBonuses(talentProgressState.value)
         return MetaBonuses(
-            atkMultiplier = 1f + profile.atkLevel * 0.08f + gear.atkPct / 100f,
-            bonusMaxHp = (profile.hpLevel * 15).toInt() + gear.bonusHp,
-            bonusMaxShield = (profile.hpLevel * 8).toInt() + gear.bonusShield,
-            bonusCritRate = profile.critLevel * 0.025f + gear.critRatePct / 100f,
-            bonusCritDamage = gear.critDmgPct / 100f,
-            fireRateMult = 1f + gear.fireRatePct / 100f,
-            moveSpeedMult = 1f + profile.critLevel * 0.02f + gear.moveSpeedPct / 100f,
-            energyRegenMult = 1f + profile.energyLevel * 0.12f + gear.energyRegenPct / 100f,
-            skillCdrMult = (1f - profile.energyLevel * 0.025f - gear.skillCdrPct / 100f).coerceAtLeast(0.45f),
-            shardBonusMult = 1f + profile.greedLevel * 0.15f + gear.shardBonusPct / 100f,
-            luckBonus = profile.greedLevel * 0.04f + gear.luckPct / 100f,
-            gearVampOnKill = gear.vampOnKill,
+            atkMultiplier = 1f + profile.atkLevel * 0.08f + gear.atkPct / 100f + tal.atkPct / 100f,
+            bonusMaxHp = (profile.hpLevel * 15).toInt() + gear.bonusHp + tal.bonusHp,
+            bonusMaxShield = (profile.hpLevel * 8).toInt() + gear.bonusShield + tal.bonusShield,
+            bonusCritRate = profile.critLevel * 0.025f + gear.critRatePct / 100f + tal.critRate,
+            bonusCritDamage = gear.critDmgPct / 100f + tal.critDamage,
+            fireRateMult = 1f + gear.fireRatePct / 100f + tal.fireRatePct / 100f,
+            moveSpeedMult = 1f + profile.critLevel * 0.02f + gear.moveSpeedPct / 100f + tal.moveSpeedPct / 100f,
+            energyRegenMult = 1f + profile.energyLevel * 0.12f + gear.energyRegenPct / 100f + tal.energyRegenPct / 100f,
+            skillCdrMult = (1f - profile.energyLevel * 0.025f - gear.skillCdrPct / 100f - tal.skillCdr).coerceAtLeast(0.40f),
+            shardBonusMult = 1f + profile.greedLevel * 0.15f + gear.shardBonusPct / 100f + tal.shardBonusPct / 100f,
+            luckBonus = profile.greedLevel * 0.04f + gear.luckPct / 100f + tal.luckBonus,
+            gearVampOnKill = gear.vampOnKill + tal.vampOnKill,
             maxBagSlots = controlSettings.value.maxBagSlots,
             activeSetFourPieceIds = gear.activeSetFourPieceIds,
             activeSetSummaries = gear.activeSets.map { s ->
                 if (s.has4pc) "${s.setKind.label} 4件套" else "${s.setKind.label} 2件套"
-            }
+            },
+            bonusMaxEnergy = tal.bonusEnergy,
+            bonusDamageReduction = tal.damageReduction,
+            bonusSkillDamagePct = tal.skillDamagePct,
+            critOverflowConvertBonus = tal.critOverflowConvertBonus,
+            forgeMasteryStepBonus = tal.forgeMasteryStepBonus,
+            bonusExecuteDamage = tal.executeDamage,
+            bonusDashCdr = tal.dashCdr,
+            bonusShieldBreakInvuln = tal.shieldBreakInvuln
         )
     }
 

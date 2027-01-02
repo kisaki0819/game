@@ -182,7 +182,15 @@ data class MetaBonuses(
     val maxBagSlots: Int = 3,
     val gearVampOnKill: Int = 0,
     val activeSetFourPieceIds: Set<String> = emptySet(),
-    val activeSetSummaries: List<String> = emptyList()
+    val activeSetSummaries: List<String> = emptyList(),
+    val bonusMaxEnergy: Int = 0,
+    val bonusDamageReduction: Float = 0f,
+    val bonusSkillDamagePct: Float = 0f,
+    val critOverflowConvertBonus: Float = 0f,
+    val forgeMasteryStepBonus: Float = 0f,
+    val bonusExecuteDamage: Float = 0f,
+    val bonusDashCdr: Float = 0f,
+    val bonusShieldBreakInvuln: Float = 0f
 )
 
 data class ObstacleRect(
@@ -205,7 +213,8 @@ enum class ProjectileMotionKind {
     SPIRAL_CURVE,
     STUTTER_HOMING,
     ENEMY_BOOMERANG,
-    SPLIT_BURST
+    SPLIT_BURST,
+    WALL_BOUNCE
 }
 
 enum class BulletVisualKind {
@@ -299,13 +308,17 @@ data class Projectile(
     val splitAtAge: Float = 0f,
     val splitCount: Int = 0,
     var splitTriggered: Boolean = false,
-    val burstSpeed: Float = 0f
+    val burstSpeed: Float = 0f,
+    var bouncesRemaining: Int = 0,
+    val overcritTier: Int = 0
 )
 
 enum class BossTelegraphKind {
     CIRCLE_BLAST,
     LASER_BEAM,
-    CHARGE_LANE
+    CHARGE_LANE,
+    RING_SHOCKWAVE,
+    DELAYED_MINE
 }
 
 data class BossTelegraph(
@@ -320,7 +333,9 @@ data class BossTelegraph(
     var timer: Float,
     val maxTimer: Float,
     val damage: Int,
-    val ownerEnemyId: Int = -1
+    val ownerEnemyId: Int = -1,
+    val innerRadius: Float = 0f,
+    val spawnHazardOnDetonate: HazardTileKind? = null
 )
 
 data class SlashArc(
@@ -475,7 +490,9 @@ data class EnemyEntity(
     var stuckTimer: Float = 0f,
     var lastNavX: Float = x,
     var lastNavY: Float = y,
-    var navSign: Float = 1f
+    var navSign: Float = 1f,
+    var vulnerableTimer: Float = 0f,
+    var vulnerablePct: Float = 0f
 )
 
 data class PetRuntime(
@@ -603,7 +620,10 @@ data class HudSnapshot(
     val relicRerollCost: Int = 90,
     val relicRerollAvailable: Boolean = true,
     val activeResonances: List<ActiveResonanceInfo> = emptyList(),
-    val activeSetSummaries: List<String> = emptyList()
+    val activeSetSummaries: List<String> = emptyList(),
+    val critOverflowPct: Float = 0f,
+    val critOverflowCritDmgBonus: Float = 0f,
+    val forgeMasteryStepBonus: Float = 0f
 )
 
 data class OffscreenWorldTarget(

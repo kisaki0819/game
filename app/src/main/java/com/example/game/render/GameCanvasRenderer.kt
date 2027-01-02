@@ -490,6 +490,49 @@ private fun DrawScope.drawBossTelegraphs(engine: RoguelikeEngine) {
                 drawLine(color = c.copy(alpha = 0.82f), start = start, end = end, strokeWidth = 3f, cap = StrokeCap.Round)
                 drawCircle(color = c.copy(alpha = 0.7f), radius = tg.radius * 0.45f, center = end, style = Stroke(width = 2.5f))
             }
+            BossTelegraphKind.RING_SHOCKWAVE -> {
+                val center = Offset(tg.x, tg.y)
+                val innerR = tg.innerRadius.coerceIn(0f, safeRadius - 4f)
+                val ringW = (safeRadius - innerR).coerceAtLeast(4f)
+                val midR = innerR + ringW * 0.5f
+                drawCircle(
+                    color = c.copy(alpha = (0.18f + progress * 0.26f).coerceIn(0f, 0.55f)),
+                    radius = midR,
+                    center = center,
+                    style = Stroke(width = ringW)
+                )
+                drawCircle(color = c.copy(alpha = 0.90f), radius = safeRadius, center = center, style = Stroke(width = 3.2f))
+                if (innerR > 4f) {
+                    drawCircle(color = Color(0xFF2EE59D).copy(alpha = 0.85f), radius = innerR, center = center, style = Stroke(width = 2.6f))
+                }
+                val waveR = innerR + ringW * progress
+                drawCircle(color = Color.White.copy(alpha = 0.55f + progress * 0.40f), radius = waveR, center = center, style = Stroke(width = 2.5f))
+            }
+            BossTelegraphKind.DELAYED_MINE -> {
+                val center = Offset(tg.x, tg.y)
+                val pulse = 0.65f + 0.35f * sin(engine.elapsedTime * 16f)
+                drawCircle(color = c.copy(alpha = (0.14f + progress * 0.22f).coerceIn(0f, 0.45f)), radius = safeRadius, center = center)
+                drawCircle(color = c.copy(alpha = 0.82f), radius = safeRadius, center = center, style = Stroke(width = 2.6f))
+                drawArc(
+                    color = Color.White.copy(alpha = 0.92f),
+                    startAngle = -90f,
+                    sweepAngle = 360f * progress,
+                    useCenter = false,
+                    topLeft = Offset(tg.x - 16f, tg.y - 16f),
+                    size = Size(32f, 32f),
+                    style = Stroke(width = 3.2f, cap = StrokeCap.Round)
+                )
+                drawRect(
+                    color = c.copy(alpha = pulse),
+                    topLeft = Offset(tg.x - 9f, tg.y - 9f),
+                    size = Size(18f, 18f)
+                )
+                drawRect(
+                    color = Color.White.copy(alpha = pulse),
+                    topLeft = Offset(tg.x - 4f, tg.y - 4f),
+                    size = Size(8f, 8f)
+                )
+            }
         }
     }
 }

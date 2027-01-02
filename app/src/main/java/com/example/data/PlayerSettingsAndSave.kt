@@ -62,7 +62,9 @@ data class SavedWeaponRecord(
     val affixNames: List<String>,
     val upgradeLevel: Int,
     val isSignature: Boolean = false,
-    val awakeningBranch: Int = 0
+    val awakeningBranch: Int = 0,
+    val forgeMastery: Int = 0,
+    val guaranteedSupremeNext: Boolean = false
 ) {
     fun toWeaponInstance(): WeaponInstance {
         val tmpl = WeaponCatalog.templateById(templateId)
@@ -75,7 +77,9 @@ data class SavedWeaponRecord(
             affixes = affixes,
             upgradeLevel = upgradeLevel.coerceAtLeast(0),
             isSignature = isSignature,
-            awakeningBranch = awakeningBranch
+            awakeningBranch = awakeningBranch,
+            forgeMastery = forgeMastery.coerceAtLeast(0),
+            guaranteedSupremeNext = guaranteedSupremeNext
         )
     }
 
@@ -87,7 +91,9 @@ data class SavedWeaponRecord(
             affixNames = w.affixes.map { it.name },
             upgradeLevel = w.upgradeLevel,
             isSignature = w.isSignature,
-            awakeningBranch = w.awakeningBranch
+            awakeningBranch = w.awakeningBranch,
+            forgeMastery = w.forgeMastery,
+            guaranteedSupremeNext = w.guaranteedSupremeNext
         )
     }
 }
@@ -160,6 +166,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     private val skillProgressKey = "skill_progress_$userId"
     private val heroSkinPrefsKey = "hero_skin_prefs_$userId"
     private val redeemedCodesKey = "redeemed_codes_$userId"
+    private val talentProgressKey = "talent_progress_$userId"
 
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<PlayerControlSettings> = _settings.asStateFlow()
@@ -184,6 +191,52 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
 
     private val _redeemedCodes = MutableStateFlow(loadRedeemedCodes())
     val redeemedCodes: StateFlow<Set<String>> = _redeemedCodes.asStateFlow()
+
+    private val _talentProgressState = MutableStateFlow(loadTalentProgress())
+    val talentProgressState: StateFlow<TalentProgressState> = _talentProgressState.asStateFlow()
+
+    fun updateTalentProgress(transform: (TalentProgressState) -> TalentProgressState) {
+        val next = transform(_talentProgressState.value)
+        _talentProgressState.value = next
+        persistTalentProgress(next)
+    }
+
+    private fun persistTalentProgress(st: TalentProgressState) {
+        val obj = JSONObject().apply {
+            val stdObj = JSONObject()
+            for ((k, v) in st.standardLevels) stdObj.put(k, v.coerceAtLeast(0))
+            put("standardLevels", stdObj)
+            val infObj = JSONObject()
+            for ((k, v) in st.infiniteLevels) infObj.put(k, v.coerceAtLeast(0))
+            put("infiniteLevels", infObj)
+            val treeObj = JSONObject()
+            for ((k, v) in st.treeNodeLevels) treeObj.put(k, v.coerceAtLeast(0))
+            put("treeNodeLevels", treeObj)
+        }
+        prefs.edit().putString(talentProgressKey, obj.toString()).apply()
+    }
+
+    private fun loadTalentProgress(): TalentProgressState {
+        val raw = prefs.getString(talentProgressKey, null) ?: return TalentProgressState()
+        return runCatching {
+            val o = JSONObject(raw)
+            fun readIntMap(key: String): Map<String, Int> {
+                val sub = o.optJSONObject(key) ?: return emptyMap()
+                val out = mutableMapOf<String, Int>()
+                val keys = sub.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    out[k] = sub.optInt(k, 0).coerceAtLeast(0)
+                }
+                return out
+            }
+            TalentProgressState(
+                standardLevels = readIntMap("standardLevels"),
+                infiniteLevels = readIntMap("infiniteLevels"),
+                treeNodeLevels = readIntMap("treeNodeLevels")
+            )
+        }.getOrDefault(TalentProgressState())
+    }
 
     fun markCodeRedeemed(normalizedCode: String) {
         if (normalizedCode.isBlank()) return
@@ -477,6 +530,8 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                     put("upgradeLevel", w.upgradeLevel)
                     put("isSignature", w.isSignature)
                     put("awakeningBranch", w.awakeningBranch)
+                    put("forgeMastery", w.forgeMastery)
+                    put("guaranteedSupremeNext", w.guaranteedSupremeNext)
                 }
             )
         }
@@ -549,7 +604,9 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                             affixNames = wo.optJSONArray("affixNames").toStringList(),
                             upgradeLevel = wo.optInt("upgradeLevel", 0),
                             isSignature = wo.optBoolean("isSignature", i == 0),
-                            awakeningBranch = wo.optInt("awakeningBranch", 0)
+                            awakeningBranch = wo.optInt("awakeningBranch", 0),
+                            forgeMastery = wo.optInt("forgeMastery", 0).coerceAtLeast(0),
+                            guaranteedSupremeNext = wo.optBoolean("guaranteedSupremeNext", false)
                         )
                     }.getOrNull()?.let { add(it) }
                 }
@@ -757,6 +814,16 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     companion object {
         private const val PREFS_NAME = "spireblade_settings_and_runs"
     }
+}
+
+data class TalentProgressState(
+    val standardLevels: Map<String, Int> = emptyMap(),
+    val infiniteLevels: Map<String, Int> = emptyMap(),
+    val treeNodeLevels: Map<String, Int> = emptyMap()
+) {
+    fun standardLevelOf(id: String): Int = (standardLevels[id] ?: 0).coerceAtLeast(0)
+    fun infiniteLevelOf(id: String): Int = (infiniteLevels[id] ?: 0).coerceAtLeast(0)
+    fun treeNodeLevelOf(id: String): Int = (treeNodeLevels[id] ?: 0).coerceAtLeast(0)
 }
 
 data class SkillProgressState(
