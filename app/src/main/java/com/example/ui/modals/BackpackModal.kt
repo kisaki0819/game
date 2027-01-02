@@ -1231,25 +1231,7 @@ private fun WeaponDetailInspectorPane(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        if (isActiveTemp) {
-                        Surface(
-                            color = Color(0xDC2A1245),
-                            border = BorderStroke(0.8.dp, Color(0xFFC084FC)),
-                            shape = RoundedCornerShape(2.dp),
-                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
-                        ) {
-                            Text(
-                                text = "临时",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontSize = 6.sp,
-                                lineHeight = 7.sp,
-                                color = Color(0xFFE9D5FF),
-                                fontWeight = FontWeight.Black,
-                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
-                            )
-                        }
-                    }
-                    if (isEquipped) {
+                        if (isEquipped) {
                             Surface(
                                 color = EmeraldVital.copy(alpha = 0.22f),
                                 border = BorderStroke(0.8.dp, EmeraldVital),
