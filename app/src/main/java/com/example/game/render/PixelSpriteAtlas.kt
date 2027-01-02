@@ -1306,15 +1306,15 @@ object PixelSpriteAtlas {
     }
 
     private fun buildBiomeObstacleTile(biomeId: String): ImageBitmap {
-        val (top, topHi, face, faceDark, rim, acc, out) = when (biomeId) {
+        val c = when (biomeId) {
             "crimson_spire" -> intArrayOf(0xFF4B1C36.toInt(), 0xFF70284E.toInt(), 0xFF2B0F1F.toInt(), 0xFF1A0813.toInt(), 0xFF8C3662.toInt(), 0xFFFF2E63.toInt(), 0xFF0A040A.toInt())
             "void_foundry" -> intArrayOf(0xFF4A3A25.toInt(), 0xFF6B5336.toInt(), 0xFF2D2216.toInt(), 0xFF1C150D.toInt(), 0xFF8F6E3E.toInt(), 0xFFFFB830.toInt(), 0xFF0B0805.toInt())
             "frost_sanctum" -> intArrayOf(0xFF234D6B.toInt(), 0xFF3E779E.toInt(), 0xFF122C40.toInt(), 0xFF0A1A26.toInt(), 0xFF7DD3FC.toInt(), 0xFF67E8F9.toInt(), 0xFF050E16.toInt())
             "venom_crypt" -> intArrayOf(0xFF244F39.toInt(), 0xFF387555.toInt(), 0xFF143022.toInt(), 0xFF0B1C13.toInt(), 0xFF4EA879.toInt(), 0xFF2EE59D.toInt(), 0xFF040D08.toInt())
             "astral_core" -> intArrayOf(0xFF3B2475.toInt(), 0xFF5A38AD.toInt(), 0xFF211347.toInt(), 0xFF130B2B.toInt(), 0xFF936BFF.toInt(), 0xFFC084FC.toInt(), 0xFF070412.toInt())
             else -> intArrayOf(0xFF2E2A59.toInt(), 0xFF484385.toInt(), 0xFF1B1838.toInt(), 0xFF100E24.toInt(), 0xFF645EB0.toInt(), 0xFF00F0FF.toInt(), 0xFF070612.toInt())
-        }.let { c -> listOf(c[0], c[1], c[2], c[3], c[4], c[5], c[6]) }
-        val palette = mapOf('T' to top, 'H' to topHi, 'F' to face, 'D' to faceDark, 'R' to rim, 'A' to acc, 'o' to out)
+        }
+        val palette = mapOf('T' to c[0], 'H' to c[1], 'F' to c[2], 'D' to c[3], 'R' to c[4], 'A' to c[5], 'o' to c[6])
         return renderGrid(
             listOf(
                 "oooooooooooooooo",
