@@ -131,6 +131,7 @@ jobs:
             --ks-pass pass:android \
             --ks-key-alias androiddebugkey \
             --key-pass pass:android \
+            --min-sdk-version 21 \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
@@ -142,8 +143,11 @@ jobs:
           echo "=== Verify 16KB/4B ZIP alignment ==="
           "$ZIPALIGN" -c -P 16 4 "$DEBUG_APK"
 
+          echo "=== Verify META-INF V1 signature files ==="
+          unzip -l "$DEBUG_APK" | grep -E 'META-INF/.*\.(MF|SF|RSA|DSA|EC)$'
+
           echo "=== Verify V1+V2+V3 APK signatures ==="
-          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs "$DEBUG_APK")"
+          VERIFY_OUT="$("$APKSIGNER" verify --verbose --print-certs --min-sdk-version 21 "$DEBUG_APK")"
           echo "$VERIFY_OUT"
           echo "$VERIFY_OUT" | grep -q "Verified using v1 scheme (JAR signing): true"
           echo "$VERIFY_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
