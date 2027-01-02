@@ -2814,7 +2814,7 @@ class GameEngineUnitTest {
             icEng.triggerAutoAimTap(); icEng.step(0.016f)
         }
         assertEquals("Iceya combo step must reach 3", 3, icEng.iceyaComboStep)
-        assertTrue("Iceya 3rd strike must spawn crossing frost SWORD_WAVE projectiles", icEng.projectiles.count { it.fromPlayer && it.frost && it.visualKind == com.example.game.engine.BulletVisualKind.SWORD_WAVE } >= 2)
+        assertTrue("Iceya 3rd strike must spawn crossing frost FROST_PETAL_WAVE projectiles", icEng.projectiles.count { it.fromPlayer && it.frost && it.visualKind == com.example.game.engine.BulletVisualKind.FROST_PETAL_WAVE } >= 2)
 
         // Lumina: overheat stacks + 6th-shot homing explosive finisher missile
         val luEng = RoguelikeEngine(HeroCatalog.heroById("lumina"), "lumina_default", HeroCatalog.petById("pet_wisp"), GameMode.ENDLESS, MetaBonuses(), seed = 14002L)

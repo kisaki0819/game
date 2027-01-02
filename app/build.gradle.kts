@@ -20,7 +20,7 @@ android {
     val resolvedVersionCode =
       providers.environmentVariable("APP_VERSION_CODE").orNull?.toIntOrNull() ?: (1 + ciRunNumber)
     versionCode = resolvedVersionCode.coerceAtLeast(36)
-    val patchVersion = (ciRunNumber - 65).coerceAtLeast(0)
+    val patchVersion = (ciRunNumber - 66).coerceAtLeast(0)
     versionName =
       providers.environmentVariable("APP_VERSION_NAME").orNull ?: "1.6.$patchVersion"
 
