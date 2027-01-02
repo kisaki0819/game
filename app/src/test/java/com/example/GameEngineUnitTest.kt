@@ -747,13 +747,14 @@ class GameEngineUnitTest {
             assertEquals(sizeBeforeCatalystAttempt, engine.weapons.size)
             assertTrue(engine.weapons[0].isSignature)
 
-            // 4. Forging with signature weapon as primary keeps template & signature flag intact
+            // 4. Forging with signature weapon as primary evolves along hero's signature chain & keeps isSignature=true
             val forgeRes = engine.forgeWeapons(primaryIndex = 0, catalystIndex = 1)
-            assertEquals("Signature weapon template must stay exclusive after forge", hero.startingWeaponId, engine.weapons[0].template.id)
+            assertEquals("Signature weapon must stay bound to same hero after forge", hero.id, engine.weapons[0].template.signatureHeroId)
             assertTrue("Signature weapon must keep isSignature=true after forge", engine.weapons[0].isSignature)
             if (forgeRes.success) {
                 assertNotNull(forgeRes.forgedWeapon)
                 assertTrue(forgeRes.forgedWeapon!!.isSignature)
+                assertEquals(hero.id, forgeRes.forgedWeapon!!.template.signatureHeroId)
             }
         }
     }
@@ -1665,7 +1666,10 @@ class GameEngineUnitTest {
         for (s in 1..40) {
             val res = WeaponCatalog.attemptForge(mythicTwin, mythicOther, Random(s))
             if (res.success) {
-                assertEquals("wpn_mythic_twin_icey", res.forgedWeapon!!.template.id)
+                val fw = res.forgedWeapon!!
+                assertEquals(WeaponRarity.SUPREME, fw.rarity)
+                assertEquals(fw.template.baseRarity, fw.rarity)
+                assertEquals(com.example.game.catalog.WeaponType.BLADE, fw.template.type)
             }
         }
 
@@ -1932,15 +1936,15 @@ class GameEngineUnitTest {
         assertEquals("anvil_out", engine.findNearbyProp()?.id)
         assertEquals("星炉炉火已熄灭", engine.snapshotHud(60).nearbyPrompt)
 
-        // 4. Mana rebalance: passive regen lowered to ~2.0/s, skills deduct energy, insufficient mana blocks without CD
+        // 4. Mana rebalance: passive regen lowered to ~1.0/s, skills deduct energy, insufficient mana blocks without CD
         engine.obstacles.clear()
         engine.enemies.clear()
         engine.wave = engine.totalWaves
         engine.pickups.clear()
         engine.energy = 100
         engine.energyRegenCarry = 0f
-        repeat(100) { engine.step(0.01f) } // 1.0s
-        assertTrue("Passive energy regen (${engine.energy - 100}/s) should stay in 1..3/s", engine.energy - 100 in 1..3)
+        repeat(105) { engine.step(0.01f) } // ~1.05s (avoid float32 100*0.01f = 0.9999994f edge)
+        assertTrue("Passive energy regen (${engine.energy - 100}/s) should stay in 1..2/s", engine.energy - 100 in 1..2)
 
         engine.skillCooldown = 0f
         val s1Cost = engine.equippedSkill1.energyCost
@@ -2251,7 +2255,7 @@ class GameEngineUnitTest {
             )
         )
         engine.triggerDash()
-        assertEquals("Perfect dodge must refund +18 mana", 68, engine.energy)
+        assertEquals("Perfect dodge must refund +12 mana", 62, engine.energy)
         assertEquals("Perfect dodge must shave 1.5s from skill 1 cooldown", 3.5f, engine.skillCooldown, 0.01f)
         assertEquals("Perfect dodge must shave 1.5s from skill 2 cooldown", 8.5f, engine.skill2Cooldown, 0.01f)
         assertTrue("Perfect dodge buff timer must be active", engine.perfectDodgeBuffTimer > 2.0f)
@@ -2351,7 +2355,7 @@ class GameEngineUnitTest {
 
     @Test
     fun `v1311 ten random events, relic reroll and skip, branching portals, awakening, pet synergy, and difficulty scaling`() {
-        assertEquals("Expanded random event pool must have 10 events", 10, com.example.game.catalog.EventAndAchievementCatalog.randomEvents.size)
+        assertEquals("Expanded random event pool must have 11 events (incl. pocket dimension)", 11, com.example.game.catalog.EventAndAchievementCatalog.randomEvents.size)
         val iceya = HeroCatalog.heroById("iceya")
         val pet = HeroCatalog.petById("pet_wisp")
 
@@ -3061,7 +3065,7 @@ class GameEngineUnitTest {
         val manaEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 15005L)
         manaEng.obstacles.clear(); manaEng.enemies.clear(); manaEng.pickups.clear()
         manaEng.energy = 100; manaEng.energyRegenCarry = 0f
-        repeat(100) { manaEng.step(0.01f) }
+        repeat(105) { manaEng.step(0.01f) }
         assertEquals("Base passive mana regen should be ~1/s", 101, manaEng.energy)
 
         // 6. 20 EquipAffixTypes aggregate with caps & nextEnhancePrimaryValue +10%

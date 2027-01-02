@@ -300,6 +300,8 @@ class RoguelikeEngine(
     var pendingSkillBookNewlyUnlocked: Boolean = true
     var merchantVariant: Int = rng.nextInt(3)
     private var lastNoManaBannerMs: Long = 0L
+    private var isIteratingProjectiles = false
+    private var pendingClearBulletsRadius = 0f
     var merchantOffers: MutableList<InRunShopOffer> = SkillCatalog.generateInRunMerchantStock(1, rng, hero.id, meta.luckBonus).toMutableList()
     var merchantRefreshCount: Int = 0
     val merchantRefreshCost: Int
@@ -5546,8 +5548,10 @@ class RoguelikeEngine(
 
     private fun updateProjectiles(dt: Float) {
         val pendingChildProjectiles = mutableListOf<Projectile>()
-        val iter = projectiles.iterator()
-        while (iter.hasNext()) {
+        isIteratingProjectiles = true
+        try {
+            val iter = projectiles.iterator()
+            while (iter.hasNext()) {
             val p = iter.next()
             p.life -= dt
 
@@ -5933,6 +5937,18 @@ class RoguelikeEngine(
                     spawnBurst(p.x, p.y, p.colorHex, 8)
                     iter.remove()
                 }
+            }
+        }
+        } finally {
+            isIteratingProjectiles = false
+        }
+        if (pendingClearBulletsRadius > 0f) {
+            val r = pendingClearBulletsRadius
+            pendingClearBulletsRadius = 0f
+            if (r >= 99999f) {
+                projectiles.removeAll { !it.fromPlayer }
+            } else {
+                projectiles.removeAll { !it.fromPlayer && hypot(it.x - playerX, it.y - playerY) <= r }
             }
         }
         if (pendingChildProjectiles.isNotEmpty()) {
@@ -6584,7 +6600,7 @@ class RoguelikeEngine(
             if (relicShieldShockwaveBonus > 0f) {
                 val novaDmg = (28 * (1f + relicShieldShockwaveBonus) * totalAtkMultiplier()).toInt()
                 damageEnemiesInRadius(playerX, playerY, 165f, novaDmg, 0xFF38BDF8.toInt(), false)
-                projectiles.removeAll { !it.fromPlayer && hypot(it.x - playerX, it.y - playerY) <= 165f }
+                clearEnemyBulletsSafe(165f)
                 showBanner("护盾反震并震碎弹幕！")
             }
         }
@@ -6614,13 +6630,23 @@ class RoguelikeEngine(
                 hp = (maxHp * 0.35f).roundToInt().coerceAtLeast(1)
                 shield = maxShield
                 invulnTimer = 1.6f
-                projectiles.removeAll { !it.fromPlayer }
+                clearEnemyBulletsSafe(99999f)
                 spawnBurst(playerX, playerY, 0xFFFDE047.toInt(), 36)
                 triggerScreenFlash(0xFFFDE047.toInt(), 0.36f)
                 showBanner("★ 替死星符发动！抵挡致命伤害并清屏！")
                 return
             }
             finishRun(victory = false)
+        }
+    }
+
+    private fun clearEnemyBulletsSafe(radius: Float) {
+        if (isIteratingProjectiles) {
+            pendingClearBulletsRadius = max(pendingClearBulletsRadius, radius)
+        } else if (radius >= 99999f) {
+            projectiles.removeAll { !it.fromPlayer }
+        } else {
+            projectiles.removeAll { !it.fromPlayer && hypot(it.x - playerX, it.y - playerY) <= radius }
         }
     }
 
