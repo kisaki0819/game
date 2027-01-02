@@ -444,7 +444,7 @@ class RoguelikeEngine(
     private fun restoreFromSave(s: SavedRunState) {
         biomeOffset = s.biomeOffset
         floor = s.floor.coerceAtLeast(1)
-        totalWaves = s.totalWaves.coerceAtLeast(2)
+        totalWaves = s.totalWaves.coerceAtLeast(1)
         score = s.score
         kills = s.kills
         gold = s.gold
@@ -1386,12 +1386,18 @@ class RoguelikeEngine(
 
     fun skipRelicAndAdvanceFloor() {
         if (relicChoices.isEmpty()) return
+        val wasUnknown = pendingSelectedRoute.isUnknown
         gold += 80
         hp = min(maxHp, hp + (maxHp * 0.25f).roundToInt())
         relicChoices = emptyList()
         isPaused = false
         setupFloor(floor + 1)
-        showBanner("放弃增益，获得 +80金币 与 25% 血量补给！")
+        if (wasUnknown) {
+            val reveal = bannerMessage.orEmpty()
+            showBanner(if (reveal.isNotBlank()) "$reveal · 放弃增益+80金" else "放弃增益，获得 +80金币 与 25% 血量补给！")
+        } else {
+            showBanner("放弃增益，获得 +80金币 与 25% 血量补给！")
+        }
         triggerAutoSave()
     }
 

@@ -2681,6 +2681,7 @@ class GameEngineUnitTest {
 
         // 3. TREASURE_VAULT: 1 wave + 3 independently openable chests surviving save/restore
         val tvEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131704L)
+        tvEng.awakeningPrompted = true
         advanceViaPortal(tvEng, com.example.game.engine.RoomRouteKind.TREASURE_VAULT)
         assertEquals(1, tvEng.totalWaves)
         tvEng.enemies.clear(); tvEng.step(0.016f)
@@ -2695,6 +2696,7 @@ class GameEngineUnitTest {
 
         // 4. MYSTERY_SHRINE: 1 wave + 2 independently usable shrines
         val msEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131705L)
+        msEng.awakeningPrompted = true
         advanceViaPortal(msEng, com.example.game.engine.RoomRouteKind.MYSTERY_SHRINE)
         assertEquals(1, msEng.totalWaves)
         msEng.enemies.clear(); msEng.step(0.016f)
@@ -2712,7 +2714,7 @@ class GameEngineUnitTest {
             Triple(GameMode.ENDLESS, 19, 20)
         )) {
             val baseEng = RoguelikeEngine(iceya, "iceya_default", pet, m, MetaBonuses(), seed = 131710L + nextFloor)
-            val preSave = baseEng.exportSaveState().copy(modeName = m.name, floor = preFloor, wave = 3, totalWaves = 3, floorCleared = false)
+            val preSave = baseEng.exportSaveState().copy(modeName = m.name, floor = preFloor, wave = 3, totalWaves = 3, floorCleared = false, awakeningPrompted = true)
             val preEng = RoguelikeEngine(iceya, "iceya_default", pet, m, MetaBonuses(), seed = 131710L + nextFloor, savedState = preSave)
             preEng.enemies.clear(); preEng.step(0.016f)
             val portals = preEng.props.filter { it.kind == "portal" }
