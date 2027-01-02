@@ -201,7 +201,10 @@ fun GameplayScreen(
             initialSkill1Id = initialSkill1,
             initialSkill2Id = initialSkill2,
             onSkillBookUnlocked = { skill -> viewModel.unlockSkillBook(skill.id) },
-            difficulty = selectedDifficulty
+            difficulty = selectedDifficulty,
+            onMonsterEncounter = { kind -> viewModel.recordMonsterEncounter(kind.name) },
+            onMonsterKill = { kind -> viewModel.recordMonsterKill(kind.name) },
+            onWeaponDiscovered = { weaponId -> viewModel.recordWeaponDiscovery(weaponId) }
         )
     }
 
@@ -1001,6 +1004,7 @@ fun GameplayScreen(
                 gold = hud.gold,
                 rerollCost = hud.relicRerollCost,
                 rerollAvailable = hud.relicRerollAvailable,
+                isOverlordChoice = hud.isOverlordRelicChoice,
                 onReroll = {
                     engine.rerollRelicChoices()
                     hud = engine.snapshotHud(measuredFps)
@@ -1506,11 +1510,13 @@ private fun QuickWeaponSwitchRail(
                 tier = RpgTier.SECTION,
                 backgroundColor = when {
                     wpn == null -> Color(0x70101424)
+                    wpn.rarity == com.example.game.catalog.WeaponRarity.SUPREME && isSelected -> Color(0xF22D1C08)
                     isSelected -> Color(0xE8161124)
                     else -> Color(0xD8121426)
                 },
                 borderColor = when {
                     wpn == null -> Color(0x555C7A9E)
+                    wpn.rarity == com.example.game.catalog.WeaponRarity.SUPREME -> Color(0xFFFFE066)
                     isSelected -> wpn.rarity.color
                     else -> wpn.rarity.color.copy(alpha = 0.55f)
                 },
@@ -1931,6 +1937,59 @@ private fun ForgeAnvilModal(
                                             )
                                         }
                                     }
+                                    if (preview.resultTemplateId.isNotBlank()) {
+                                        val targetTpl = remember(preview.resultTemplateId) {
+                                            com.example.game.catalog.WeaponCatalog.templateById(preview.resultTemplateId)
+                                        }
+                                        val targetBmp = remember(targetTpl.id) { PixelSpriteAtlas.weaponSprite(targetTpl) }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(targetTpl.baseRarity.color.copy(alpha = 0.14f))
+                                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Image(
+                                                bitmap = targetBmp,
+                                                contentDescription = targetTpl.name,
+                                                contentScale = ContentScale.Fit,
+                                                filterQuality = FilterQuality.None,
+                                                modifier = Modifier.size(34.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "预计产物：[${targetTpl.baseRarity.label}] ${targetTpl.name}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = targetTpl.baseRarity.color,
+                                                    fontWeight = FontWeight.Black,
+                                                    maxLines = 1
+                                                )
+                                                val mRatio = (preview.masteryCurrent.toFloat() / preview.masteryMax.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                                Text(
+                                                    text = "熟练度 ${preview.masteryCurrent}/${preview.masteryMax}（失败+${preview.masteryGainOnFail}）· 阶数差 ${if (preview.stageDelta >= 0) "+" else ""}${preview.stageDelta} · 品质差 ${if (preview.rarityGap >= 0) "-${preview.rarityGap}" else "+${-preview.rarityGap}"}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontSize = 8.5.sp,
+                                                    color = TextSecondary
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(5.dp)
+                                                        .clip(RoundedCornerShape(3.dp))
+                                                        .background(Color(0x44FFFFFF))
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth(mRatio)
+                                                            .fillMaxHeight()
+                                                            .background(if (mRatio >= 1f) AmberGold else CyberCyan)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1957,7 +2016,7 @@ private fun ForgeAnvilModal(
                                                 shape = RoundedCornerShape(5.dp)
                                             ) {
                                                 Text(
-                                                    text = "熟练度 Lv.${wPrimary.forgeMastery} (+${(preview.masteryBonus * 100).toInt()}%)",
+                                                    text = "熟练度 ${wPrimary.forgeMastery}/${preview.masteryMax} (+${String.format(java.util.Locale.US, "%.1f", preview.masteryBonus * 100f)}%)",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = CyberCyan,
                                                     fontWeight = FontWeight.Bold,
@@ -2373,22 +2432,26 @@ private fun RelicPickModal(
     gold: Int,
     rerollCost: Int,
     rerollAvailable: Boolean,
+    isOverlordChoice: Boolean = false,
     onReroll: () -> Unit,
     onSkip: () -> Unit,
     onPick: (RoguelikeRelic) -> Unit
 ) {
+    var actionLocked by remember(relics) { mutableStateOf(false) }
     val routeAccent = Color(nextRoute.accentHex)
+    val modalBorder = if (isOverlordChoice) Color(0xFFFF4D6D) else AmberGold
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SpireVoid.copy(alpha = 0.86f))
+            .background(if (isOverlordChoice) Color(0xEC16060F) else SpireVoid.copy(alpha = 0.86f))
             .consumeAllPointerEvents(),
         contentAlignment = Alignment.Center
     ) {
         PixelRpgFrame(
             modifier = Modifier.fillMaxWidth(0.86f).widthIn(max = 680.dp),
             tier = RpgTier.SECTION,
-            borderColor = AmberGold,
+            borderColor = modalBorder,
+            accentStripeColor = if (isOverlordChoice) AmberGold else null,
             showRivets = true
         ) {
             Column(
@@ -2401,10 +2464,14 @@ private fun RelicPickModal(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "选择一项增益  前往第 $floorNext 层 · ${nextRoute.label}",
+                        text = if (isOverlordChoice) {
+                            "♛ 王座赐福 · 终极首领专属强力增益"
+                        } else {
+                            "选择一项增益  前往第 $floorNext 层 · ${nextRoute.label}"
+                        },
                         style = MaterialTheme.typography.titleLarge,
-                        color = AmberGold,
-                        fontWeight = FontWeight.Bold
+                        color = if (isOverlordChoice) Color(0xFFFFE066) else AmberGold,
+                        fontWeight = FontWeight.Black
                     )
                     Surface(
                         color = routeAccent.copy(alpha = 0.22f),
@@ -2412,30 +2479,37 @@ private fun RelicPickModal(
                         shape = RoundedCornerShape(5.dp)
                     ) {
                         Text(
-                            text = nextRoute.shortTag,
+                            text = if (isOverlordChoice) "首领赐福" else nextRoute.shortTag,
                             style = MaterialTheme.typography.labelSmall,
-                            color = routeAccent,
+                            color = if (isOverlordChoice) Color(0xFFFFE066) else routeAccent,
                             fontWeight = FontWeight.Black,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                 }
                 Text(
-                    text = nextRoute.desc,
+                    text = if (isOverlordChoice) {
+                        "击败终极首领的王座恩赐：双属性强力增益（下一层：${nextRoute.label} · ${nextRoute.desc}）"
+                    } else nextRoute.desc,
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
+                    color = if (isOverlordChoice) Color(0xFFFFD6A5) else TextSecondary
                 )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     relics.forEachIndexed { idx, relic ->
                         PixelRpgFrame(
                             tier = RpgTier.SLOT,
                             borderColor = relic.accentColor,
-                            accentStripeColor = relic.accentColor,
-                            backgroundColor = SpireSurfaceElevated,
+                            accentStripeColor = if (isOverlordChoice) AmberGold else relic.accentColor,
+                            backgroundColor = if (isOverlordChoice) Color(0xEE220D1A) else SpireSurfaceElevated,
                             cutSize = 5.dp,
-                            showRivets = false,
-                            onClick = { onPick(relic) },
-                            modifier = Modifier.weight(1f).height(148.dp).testTag("relic_pick_$idx")
+                            showRivets = isOverlordChoice,
+                            onClick = {
+                                if (!actionLocked) {
+                                    actionLocked = true
+                                    onPick(relic)
+                                }
+                            },
+                            modifier = Modifier.weight(1f).height(152.dp).testTag("relic_pick_$idx")
                         ) {
                             Column(
                                 modifier = Modifier.fillMaxSize().padding(12.dp),

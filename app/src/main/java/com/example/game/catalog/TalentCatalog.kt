@@ -139,7 +139,7 @@ object TalentCatalog {
         InfiniteTalentSpec(
             id = "inf_energy",
             title = "星泉扩容",
-            desc = "每级蓝量上限 +2，蓝量回复速度 +0.5%（无上限）",
+            desc = "每级蓝量上限 +2，蓝量回复速度 +0.3%（无上限）",
             accentColor = Color(0xFFC084FC)
         )
     )
@@ -173,7 +173,7 @@ object TalentCatalog {
             id = "tree_des_a2",
             branch = TalentTreeBranch.DESTRUCTION,
             title = "超限暴击",
-            desc = "每级暴击率 +5%，暴击率溢出转化暴击伤害系数 +0.25",
+            desc = "每级暴击率 +5%，暴击率溢出转化暴击伤害系数 +0.12",
             col = 0, row = 2, maxLevel = 3, baseCost = 580L,
             prereqNodeIds = listOf("tree_des_a1" to 2)
         ),
@@ -254,7 +254,7 @@ object TalentCatalog {
             id = "tree_arc_root",
             branch = TalentTreeBranch.ARCANE,
             title = "星泉导引",
-            desc = "每级蓝量上限 +15，蓝量回复速度 +8%",
+            desc = "每级蓝量上限 +15，蓝量回复速度 +5%",
             col = 1, row = 0, maxLevel = 3, baseCost = 180L
         ),
         TalentTreeNodeSpec(
@@ -382,7 +382,7 @@ object TalentCatalog {
         critRate += (state.infiniteLevels["inf_crit"] ?: 0).coerceAtLeast(0) * 0.005f
         val infEnergy = (state.infiniteLevels["inf_energy"] ?: 0).coerceAtLeast(0)
         bonusEnergy += infEnergy * 2
-        energyRegenPct += infEnergy * 0.5f
+        energyRegenPct += infEnergy * 0.3f
 
         // 18 Talent Tree nodes
         for (node in treeNodes) {
@@ -392,7 +392,7 @@ object TalentCatalog {
                 "tree_des_root" -> { atkPct += lv * 4f; critRate += lv * 0.02f }
                 "tree_des_a1" -> critDamage += lv * 0.10f
                 "tree_des_b1" -> fireRatePct += lv * 5f
-                "tree_des_a2" -> { critRate += lv * 0.05f; critOverflowConvert += lv * 0.25f }
+                "tree_des_a2" -> { critRate += lv * 0.05f; critOverflowConvert += lv * 0.12f }
                 "tree_des_b2" -> executeDamage += lv * 0.08f
                 "tree_des_cap" -> { critRate += 0.15f; critDamage += 0.30f }
 
@@ -403,7 +403,7 @@ object TalentCatalog {
                 "tree_bas_b2" -> { dashCdr += lv * 0.05f; moveSpeedPct += lv * 3f }
                 "tree_bas_cap" -> { bonusHp += 80; damageReduction += 0.08f }
 
-                "tree_arc_root" -> { bonusEnergy += lv * 15; energyRegenPct += lv * 8f }
+                "tree_arc_root" -> { bonusEnergy += lv * 15; energyRegenPct += lv * 5f }
                 "tree_arc_a1" -> skillCdr += lv * 0.04f
                 "tree_arc_b1" -> { shardBonusPct += lv * 10f; luckBonus += lv * 0.04f }
                 "tree_arc_a2" -> skillDamagePct += lv * 0.10f

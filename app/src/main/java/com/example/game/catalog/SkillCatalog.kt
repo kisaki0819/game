@@ -650,9 +650,9 @@ object SkillCatalog {
                     shieldPct = 0.45f, energyAmount = 35, kind = kind
                 )
                 MerchantOfferKind.ENERGY_ELIXIR -> InRunShopOffer(
-                    id = uid, title = "蓝晶魔药", desc = "立即回复 95 点蓝量与 20% 护盾",
+                    id = uid, title = "蓝晶魔药", desc = "立即回复 65 点蓝量与 18% 护盾",
                     goldPrice = 175 + floor * 55, accentColor = Color(0xFF38BDF8),
-                    energyAmount = 95, shieldPct = 0.20f, kind = kind
+                    energyAmount = 65, shieldPct = 0.18f, kind = kind
                 )
                 else -> InRunShopOffer(
                     id = uid, title = "战地补给箱", desc = "回复 18% 血量、35% 护盾与 60 蓝量",
@@ -688,7 +688,7 @@ object SkillCatalog {
             return when (kind) {
                 MerchantOfferKind.WEAPON_ENCHANT -> InRunShopOffer(
                     id = uid, title = "星炉磨刀石", desc = "当前手持武器强化等级立即 +1",
-                    goldPrice = 320 + floor * 120, accentColor = Color(0xFFFFB830),
+                    goldPrice = 320 + floor * 110, accentColor = Color(0xFFFFB830),
                     kind = kind, enchantPlus = 1
                 )
                 MerchantOfferKind.STAT_ATK_ELIXIR -> InRunShopOffer(

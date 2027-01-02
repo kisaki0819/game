@@ -266,7 +266,11 @@ data class MetaBonuses(
     val forgeMasteryStepBonus: Float = 0f,
     val bonusExecuteDamage: Float = 0f,
     val bonusDashCdr: Float = 0f,
-    val bonusShieldBreakInvuln: Float = 0f
+    val bonusShieldBreakInvuln: Float = 0f,
+    val bonusBossDmgPct: Float = 0f,
+    val bonusElementalDmgPct: Float = 0f,
+    val bonusGoldGainPct: Float = 0f,
+    val bonusShieldRegenPct: Float = 0f
 )
 
 data class ObstacleRect(
@@ -581,7 +585,9 @@ data class EnemyEntity(
     var vulnerableTimer: Float = 0f,
     var vulnerablePct: Float = 0f,
     var starMarks: Int = 0,
-    var thunderMarks: Int = 0
+    var thunderMarks: Int = 0,
+    var venomTimer: Float = 0f,
+    var venomTickTimer: Float = 0f
 )
 
 data class PetRuntime(
@@ -657,7 +663,11 @@ data class HudSnapshot(
     val comboTimerRatio: Float = 0f,
     val weapons: List<WeaponInstance> = emptyList(),
     val activeWeaponIndex: Int = 0,
-    val maxBagSlots: Int = 3,
+    val maxBagSlots: Int = 1,
+    val permanentBagSlots: Int = 1,
+    val tempBagSlots: Int = 0,
+    val isOverlordRelicChoice: Boolean = false,
+    val reviveWardCharges: Int = 0,
     val skillCooldownRemaining: Float = 0f,
     val skillCooldownTotal: Float = 4.5f,
     val skill2CooldownRemaining: Float = 0f,

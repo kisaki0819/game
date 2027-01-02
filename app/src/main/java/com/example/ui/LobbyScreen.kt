@@ -39,6 +39,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.DeleteOutline
@@ -132,6 +133,7 @@ enum class LobbyTab(val label: String, val icon: ImageVector) {
     EQUIPMENT("装备", Icons.Default.Shield),
     TALENTS("天赋", Icons.Default.AutoAwesome),
     PETS("伙伴", Icons.Default.Pets),
+    CODEX("图鉴", Icons.Default.AutoStories),
     COOP("联机", Icons.Default.Groups),
     RANKING("榜单", Icons.Default.EmojiEvents),
     SETTINGS("设置", Icons.Default.Settings)
@@ -143,6 +145,7 @@ private val CampDockTabs = listOf(
     LobbyTab.EQUIPMENT,
     LobbyTab.TALENTS,
     LobbyTab.PETS,
+    LobbyTab.CODEX,
     LobbyTab.COOP,
     LobbyTab.RANKING
 )
@@ -171,6 +174,7 @@ fun LobbyScreen(
     val petProgressState by viewModel.petProgressState.collectAsStateWithLifecycle()
     val skillProgressState by viewModel.skillProgressState.collectAsStateWithLifecycle()
     val talentProgressState by viewModel.talentProgressState.collectAsStateWithLifecycle()
+    val codexProgressState by viewModel.codexProgressState.collectAsStateWithLifecycle()
     val heroSkinPrefs by viewModel.heroSkinPrefs.collectAsStateWithLifecycle()
     val redeemedCodes by viewModel.redeemedCodes.collectAsStateWithLifecycle()
     val celebrationEvent by viewModel.celebrationEvent.collectAsStateWithLifecycle()
@@ -418,6 +422,7 @@ fun LobbyScreen(
                                 onUpgradePet = { viewModel.upgradePet(it) },
                                 onSelectPetSkin = { viewModel.selectOrUnlockPetSkin(it) }
                             )
+                            LobbyTab.CODEX -> CodexPanel(codexProgress = codexProgressState)
                             LobbyTab.COOP -> CoopHubPanel(
                                 currentUid = viewModel.currentUserId,
                                 activeRoom = activeRoom,

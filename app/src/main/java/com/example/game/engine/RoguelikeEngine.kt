@@ -24,6 +24,7 @@ import com.example.game.catalog.SkillCatalog
 import com.example.game.catalog.SkillSpec
 import com.example.game.catalog.SkinFxStyle
 import com.example.game.catalog.SpireRandomEvent
+import com.example.game.catalog.SupremeWeaponPassive
 import com.example.game.catalog.WeaponAffix
 import com.example.game.catalog.WeaponCatalog
 import com.example.game.catalog.WeaponInstance
@@ -66,7 +67,10 @@ class RoguelikeEngine(
     private val initialSkill1Id: String = "",
     private val initialSkill2Id: String = "",
     private val onSkillBookUnlocked: ((SkillSpec) -> Boolean)? = null,
-    difficulty: GameDifficulty = GameDifficulty.NORMAL
+    difficulty: GameDifficulty = GameDifficulty.NORMAL,
+    private val onMonsterEncounter: ((EnemyKind) -> Unit)? = null,
+    private val onMonsterKill: ((EnemyKind) -> Unit)? = null,
+    private val onWeaponDiscovered: ((String) -> Unit)? = null
 ) {
     val difficulty: GameDifficulty = savedState?.difficultyName?.let { n ->
         GameDifficulty.entries.firstOrNull { it.name == n }
@@ -75,7 +79,16 @@ class RoguelikeEngine(
     var worldHeight = 960f
     val wallThickness = 56f
 
-    val maxBagSlots: Int = meta.maxBagSlots.coerceIn(3, 8)
+    val permanentBagSlots: Int = meta.maxBagSlots.coerceIn(
+        com.example.data.PlayerControlSettings.BASE_BAG_SLOTS,
+        com.example.data.PlayerControlSettings.BASE_BAG_SLOTS + com.example.data.PlayerControlSettings.MAX_BAG_LEVEL
+    )
+    var tempBagSlots: Int = 0
+    val maxBagSlots: Int
+        get() = (permanentBagSlots + tempBagSlots).coerceIn(
+            com.example.data.PlayerControlSettings.BASE_BAG_SLOTS,
+            com.example.data.PlayerControlSettings.TOTAL_SLOTS_CAP
+        )
     private val rng = Random(seed)
     private var nextEntityId = 1
 
@@ -167,9 +180,31 @@ class RoguelikeEngine(
     var relicPeriodicHomingTier = 0
     var relicVampPer6Kills = 0
     var killsSinceVamp = 0
+    var relicDamageReductionBonus = 0f
+    var relicBossDmgBonus = 0f
+    var relicSkillDmgBonus = 0f
+    var relicMultishotChance = 0f
+    var relicPierceAllChance = 0f
+    var relicCritShieldRegen = 0
+    var relicCritManaRegen = 0
+    var relicKillSpeedBonus = 0f
+    var killSpeedBurstTimer = 0f
+    var relicLowHpBerserkBonus = 0f
+    var relicShieldOverchargeBonus = 0f
+    var relicElementalDmgBonus = 0f
+    var relicVenomProcChance = 0f
+    var relicDashBombTier = 0
+    var relicReviveWardCharges = 0
+    var relicEnergyCostReduction = 0f
+    var relicEliteShardBonus = 0f
+    var isOverlordRelicChoice = false
+    private var tempoRampStacks = 0
+    private var tempoRampTimer = 0f
+    private var chronoStrikeCounter = 0
     private var eventAtkBonus = 0f
     private var eventCritBonus = 0f
     private var eventFireRateBonus = 0f
+    private var eventEnergyRegenBonus = 0f
     private val usedPropKinds = mutableSetOf<String>()
     private var attackShotsCounter = 0
     var iceyaComboStep = 0
@@ -228,10 +263,12 @@ class RoguelikeEngine(
     var comboCount = 0
     var maxCombo = 0
     var comboTimer = 0f
-    val weapons = mutableListOf(
-        WeaponCatalog.createStartingWeapon(hero.startingWeaponId, isSignature = true),
-        WeaponCatalog.createStartingWeapon(secondaryStarterWeaponId(hero.id), isSignature = false)
-    )
+    val weapons = mutableListOf<WeaponInstance>().apply {
+        add(WeaponCatalog.createStartingWeapon(hero.startingWeaponId, isSignature = true))
+        if (meta.maxBagSlots >= 2) {
+            add(WeaponCatalog.createStartingWeapon(secondaryStarterWeaponId(hero.id), isSignature = false))
+        }
+    }
     var activeWeaponIndex = 0
     val ownedRelics = mutableListOf<RoguelikeRelic>()
     val obtainedEquipment = mutableListOf<EquipmentItem>()
@@ -331,6 +368,7 @@ class RoguelikeEngine(
         } else {
             setupFloor(1)
         }
+        weapons.forEach { onWeaponDiscovered?.invoke(it.template.id) }
     }
 
     val activeWeapon: WeaponInstance
@@ -447,7 +485,10 @@ class RoguelikeEngine(
         maxCombo = maxCombo,
         relicRerollUsed = relicRerollUsed,
         awakeningPrompted = awakeningPrompted,
-        unlockedBookNames = unlockedBookNamesInRun.toList()
+        unlockedBookNames = unlockedBookNamesInRun.toList(),
+        tempBagSlots = tempBagSlots.coerceIn(0, com.example.data.PlayerControlSettings.MAX_TEMP_BAG_SLOTS),
+        isOverlordRelicChoice = isOverlordRelicChoice,
+        eventEnergyRegenBonus = eventEnergyRegenBonus
     )
 
     fun triggerAutoSave() {
@@ -471,6 +512,8 @@ class RoguelikeEngine(
         maxCombo = s.maxCombo.coerceAtLeast(0)
         relicRerollUsed = s.relicRerollUsed
         awakeningPrompted = s.awakeningPrompted
+        tempBagSlots = s.tempBagSlots.coerceIn(0, com.example.data.PlayerControlSettings.MAX_TEMP_BAG_SLOTS)
+        isOverlordRelicChoice = s.isOverlordRelicChoice
         unlockedBookNamesInRun.clear()
         unlockedBookNamesInRun.addAll(s.unlockedBookNames)
 
@@ -484,9 +527,11 @@ class RoguelikeEngine(
         eventAtkBonus = s.eventAtkBonus.coerceAtLeast(0f)
         eventCritBonus = s.eventCritBonus.coerceAtLeast(0f)
         eventFireRateBonus = s.eventFireRateBonus.coerceAtLeast(0f)
+        eventEnergyRegenBonus = s.eventEnergyRegenBonus.coerceAtLeast(0f)
         relicAtkBonus += eventAtkBonus
         relicCritBonus += eventCritBonus
         relicFireRateBonus += eventFireRateBonus
+        relicEnergyRegenBonus += eventEnergyRegenBonus
         usedPropKinds.clear()
         usedPropKinds.addAll(s.usedPropKinds)
 
@@ -497,11 +542,20 @@ class RoguelikeEngine(
             else -> 0
         }
         val expectedMinMaxHp = hero.baseHp + meta.bonusMaxHp +
-            ownedRelics.filter { it.effect == RelicEffectType.MAX_HP_UP }.sumOf { it.value.toInt() }
+            ownedRelics.sumOf { r ->
+                (if (r.effect == RelicEffectType.MAX_HP_UP) r.value.toInt() else 0) +
+                    (if (r.secondaryEffect == RelicEffectType.MAX_HP_UP) r.secondaryValue.toInt() else 0)
+            }
         val expectedMinMaxShield = hero.baseShield + meta.bonusMaxShield + petBonusShield +
-            ownedRelics.filter { it.effect == RelicEffectType.SHIELD_REGEN_UP }.sumOf { it.value.toInt() }
+            ownedRelics.sumOf { r ->
+                (if (r.effect == RelicEffectType.SHIELD_REGEN_UP) r.value.toInt() else 0) +
+                    (if (r.secondaryEffect == RelicEffectType.SHIELD_REGEN_UP) r.secondaryValue.toInt() else 0)
+            }
         val expectedMinMaxEnergy = hero.baseEnergy + meta.bonusMaxEnergy +
-            ownedRelics.filter { it.effect == RelicEffectType.ENERGY_POOL_UP }.sumOf { it.value.toInt() }
+            ownedRelics.sumOf { r ->
+                (if (r.effect == RelicEffectType.ENERGY_POOL_UP) r.value.toInt() else 0) +
+                    (if (r.secondaryEffect == RelicEffectType.ENERGY_POOL_UP) r.secondaryValue.toInt() else 0)
+            }
         maxHp = maxOf(s.maxHp, expectedMinMaxHp).coerceAtLeast(hero.baseHp)
         hp = s.hp.coerceIn(1, maxHp)
         maxShield = maxOf(s.maxShield, expectedMinMaxShield).coerceAtLeast(hero.baseShield)
@@ -612,17 +666,22 @@ class RoguelikeEngine(
             hitStopTimer = max(hitStopTimer, 0.08f)
             invulnTimer = max(invulnTimer, 0.58f)
             perfectDodgeBuffTimer = 2.5f
-            energy = (energy + 18).coerceAtMost(maxEnergy)
+            energy = (energy + 12).coerceAtMost(maxEnergy)
             skillCooldown = (skillCooldown - 1.5f).coerceAtLeast(0f)
             skill2Cooldown = (skill2Cooldown - 1.5f).coerceAtLeast(0f)
             triggerScreenFlash(0xFF00F0FF.toInt(), 0.28f)
             spawnBurst(originX, originY, 0xFF67E8F9.toInt(), 14)
             floatingTexts.add(FloatingText(originX, originY - 46f, text = "★ 极限闪避！", colorHex = 0xFF67E8F9.toInt(), isCrit = true, life = 0.95f))
-            showBanner("★ 极限闪避！蓝量+18 · 冷却-1.5s · 暴击率+25%")
+            showBanner("★ 极限闪避！蓝量+12 · 冷却-1.5s · 暴击率+25%")
             feedback?.onBulletParry()
         } else {
             spawnBurst(originX, originY, HeroCatalog.skinById(skinId).palette.glow, 10)
             feedback?.onDash()
+        }
+        if (relicDashBombTier > 0) {
+            val bombDmg = (34 * relicDashBombTier * totalAtkMultiplier()).toInt().coerceAtLeast(18)
+            damageEnemiesInRadius(originX, originY, 130f, bombDmg, 0xFF2DD4BF.toInt(), false)
+            hitImpacts.add(HitImpactFx(originX, originY, 0f, 130f, 0xFF2DD4BF.toInt(), true, 0.22f, 0.22f))
         }
         if (hasMobilityResonance()) {
             phantomBombs.add(PhantomBomb(originX, originY, 0.45f))
@@ -665,7 +724,7 @@ class RoguelikeEngine(
             return
         }
         energy -= manaCost
-        val effectiveCd = equippedSkill2.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.45f) * petCdrMult()
+        val effectiveCd = equippedSkill2.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.40f) * petCdrMult()
         skill2Cooldown = effectiveCd
         skillPoseTimer = 0.68f
         isUltimateSkillPose = true
@@ -1057,9 +1116,16 @@ class RoguelikeEngine(
                     return true
                 }
                 pendingSelectedRoute = prop.routeKind ?: RoomRouteKind.STANDARD
-                val available = EventAndAchievementCatalog.relics.shuffled(rng).take(3)
-                relicChoices = available
+                val defeatedOverlord = isOverlordFloor(floor)
+                isOverlordRelicChoice = defeatedOverlord
+                val pool = if (defeatedOverlord) {
+                    EventAndAchievementCatalog.overlordRelics
+                } else {
+                    EventAndAchievementCatalog.relics
+                }
+                relicChoices = pool.shuffled(rng).take(3)
                 isPaused = true
+                triggerAutoSave()
                 return true
             }
         }
@@ -1067,6 +1133,7 @@ class RoguelikeEngine(
     }
 
     fun pickUpWeapon(drop: GroundWeaponDrop) {
+        onWeaponDiscovered?.invoke(drop.weapon.template.id)
         if (weapons.size < maxBagSlots) {
             groundDrops.removeAll { it.id == drop.id }
             weapons.add(drop.weapon)
@@ -1204,6 +1271,7 @@ class RoguelikeEngine(
             activeWeaponIndex = insertAt.coerceIn(0, weapons.lastIndex)
             weaponSwapAnimTimer = 0.34f
             synthesesCount++
+            onWeaponDiscovered?.invoke(forged.template.id)
             score += if (forged.rarity == WeaponRarity.SUPREME) 5000L else 1200L
             spawnBurst(playerX, playerY, forged.rarity.color.toArgb(), if (forged.rarity == WeaponRarity.SUPREME) 44 else 30)
             addImpactShake(if (forged.rarity == WeaponRarity.SUPREME) 12f else 7.5f)
@@ -1266,15 +1334,18 @@ class RoguelikeEngine(
                 showBanner("终端超频：暴击率+7% 攻击速度+8% 魂晶+12")
             }
             EventOutcomeType.REFORGE_WEAPON -> {
+                if (gold >= 120) {
+                    gold -= 120
+                } else {
+                    val costHp = max(1, (hp * 0.18f).toInt())
+                    hp = (hp - costHp).coerceAtLeast(1)
+                    playerHurtFlash = 0.45f
+                }
                 val cur = activeWeapon
-                val extraAffix = WeaponAffix.entries.filter { it !in cur.affixes }.randomOrNull(rng)
-                val upgraded = cur.copy(
-                    upgradeLevel = cur.upgradeLevel + 1,
-                    affixes = if (extraAffix != null && cur.affixes.size < 3) cur.affixes + extraAffix else cur.affixes
-                )
+                val upgraded = cur.copy(upgradeLevel = cur.upgradeLevel + 1)
                 weapons[activeWeaponIndex] = upgraded
                 spawnBurst(playerX, playerY, 0xFFB366FF.toInt(), 24)
-                showBanner("淬炼完成：${upgraded.displayName}！")
+                showBanner("锻打完成：${upgraded.displayName}（强化+1）！")
             }
             EventOutcomeType.BUY_RELIC_BOOST -> {
                 eventAtkBonus += 0.08f
@@ -1324,17 +1395,23 @@ class RoguelikeEngine(
                 }
             }
             EventOutcomeType.TEMPER_SIGNATURE -> {
-                if (gold >= 120) gold -= 120
+                if (gold >= 240) {
+                    gold -= 240
+                } else {
+                    val costHp = max(1, (hp * 0.25f).toInt())
+                    hp = (hp - costHp).coerceAtLeast(1)
+                    playerHurtFlash = 0.5f
+                }
                 val sigIdx = weapons.indexOfFirst { it.isSignature }.takeIf { it >= 0 } ?: 0
                 val sig = weapons[sigIdx]
-                val extraAffix = WeaponAffix.entries.filter { it !in sig.affixes }.randomOrNull(rng)
+                val masteryGain = (sig.rarity.masteryCap * 0.30f).roundToInt().coerceAtLeast(1)
                 val upgraded = sig.copy(
-                    upgradeLevel = sig.upgradeLevel + 2,
-                    affixes = if (extraAffix != null && sig.affixes.size < 4) sig.affixes + extraAffix else sig.affixes
+                    upgradeLevel = sig.upgradeLevel + 1,
+                    forgeMastery = (sig.forgeMastery + masteryGain).coerceAtMost(sig.rarity.masteryCap)
                 )
                 weapons[sigIdx] = upgraded
                 spawnBurst(playerX, playerY, 0xFF00F0FF.toInt(), 26)
-                showBanner("星陨淬炼完成！${upgraded.displayName} 强化+2！")
+                showBanner("星陨淬炼完成！${upgraded.displayName} 强化+1，熟练度 +${masteryGain}！")
             }
             EventOutcomeType.SCHOLAR_STUDY -> {
                 if (rng.nextFloat() < 0.35f) {
@@ -1348,8 +1425,9 @@ class RoguelikeEngine(
                 } else {
                     maxEnergy += 30
                     energy = min(maxEnergy, energy + 30)
-                    relicEnergyRegenBonus += 0.15f
-                    showBanner("研习感悟：蓝量上限+30、蓝量回复速度+15%")
+                    eventEnergyRegenBonus += 0.12f
+                    relicEnergyRegenBonus += 0.12f
+                    showBanner("研习感悟：蓝量上限+30、蓝量回复速度+12%")
                 }
             }
             EventOutcomeType.MANA_WELLSPRING -> {
@@ -1361,17 +1439,18 @@ class RoguelikeEngine(
                 showBanner("星泉灌顶！蓝量上限+35，回满并重置技能冷却")
             }
             EventOutcomeType.SHADOW_CONTRACT -> {
-                eventAtkBonus += 0.22f
-                eventCritBonus += 0.12f
-                relicAtkBonus += 0.22f
-                relicCritBonus += 0.12f
+                eventAtkBonus += 0.16f
+                eventCritBonus += 0.08f
+                relicAtkBonus += 0.16f
+                relicCritBonus += 0.08f
                 cursedEnemyEnrage = true
                 spawnBurst(playerX, playerY, 0xFFFF2E63.toInt(), 24)
-                showBanner("契约生效！攻击力+22% 暴击率+12% · 怪物狂暴强化！")
+                showBanner("契约生效！攻击力+16% 暴击率+8% · 怪物狂暴强化！")
             }
             EventOutcomeType.MIRROR_RELIC -> {
-                val chosen = if (ownedRelics.isNotEmpty()) {
-                    ownedRelics[rng.nextInt(ownedRelics.size)]
+                val mirrorPool = ownedRelics.filter { !it.isOverlordBuff }
+                val chosen = if (mirrorPool.isNotEmpty()) {
+                    mirrorPool[rng.nextInt(mirrorPool.size)]
                 } else {
                     EventAndAchievementCatalog.relics[rng.nextInt(EventAndAchievementCatalog.relics.size)]
                 }
@@ -1380,48 +1459,97 @@ class RoguelikeEngine(
                 spawnBurst(playerX, playerY, 0xFFE879F9.toInt(), 24)
                 showBanner("双生镜映照！获得增益「${chosen.name}」")
             }
+            EventOutcomeType.UNLOCK_TEMP_BAG_SLOT_1 -> {
+                val before = tempBagSlots
+                tempBagSlots = (tempBagSlots + 1).coerceAtMost(com.example.data.PlayerControlSettings.MAX_TEMP_BAG_SLOTS)
+                if (tempBagSlots > before) {
+                    spawnBurst(playerX, playerY, 0xFF38BDF8.toInt(), 20)
+                    showBanner("✦ 次元折叠！本局临时背包 +1（现 ${permanentBagSlots}+${tempBagSlots} 格）")
+                } else {
+                    gold += 90
+                    showBanner("临时背包已达上限，改为赠予 +90 金币！")
+                }
+            }
+            EventOutcomeType.UNLOCK_TEMP_BAG_SLOT_2 -> {
+                val costHp = max(1, (hp * 0.25f).toInt())
+                hp = (hp - costHp).coerceAtLeast(1)
+                playerHurtFlash = 0.45f
+                val before = tempBagSlots
+                tempBagSlots = com.example.data.PlayerControlSettings.MAX_TEMP_BAG_SLOTS
+                if (tempBagSlots > before) {
+                    spawnBurst(playerX, playerY, 0xFFC084FC.toInt(), 26)
+                    showBanner("✦ 极限扩容！本局临时背包满额 ${permanentBagSlots}+${tempBagSlots} 格！")
+                } else {
+                    runShards += 35
+                    showBanner("临时背包已满额，返还 +35 魂晶！")
+                }
+            }
         }
         triggerAutoSave()
     }
 
-    private fun applyRelicModifier(relic: RoguelikeRelic, grantInstantHeal: Boolean) {
-        when (relic.effect) {
-            RelicEffectType.ATK_UP -> relicAtkBonus += relic.value
-            RelicEffectType.CRIT_UP -> relicCritBonus += relic.value
-            RelicEffectType.CRIT_DMG_UP -> relicCritDmgBonus += relic.value
-            RelicEffectType.FIRE_RATE_UP -> relicFireRateBonus += relic.value
+    private fun applySingleRelicEffect(effect: RelicEffectType, value: Float, grantInstantHeal: Boolean) {
+        when (effect) {
+            RelicEffectType.ATK_UP -> relicAtkBonus += value
+            RelicEffectType.CRIT_UP -> relicCritBonus += value
+            RelicEffectType.CRIT_DMG_UP -> relicCritDmgBonus += value
+            RelicEffectType.FIRE_RATE_UP -> relicFireRateBonus += value
             RelicEffectType.MAX_HP_UP -> {
                 if (grantInstantHeal) {
-                    maxHp += relic.value.toInt()
-                    hp = min(maxHp, hp + 20)
+                    maxHp += value.toInt()
+                    hp = min(maxHp, hp + if (value >= 50f) value.toInt() else 20)
                 }
             }
             RelicEffectType.SHIELD_REGEN_UP -> {
                 if (grantInstantHeal) {
-                    maxShield += relic.value.toInt()
+                    maxShield += value.toInt()
                     shield = maxShield
                 }
             }
-            RelicEffectType.MOVE_SPEED_UP -> relicMoveSpeedBonus += relic.value
-            RelicEffectType.SKILL_CDR_UP -> relicCdrBonus += relic.value
+            RelicEffectType.MOVE_SPEED_UP -> relicMoveSpeedBonus += value
+            RelicEffectType.SKILL_CDR_UP -> relicCdrBonus += value
             RelicEffectType.ENERGY_POOL_UP -> {
-                relicEnergyRegenBonus += 0.18f
+                relicEnergyRegenBonus += if (value >= 60f) 0.25f else 0.12f
                 if (grantInstantHeal) {
-                    maxEnergy += relic.value.toInt()
-                    energy = min(maxEnergy, energy + relic.value.toInt())
+                    maxEnergy += value.toInt()
+                    energy = min(maxEnergy, energy + value.toInt())
                 }
             }
-            RelicEffectType.DASH_CDR_UP -> relicDashCdrBonus = (relicDashCdrBonus + relic.value).coerceAtMost(0.55f)
-            RelicEffectType.FROST_PROC -> relicFrostProcChance = (relicFrostProcChance + relic.value).coerceAtMost(0.75f)
-            RelicEffectType.BURN_PROC -> relicBurnProcChance = (relicBurnProcChance + relic.value).coerceAtMost(0.75f)
-            RelicEffectType.LIGHTNING_CRIT_PROC -> relicLightningCritChance = (relicLightningCritChance + relic.value).coerceAtMost(0.85f)
-            RelicEffectType.VAMP_KILL -> relicVampPer6Kills += relic.value.toInt()
-            RelicEffectType.FIRST_STRIKE_DMG -> relicFirstStrikeBonus += relic.value
-            RelicEffectType.EXECUTE_DMG -> relicExecuteBonus += relic.value
-            RelicEffectType.BULLET_VELOCITY_UP -> relicBulletSpeedBonus += relic.value
-            RelicEffectType.GOLD_MAGNET -> relicGoldBonus += relic.value
-            RelicEffectType.SHIELD_SHOCKWAVE -> relicShieldShockwaveBonus += relic.value
-            RelicEffectType.PERIODIC_HOMING_MISSILE -> relicPeriodicHomingTier += relic.value.toInt()
+            RelicEffectType.DASH_CDR_UP -> relicDashCdrBonus = (relicDashCdrBonus + value).coerceAtMost(0.55f)
+            RelicEffectType.FROST_PROC -> relicFrostProcChance = (relicFrostProcChance + value).coerceAtMost(0.75f)
+            RelicEffectType.BURN_PROC -> relicBurnProcChance = (relicBurnProcChance + value).coerceAtMost(0.75f)
+            RelicEffectType.LIGHTNING_CRIT_PROC -> relicLightningCritChance = (relicLightningCritChance + value).coerceAtMost(0.85f)
+            RelicEffectType.VAMP_KILL -> relicVampPer6Kills += value.toInt()
+            RelicEffectType.FIRST_STRIKE_DMG -> relicFirstStrikeBonus += value
+            RelicEffectType.EXECUTE_DMG -> relicExecuteBonus += value
+            RelicEffectType.BULLET_VELOCITY_UP -> relicBulletSpeedBonus += value
+            RelicEffectType.GOLD_MAGNET -> relicGoldBonus += value
+            RelicEffectType.SHIELD_SHOCKWAVE -> relicShieldShockwaveBonus += value
+            RelicEffectType.PERIODIC_HOMING_MISSILE -> relicPeriodicHomingTier += value.toInt()
+            RelicEffectType.DAMAGE_REDUCTION_UP -> relicDamageReductionBonus = (relicDamageReductionBonus + value).coerceAtMost(0.35f)
+            RelicEffectType.BOSS_DMG_UP -> relicBossDmgBonus += value
+            RelicEffectType.SKILL_DMG_UP -> relicSkillDmgBonus += value
+            RelicEffectType.MULTISHOT_CHANCE -> relicMultishotChance = (relicMultishotChance + value).coerceAtMost(0.85f)
+            RelicEffectType.PIERCE_ALL_CHANCE -> relicPierceAllChance = (relicPierceAllChance + value).coerceAtMost(0.85f)
+            RelicEffectType.CRIT_SHIELD_REGEN -> relicCritShieldRegen += value.toInt()
+            RelicEffectType.CRIT_MANA_REGEN -> relicCritManaRegen += value.toInt()
+            RelicEffectType.KILL_SPEED_BURST -> relicKillSpeedBonus = (relicKillSpeedBonus + value).coerceAtMost(0.45f)
+            RelicEffectType.LOW_HP_BERSERK -> relicLowHpBerserkBonus += value
+            RelicEffectType.SHIELD_OVERCHARGE_DMG -> relicShieldOverchargeBonus += value
+            RelicEffectType.ELEMENTAL_DMG_UP -> relicElementalDmgBonus += value
+            RelicEffectType.VENOM_PROC -> relicVenomProcChance = (relicVenomProcChance + value).coerceAtMost(0.75f)
+            RelicEffectType.DASH_BOMB -> relicDashBombTier += value.toInt()
+            RelicEffectType.REVIVE_WARD -> if (grantInstantHeal) relicReviveWardCharges += value.toInt()
+            RelicEffectType.ENERGY_COST_REDUCTION -> relicEnergyCostReduction = (relicEnergyCostReduction + value).coerceAtMost(0.45f)
+            RelicEffectType.ELITE_SHARD_BONUS -> relicEliteShardBonus += value
+        }
+    }
+
+    private fun applyRelicModifier(relic: RoguelikeRelic, grantInstantHeal: Boolean) {
+        applySingleRelicEffect(relic.effect, relic.value, grantInstantHeal)
+        val sec = relic.secondaryEffect
+        if (sec != null && relic.secondaryValue != 0f) {
+            applySingleRelicEffect(sec, relic.secondaryValue, grantInstantHeal)
         }
     }
 
@@ -1430,10 +1558,11 @@ class RoguelikeEngine(
         gold -= relicRerollCost
         relicRerollUsed = true
         val prevIds = relicChoices.map { it.id }.toSet()
-        val freshPool = EventAndAchievementCatalog.relics.filter { it.id !in prevIds }
-        relicChoices = (if (freshPool.size >= 3) freshPool else EventAndAchievementCatalog.relics).shuffled(rng).take(3)
-        feedback?.onAffixReroll(hasGodRoll = false)
-        showBanner("✦ 已刷新增益选项！")
+        val pool = if (isOverlordRelicChoice) EventAndAchievementCatalog.overlordRelics else EventAndAchievementCatalog.relics
+        val freshPool = pool.filter { it.id !in prevIds }
+        relicChoices = (if (freshPool.size >= 3) freshPool else pool).shuffled(rng).take(3)
+        feedback?.onAffixReroll(hasGodRoll = isOverlordRelicChoice)
+        showBanner(if (isOverlordRelicChoice) "✦ 已刷新王座赐福选项！" else "✦ 已刷新增益选项！")
         triggerAutoSave()
         return true
     }
@@ -1441,26 +1570,32 @@ class RoguelikeEngine(
     fun skipRelicAndAdvanceFloor() {
         if (relicChoices.isEmpty()) return
         val wasUnknown = pendingSelectedRoute.isUnknown
-        gold += 80
+        gold += if (isOverlordRelicChoice) 180 else 80
         hp = min(maxHp, hp + (maxHp * 0.25f).roundToInt())
         relicChoices = emptyList()
+        isOverlordRelicChoice = false
         isPaused = false
         setupFloor(floor + 1)
         if (wasUnknown) {
             val reveal = bannerMessage.orEmpty()
-            showBanner(if (reveal.isNotBlank()) "$reveal · 放弃增益+80金" else "放弃增益，获得 +80金币 与 25% 血量补给！")
+            showBanner(if (reveal.isNotBlank()) "${reveal} · 放弃增益补给" else "放弃增益，获得金币与 25% 血量补给！")
         } else {
-            showBanner("放弃增益，获得 +80金币 与 25% 血量补给！")
+            showBanner("放弃增益，获得金币与 25% 血量补给！")
         }
         triggerAutoSave()
     }
 
     fun selectRelicAndAdvanceFloor(relic: RoguelikeRelic) {
+        if (relicChoices.isEmpty()) return
         ownedRelics.add(relic)
         applyRelicModifier(relic, grantInstantHeal = true)
         relicChoices = emptyList()
+        isOverlordRelicChoice = false
         isPaused = false
         setupFloor(floor + 1)
+        val floorBanner = bannerMessage.orEmpty()
+        val prefix = if (relic.isOverlordBuff) "♛ 已获王座赐福「${relic.name}」" else "已获得「${relic.name}」"
+        showBanner(if (floorBanner.isNotBlank()) "${prefix} · ${floorBanner}" else prefix)
         triggerAutoSave()
     }
 
@@ -1659,7 +1794,13 @@ class RoguelikeEngine(
         pet.y = playerY + 24f
         if (!resumeCleared && !isRestoring) {
             shield = maxShield
-            energy = min(maxEnergy, energy + 15)
+            energy = min(maxEnergy, energy + 10)
+            if (ownedRelics.any { it.effect == RelicEffectType.REVIVE_WARD || it.secondaryEffect == RelicEffectType.REVIVE_WARD }) {
+                relicReviveWardCharges = ownedRelics.sumOf { r ->
+                    (if (r.effect == RelicEffectType.REVIVE_WARD) r.value.toInt() else 0) +
+                        (if (r.secondaryEffect == RelicEffectType.REVIVE_WARD) r.secondaryValue.toInt() else 0)
+                }.coerceAtLeast(1)
+            }
         }
 
         buildProceduralMapGeometry(mapLayout)
@@ -1795,8 +1936,11 @@ class RoguelikeEngine(
         return ((1f - (floor - 1).coerceAtLeast(0) * 0.025f) * affixMult).coerceAtLeast(0.68f)
     }
 
-    private fun effectiveManaCost(baseCost: Int): Int =
-        if (floorAffix == FloorAffix.LOW_GRAVITY_MANA) (baseCost * 0.75f).roundToInt().coerceAtLeast(0) else baseCost
+    private fun effectiveManaCost(baseCost: Int): Int {
+        val affixMult = if (floorAffix == FloorAffix.LOW_GRAVITY_MANA) 0.75f else 1f
+        val relicMult = (1f - relicEnergyCostReduction).coerceAtLeast(0.55f)
+        return (baseCost * affixMult * relicMult).roundToInt().coerceAtLeast(0)
+    }
 
     private fun effectiveLuckBonus(): Float = meta.luckBonus + difficulty.luckBonus
 
@@ -1834,6 +1978,7 @@ class RoguelikeEngine(
             val overlordHp = (overlordBaseHp * hpScale).toInt()
             val overlordShield = (overlordHp * 0.30f).toInt()
             val bossPos = findClearPosNear(worldWidth * 0.5f, worldHeight * 0.22f, 54f)
+            onMonsterEncounter?.invoke(overlordKind)
             enemies.add(
                 EnemyEntity(
                     id = nextEntityId++,
@@ -1889,6 +2034,7 @@ class RoguelikeEngine(
             val bossHp = (bossBaseHp * hpScale).toInt()
             val bossShield = (bossHp * 0.24f).toInt()
             val bossPos = findClearPosNear(worldWidth * 0.5f, worldHeight * 0.22f, 46f)
+            onMonsterEncounter?.invoke(bossKind)
             enemies.add(
                 EnemyEntity(
                     id = nextEntityId++,
@@ -2043,6 +2189,7 @@ class RoguelikeEngine(
         spdScale: Float,
         elite: Boolean
     ) {
+        onMonsterEncounter?.invoke(kind)
         enemies.add(buildEnemyEntity(kind, x, y, hpScale, dmgScale, spdScale, elite))
     }
 
@@ -2312,9 +2459,9 @@ class RoguelikeEngine(
         if (shieldRegenDelay > 0f) {
             shieldRegenDelay -= dt
         } else if (shield < maxShield) {
-            val shieldRelicCount = ownedRelics.count { it.effect == RelicEffectType.SHIELD_REGEN_UP }
+            val shieldRelicCount = ownedRelics.count { it.effect == RelicEffectType.SHIELD_REGEN_UP || it.secondaryEffect == RelicEffectType.SHIELD_REGEN_UP }
             val defResMult = if (hasDefenseResonance()) 1.5f else 1f
-            shieldRegenCarry += dt * (10f + shieldRelicCount * 5f) * defResMult
+            shieldRegenCarry += dt * (10f + shieldRelicCount * 5f) * defResMult * (1f + meta.bonusShieldRegenPct)
             if (shieldRegenCarry >= 1f) {
                 val add = shieldRegenCarry.toInt()
                 shield = min(maxShield, shield + add)
@@ -2323,14 +2470,20 @@ class RoguelikeEngine(
         }
         if (energy < maxEnergy) {
             val petRegenMult = if (petSpec.abilityType == PetAbilityType.HOLY_HEAL_HYMN) {
-                1.18f + (resolvedPetLevel - 1) * 0.015f
+                1.10f + (resolvedPetLevel - 1) * 0.01f
             } else 1f
-            energyRegenCarry += dt * 2.0f * meta.energyRegenMult * (1f + relicEnergyRegenBonus) * petRegenMult
+            energyRegenCarry += dt * 1.0f * meta.energyRegenMult * (1f + relicEnergyRegenBonus) * petRegenMult
             if (energyRegenCarry >= 1f) {
                 val add = energyRegenCarry.toInt()
                 energy = min(maxEnergy, energy + add)
                 energyRegenCarry -= add
             }
+        }
+
+        if (killSpeedBurstTimer > 0f) killSpeedBurstTimer = max(0f, killSpeedBurstTimer - dt)
+        if (tempoRampTimer > 0f) {
+            tempoRampTimer = max(0f, tempoRampTimer - dt)
+            if (tempoRampTimer <= 0f) tempoRampStacks = 0
         }
 
         if (iceyaComboTimer > 0f) {
@@ -2508,8 +2661,9 @@ class RoguelikeEngine(
         }
         val skill2SpeedMult = if (isSkillActiveById("sk_sword_domain")) 1.26f else 1f
         val astralMult = if (astralSetBuffTimer > 0f) 1.15f else 1f
+        val killHasteMult = if (killSpeedBurstTimer > 0f) 1f + relicKillSpeedBonus else 1f
         val skillMoveMult = 1f + if (skillMoveSpeedBuffTimer > 0f) skillMoveSpeedBuffPct else 0f
-        val maxSpd = hero.moveSpeed * meta.moveSpeedMult * (1f + relicMoveSpeedBonus) * terrainMult * skill2SpeedMult * astralMult * skillMoveMult
+        val maxSpd = hero.moveSpeed * meta.moveSpeedMult * (1f + relicMoveSpeedBonus) * terrainMult * skill2SpeedMult * astralMult * killHasteMult * skillMoveMult
 
         // Center-rest deadzone (~8dp center zone): dragging stick to center OR releasing immediately stops the hero
         val centerDeadzone = 0.20f
@@ -2657,8 +2811,8 @@ class RoguelikeEngine(
         if (traj == WeaponTrajectory.CHARGE_BEAM && isManualAiming && !aimInCancelZone) {
             val awakeBranch = if (wpn.isSignature) wpn.awakeningBranch else 0
             val chargeDuration = when {
-                wpn.template.id == "wpn_seraph_harp_lance" && awakeBranch == 1 -> 0.82f / 1.45f
-                wpn.template.id == "wpn_seraph_harp_lance" -> 0.76f
+                wpn.template.signatureHeroId == "seraphina" && awakeBranch == 1 -> 0.82f / 1.45f
+                wpn.template.signatureHeroId == "seraphina" -> 0.76f
                 else -> 0.82f
             }
             chargeRatio = (chargeRatio + dt / chargeDuration).coerceIn(0f, 1f)
@@ -2743,17 +2897,19 @@ class RoguelikeEngine(
         energy -= cost
 
         val awakeBranch = if (wpn.isSignature) wpn.awakeningBranch else 0
-        val luminaFastAwake = wpn.template.id == "wpn_crimson_pistols" && awakeBranch == 1
-        val novaSplitAwake = wpn.template.id == "wpn_astral_staff" && awakeBranch == 1
-        val iceyaTwinAwake = wpn.template.id == "wpn_pulse_katana" && awakeBranch == 1
-        val iceyaArmorAwake = wpn.template.id == "wpn_pulse_katana" && awakeBranch == 2
-        val lilithStormAwake = wpn.template.id == "wpn_shadow_scythe" && awakeBranch == 1
-        val lilithBloodAwake = wpn.template.id == "wpn_shadow_scythe" && awakeBranch == 2
-        val kurohaFanAwake = wpn.template.id == "wpn_thunder_kunai" && awakeBranch == 1
-        val seraphFastAwake = wpn.template.id == "wpn_seraph_harp_lance" && awakeBranch == 1
-        val seraphJudgeAwake = wpn.template.id == "wpn_seraph_harp_lance" && awakeBranch == 2
+        val sigHero = wpn.template.signatureHeroId
+        val supremePassive = wpn.template.supremePassive
+        val luminaFastAwake = sigHero == "lumina" && awakeBranch == 1
+        val novaSplitAwake = sigHero == "nova" && awakeBranch == 1
+        val iceyaTwinAwake = sigHero == "iceya" && awakeBranch == 1
+        val iceyaArmorAwake = sigHero == "iceya" && awakeBranch == 2
+        val lilithStormAwake = sigHero == "lilith" && awakeBranch == 1
+        val lilithBloodAwake = sigHero == "lilith" && awakeBranch == 2
+        val kurohaFanAwake = sigHero == "kuroha" && awakeBranch == 1
+        val seraphFastAwake = sigHero == "seraphina" && awakeBranch == 1
+        val seraphJudgeAwake = sigHero == "seraphina" && awakeBranch == 2
 
-        val isLuminaPistols = wpn.template.id == "wpn_crimson_pistols"
+        val isLuminaPistols = sigHero == "lumina"
         if (isLuminaPistols) {
             luminaOverheatStacks = (luminaOverheatStacks + 1).coerceAtMost(10)
             luminaOverheatTimer = 2.0f
@@ -2761,11 +2917,13 @@ class RoguelikeEngine(
             luminaShotCycle++
         }
         val luminaOverheatBonus = if (isLuminaPistols) min(0.22f, luminaOverheatStacks * 0.025f) else 0f
+        val tempoBonus = if (WeaponAffix.TEMPO_RAMP in wpn.affixes) (tempoRampStacks * 0.02f).coerceAtMost(0.20f) else 0f
 
         val rateMult = (
             meta.fireRateMult *
                 (1f + relicFireRateBonus +
                     luminaOverheatBonus +
+                    tempoBonus +
                     (if (overdrive) 0.65f else 0f) +
                     (if (skillFireRateBuffTimer > 0f) skillFireRateBuffPct else 0f) +
                     (if (isSkillActiveById("sk_sword_domain")) 0.28f else 0f) +
@@ -2774,13 +2932,15 @@ class RoguelikeEngine(
             ).coerceAtLeast(0.5f)
         fireCooldown = (wpn.effectiveFireInterval / rateMult).coerceAtLeast(0.085f)
 
+        val bonusRelicShot = if (relicMultishotChance > 0f && rng.nextFloat() < relicMultishotChance) 1 else 0
         val count = wpn.effectiveProjectileCount +
+            bonusRelicShot +
             (if (overdrive || isSkillActiveById("sk_lumina_ammo_overdrive")) 1 else 0) +
             (if (luminaFastAwake) 1 else 0) +
             (if (novaSplitAwake) 2 else 0) +
             (if (kurohaFanAwake) 2 else 0)
         val spreadRad = Math.toRadians(wpn.template.spreadDeg.toDouble()).toFloat()
-        val isSeraphLance = wpn.template.id == "wpn_seraph_harp_lance"
+        val isSeraphLance = sigHero == "seraphina"
         val isSeraphCharged = isSeraphLance && chargeAmt >= 0.85f
         val chargeDmgScale = when {
             isSeraphCharged -> 2.15f * (if (seraphJudgeAwake) 1.35f else 1f)
@@ -2794,8 +2954,8 @@ class RoguelikeEngine(
         }
         val dmgBase = (wpn.effectiveDamage * totalAtkMultiplier() * chargeDmgScale * awakeDmgMult).toInt().coerceAtLeast(1)
         val isMelee = traj == WeaponTrajectory.MELEE_CLEAVE
-        val isIceyaKatana = wpn.template.id == "wpn_pulse_katana"
-        val isLilithScythe = wpn.template.id == "wpn_shadow_scythe"
+        val isIceyaKatana = sigHero == "iceya"
+        val isLilithScythe = sigHero == "lilith"
         var iceyaIaidoTriggered = false
 
         // Tactile recoil & directional camera punch on every attack
@@ -3004,8 +3164,8 @@ class RoguelikeEngine(
                 )
             }
             traj == WeaponTrajectory.CURVED_WAVE -> {
-                val isBoomerang = wpn.template.id == "wpn_neon_chakram"
-                val isNovaStaff = wpn.template.id == "wpn_astral_staff"
+                val isBoomerang = wpn.template.id == "wpn_neon_chakram" || wpn.template.name.contains("轮")
+                val isNovaStaff = wpn.template.signatureHeroId == "nova"
                 for (i in 0 until count) {
                     val offset = if (count <= 1) 0f else (i.toFloat() / (count - 1).toFloat() - 0.5f) * spreadRad
                     val angle = playerAimAngle + offset
@@ -3071,7 +3231,7 @@ class RoguelikeEngine(
             }
             else -> {
                 val autoHoming = traj == WeaponTrajectory.HOMING_SEEKER
-                val isKurohaKunai = wpn.template.id == "wpn_thunder_kunai"
+                val isKurohaKunai = wpn.template.signatureHeroId == "kuroha"
                 for (i in 0 until count) {
                     val offset = if (count <= 1) 0f else (i.toFloat() / (count - 1).toFloat() - 0.5f) * spreadRad
                     val angle = playerAimAngle + offset + (rng.nextFloat() - 0.5f) * 0.035f
@@ -3123,7 +3283,42 @@ class RoguelikeEngine(
 
         // Balanced periodic homing micro-missile relic (every 3rd attack) + Lumina Branch 2 awakening
         attackShotsCounter++
-        if (wpn.template.id == "wpn_crimson_pistols" && awakeBranch == 2 && attackShotsCounter % 2 == 0) {
+        if (supremePassive == SupremeWeaponPassive.DIMENSIONAL_RIFT_SLASH) {
+            projectiles.removeAll { !it.fromPlayer && hypot(it.x - playerX, it.y - playerY) <= 130f }
+            for (side in floatArrayOf(-0.22f, 0.22f)) {
+                val wa = playerAimAngle + side
+                projectiles.add(
+                    Projectile(
+                        x = playerX + cos(wa) * 24f, y = playerY + sin(wa) * 24f,
+                        vx = cos(wa) * 900f, vy = sin(wa) * 900f,
+                        radius = 16f, damage = (dmgBase * 0.85f).toInt().coerceAtLeast(16),
+                        fromPlayer = true, colorHex = 0xFFFFE066.toInt(), life = 0.65f,
+                        piercing = true, crit = true, visualKind = BulletVisualKind.SWORD_WAVE
+                    )
+                )
+            }
+        }
+        if (supremePassive == SupremeWeaponPassive.INFINITE_NOVA_VOLLEY) {
+            for (side in floatArrayOf(-0.32f, 0.32f)) {
+                val wa = playerAimAngle + side
+                projectiles.add(
+                    Projectile(
+                        x = playerX + cos(wa) * 20f, y = playerY + sin(wa) * 20f,
+                        vx = cos(wa) * 760f, vy = sin(wa) * 760f,
+                        radius = 10f, damage = (dmgBase * 0.72f).toInt().coerceAtLeast(14),
+                        fromPlayer = true, colorHex = 0xFFFFE066.toInt(), life = 1.15f,
+                        homing = true, motionKind = ProjectileMotionKind.HOMING,
+                        visualKind = BulletVisualKind.HOMING_MISSILE
+                    )
+                )
+            }
+        }
+        if (supremePassive == SupremeWeaponPassive.TITAN_WORLD_BREAKER) {
+            projectiles.removeAll { !it.fromPlayer && hypot(it.x - playerX, it.y - playerY) <= 145f }
+            damageEnemiesInRadius(playerX, playerY, 115f, (dmgBase * 0.55f).toInt().coerceAtLeast(14), 0xFFFFE066.toInt(), false)
+            hitImpacts.add(HitImpactFx(playerX, playerY, 0f, 115f, 0xFFFFE066.toInt(), true, 0.24f, 0.24f))
+        }
+        if (wpn.template.signatureHeroId == "lumina" && awakeBranch == 2 && attackShotsCounter % 2 == 0) {
             val missileDmg = (dmgBase * 0.90f).toInt().coerceAtLeast(14)
             projectiles.add(
                 Projectile(
@@ -3144,7 +3339,8 @@ class RoguelikeEngine(
             )
         }
         if (relicPeriodicHomingTier > 0 && attackShotsCounter % 3 == 0) {
-            val missileDmg = (dmgBase * 0.55f).toInt().coerceAtLeast(10)
+            val roll = resolveCritRoll(totalCritRateFor(wpn.affixes), baseCritDamageMult())
+            val missileDmg = ((dmgBase * 0.55f) * if (roll.first) roll.second else 1f).toInt().coerceAtLeast(10)
             repeat(relicPeriodicHomingTier.coerceAtMost(3)) { mIdx ->
                 val mAngle = playerAimAngle + (if (mIdx % 2 == 0) 0.45f else -0.45f)
                 projectiles.add(
@@ -3153,13 +3349,16 @@ class RoguelikeEngine(
                         y = playerY + sin(mAngle) * 18f,
                         vx = cos(mAngle) * 520f,
                         vy = sin(mAngle) * 520f,
-                        radius = 6.5f,
+                        radius = 7.5f,
                         damage = missileDmg,
                         fromPlayer = true,
                         colorHex = 0xFF00F0FF.toInt(),
                         life = 1.25f,
                         homing = true,
-                        motionKind = ProjectileMotionKind.HOMING
+                        crit = roll.first,
+                        overcritTier = roll.third,
+                        motionKind = ProjectileMotionKind.HOMING,
+                        visualKind = BulletVisualKind.HOMING_MISSILE
                     )
                 )
             }
@@ -3191,7 +3390,7 @@ class RoguelikeEngine(
         signatureTag: SignatureSpecialTag = SignatureSpecialTag.NONE,
         bouncesRemaining: Int = 0
     ) {
-        val critRoll = resolveCritRoll(totalCritRateFor(affixes), totalCritDamageMult(), forceCrit)
+        val critRoll = resolveCritRoll(totalCritRateFor(affixes), baseCritDamageMult(), forceCrit)
         val isCrit = critRoll.first
         val finalDmg = if (isCrit) (damage * critRoll.second).toInt() else damage
         val overcritTier = critRoll.third
@@ -3204,12 +3403,12 @@ class RoguelikeEngine(
             else -> 7.5f
         }
         val extraFrost = (if ("frost_star" in meta.activeSetFourPieceIds) 0.20f else 0f) +
-            (if (activeWeapon.isSignature && activeWeapon.template.id == "wpn_astral_staff" && activeWeapon.awakeningBranch == 1) 0.28f else 0f)
+            (if (activeWeapon.isSignature && activeWeapon.template.signatureHeroId == "nova" && activeWeapon.awakeningBranch == 1) 0.28f else 0f)
         val frostProc = triElem || WeaponAffix.FROSTBITE in affixes ||
             ((relicFrostProcChance + extraFrost) > 0f && rng.nextFloat() < (relicFrostProcChance + extraFrost).coerceAtMost(0.95f))
         val burnProc = triElem || WeaponAffix.IGNITE in affixes || (relicBurnProcChance > 0f && rng.nextFloat() < relicBurnProcChance)
-        val novaChainAwake = activeWeapon.isSignature && activeWeapon.template.id == "wpn_astral_staff" && activeWeapon.awakeningBranch == 2
-        val novaSplitAwake = activeWeapon.isSignature && activeWeapon.template.id == "wpn_astral_staff" && activeWeapon.awakeningBranch == 1
+        val novaChainAwake = activeWeapon.isSignature && activeWeapon.template.signatureHeroId == "nova" && activeWeapon.awakeningBranch == 2
+        val novaSplitAwake = activeWeapon.isSignature && activeWeapon.template.signatureHeroId == "nova" && activeWeapon.awakeningBranch == 1
         val sx = playerX + cos(angle) * 22f
         val sy = playerY + sin(angle) * 22f
         val tpl = activeWeapon.template
@@ -3218,17 +3417,24 @@ class RoguelikeEngine(
             motionKind == ProjectileMotionKind.TERRAIN_CRYSTAL -> BulletVisualKind.CRYSTAL_ORB
             motionKind == ProjectileMotionKind.BOOMERANG -> BulletVisualKind.NEON_CHAKRAM
             isLaser -> BulletVisualKind.RAIL_LANCE
-            tpl.id == "wpn_shadow_shuriken" || tpl.id == "wpn_thunder_kunai" -> BulletVisualKind.SHURIKEN_STAR
-            tpl.id == "wpn_seraph_harp_lance" -> BulletVisualKind.RAIL_LANCE
-            tpl.id == "wpn_frost_shotgun" || tpl.id == "wpn_starlight_crossbow" || tpl.id == "wpn_mythic_frost_storm" -> BulletVisualKind.CRYSTAL_ARROW
-            tpl.id == "wpn_thunder_scepter" -> BulletVisualKind.LIGHTNING_SPEAR
+            tpl.id == "wpn_shadow_shuriken" || tpl.signatureHeroId == "kuroha" -> BulletVisualKind.SHURIKEN_STAR
+            tpl.signatureHeroId == "seraphina" -> BulletVisualKind.RAIL_LANCE
+            tpl.id == "wpn_frost_shotgun" || tpl.id == "wpn_starlight_crossbow" || tpl.id == "wpn_mythic_frost_storm" || tpl.name.contains("弓") || tpl.name.contains("弩") -> BulletVisualKind.CRYSTAL_ARROW
+            tpl.id == "wpn_thunder_scepter" || tpl.name.contains("戟") -> BulletVisualKind.LIGHTNING_SPEAR
             tpl.type == WeaponType.BLADE || tpl.type == WeaponType.SCYTHE -> BulletVisualKind.SWORD_WAVE
             tpl.type == WeaponType.STAFF -> BulletVisualKind.ARCANE_STAR
             motionKind == ProjectileMotionKind.HOMING -> BulletVisualKind.HOMING_MISSILE
             else -> BulletVisualKind.PLASMA_BOLT
         }
-        val isNovaStaff = tpl.id == "wpn_astral_staff"
-        val isKurohaKunai = tpl.id == "wpn_thunder_kunai"
+        val isNovaStaff = tpl.signatureHeroId == "nova"
+        val isKurohaKunai = tpl.signatureHeroId == "kuroha"
+        val supremePierce = tpl.supremePassive == SupremeWeaponPassive.THUNDER_SAKURA_STORM ||
+            tpl.supremePassive == SupremeWeaponPassive.HEAVENLY_JUDGMENT_RAY
+        val relicPierce = relicPierceAllChance > 0f && rng.nextFloat() < relicPierceAllChance
+        val hasRicochet = WeaponAffix.RICOCHET in affixes
+        val finalMotion = if (hasRicochet && motionKind == ProjectileMotionKind.LINEAR) ProjectileMotionKind.WALL_BOUNCE else motionKind
+        val finalBounces = max(bouncesRemaining, if (hasRicochet) 1 else 0)
+        val finalExplosion = if (explosionRadius > 0f) explosionRadius else if (WeaponAffix.EXPLOSIVE in affixes) 68f else 0f
         projectiles.add(
             Projectile(
                 x = sx,
@@ -3238,10 +3444,10 @@ class RoguelikeEngine(
                 radius = baseRadius + bonusRadius,
                 damage = finalDmg,
                 fromPlayer = true,
-                colorHex = colorHex,
+                colorHex = if (tpl.baseRarity == WeaponRarity.SUPREME) 0xFFFFE066.toInt() else colorHex,
                 life = life,
                 maxLife = life,
-                piercing = isLaser || isKurohaKunai || motionKind == ProjectileMotionKind.BOOMERANG || WeaponAffix.PIERCING in affixes,
+                piercing = isLaser || isKurohaKunai || supremePierce || relicPierce || motionKind == ProjectileMotionKind.BOOMERANG || WeaponAffix.PIERCING in affixes,
                 homing = novaSplitAwake || isNovaStaff || motionKind == ProjectileMotionKind.HOMING || WeaponAffix.HOMING in affixes,
                 frost = frostProc,
                 ignite = burnProc,
@@ -3250,16 +3456,16 @@ class RoguelikeEngine(
                 vampiric = WeaponAffix.VAMPIRIC in affixes || isVampiricSkillActive(),
                 executioner = WeaponAffix.EXECUTIONER in affixes,
                 isLaser = isLaser,
-                motionKind = motionKind,
+                motionKind = finalMotion,
                 startX = sx,
                 startY = sy,
                 targetX = targetX,
                 targetY = targetY,
                 wavePhase = wavePhase,
                 waveAmplitude = waveAmplitude,
-                explosionRadius = explosionRadius,
+                explosionRadius = finalExplosion,
                 visualKind = visualKind,
-                bouncesRemaining = bouncesRemaining,
+                bouncesRemaining = finalBounces,
                 overcritTier = overcritTier,
                 signatureTag = signatureTag
             )
@@ -3339,7 +3545,7 @@ class RoguelikeEngine(
             if (pet.interceptShieldTimer <= 0f) {
                 pet.interceptShieldTimer = (12f - (pet.level - 1) * 0.4f).coerceAtLeast(6.5f)
                 val shieldGain = (maxShield * 0.08f).roundToInt().coerceAtLeast(4)
-                val manaGain = if (pet.level >= 5) 8 else 6
+                val manaGain = if (pet.level >= 5) 5 else 4
                 shield = min(maxShield, shield + shieldGain)
                 energy = min(maxEnergy, energy + manaGain)
                 spawnBurst(playerX, playerY, 0xFFFFD166.toInt(), 12)
@@ -3563,10 +3769,23 @@ class RoguelikeEngine(
                 e.burnTickTimer -= dt
                 if (e.burnTickTimer <= 0f && e.invulnTimer <= 0f) {
                     e.burnTickTimer = 0.45f
-                    val burnDmg = (8 + floor * 3)
+                    val elemMult = 1f + relicElementalDmgBonus + meta.bonusElementalDmgPct
+                    val burnDmg = ((8 + floor * 3) * elemMult).roundToInt()
                     e.hp -= burnDmg
                     e.hitFlashTimer = 0.05f
                     floatingTexts.add(FloatingText(e.x, e.y - e.radius, text = "$burnDmg", colorHex = 0xFFFF7A45.toInt(), isCrit = false, life = 0.55f))
+                }
+            }
+            if (e.venomTimer > 0f) {
+                e.venomTimer -= dt
+                e.venomTickTimer -= dt
+                if (e.venomTickTimer <= 0f && e.invulnTimer <= 0f) {
+                    e.venomTickTimer = 0.55f
+                    val elemMult = 1f + relicElementalDmgBonus + meta.bonusElementalDmgPct
+                    val venomDmg = ((7 + floor * 3) * elemMult).roundToInt()
+                    e.hp -= venomDmg
+                    e.hitFlashTimer = 0.04f
+                    floatingTexts.add(FloatingText(e.x, e.y - e.radius, text = "$venomDmg", colorHex = 0xFF4ADE80.toInt(), isCrit = false, life = 0.50f))
                 }
             }
 
@@ -5591,7 +5810,7 @@ class RoguelikeEngine(
                             }
                             SignatureSpecialTag.NOVA_STAR_MARK -> {
                                 enemy.starMarks++
-                                val threshold = if (activeWeapon.isSignature && activeWeapon.template.id == "wpn_astral_staff" && activeWeapon.awakeningBranch == 2) 2 else 3
+                                val threshold = if (activeWeapon.isSignature && activeWeapon.template.signatureHeroId == "nova" && activeWeapon.awakeningBranch == 2) 2 else 3
                                 if (enemy.starMarks >= threshold) {
                                     enemy.starMarks = 0
                                     val meteorDmg = (dmg * 1.35f).toInt().coerceAtLeast(18)
@@ -5616,7 +5835,7 @@ class RoguelikeEngine(
                             }
                             SignatureSpecialTag.KUROHA_THUNDER_KUNAI -> {
                                 enemy.thunderMarks++
-                                val kurohaBranch2 = activeWeapon.isSignature && activeWeapon.template.id == "wpn_thunder_kunai" && activeWeapon.awakeningBranch == 2
+                                val kurohaBranch2 = activeWeapon.isSignature && activeWeapon.template.signatureHeroId == "kuroha" && activeWeapon.awakeningBranch == 2
                                 val threshold = if (kurohaBranch2) 3 else 4
                                 if (enemy.thunderMarks >= threshold) {
                                     enemy.thunderMarks = 0
@@ -5637,12 +5856,68 @@ class RoguelikeEngine(
                                     hitImpacts.add(HitImpactFx(enemy.x, enemy.y, 0f, 96f, 0xFFFFD166.toInt(), true, 0.26f, 0.26f))
                                     damageEnemiesInRadius(enemy.x, enemy.y, 96f, (dmg * 0.45f).toInt().coerceAtLeast(12), 0xFFFFD166.toInt(), false)
                                 }
-                                if (activeWeapon.isSignature && activeWeapon.template.id == "wpn_seraph_harp_lance" && activeWeapon.awakeningBranch == 2) {
+                                if (activeWeapon.isSignature && activeWeapon.template.signatureHeroId == "seraphina" && activeWeapon.awakeningBranch == 2) {
                                     enemy.vulnerableTimer = max(enemy.vulnerableTimer, 4.0f)
                                     enemy.vulnerablePct = max(enemy.vulnerablePct, 0.25f)
                                 }
                             }
                             SignatureSpecialTag.NONE -> Unit
+                        }
+                        if (WeaponAffix.EXPLOSIVE in activeWeapon.affixes && p.explosionRadius <= 72f && p.motionKind != ProjectileMotionKind.LOB_ARC) {
+                            damageEnemiesInRadius(p.x, p.y, 68f, (dmg * 0.35f).toInt().coerceAtLeast(6), 0xFFF97316.toInt(), false)
+                            hitImpacts.add(HitImpactFx(p.x, p.y, 0f, 68f, 0xFFF97316.toInt(), false, 0.16f, 0.16f))
+                        }
+                        if (!p.splitTriggered && (WeaponAffix.SPLIT_BURST in activeWeapon.affixes || activeWeapon.template.supremePassive == SupremeWeaponPassive.DAWN_NOVA_BARRAGE)) {
+                            p.splitTriggered = true
+                            val shardCount = if (activeWeapon.template.supremePassive == SupremeWeaponPassive.DAWN_NOVA_BARRAGE) 2 else 1
+                            repeat(shardCount) { idx ->
+                                val sa = hitAngle + if (idx == 0) 0.55f else -0.55f
+                                pendingChildProjectiles.add(
+                                    Projectile(
+                                        x = p.x, y = p.y,
+                                        vx = cos(sa) * 580f, vy = sin(sa) * 580f,
+                                        radius = 6.5f, damage = (dmg * 0.38f).toInt().coerceAtLeast(6),
+                                        fromPlayer = true, colorHex = 0xFFA78BFA.toInt(),
+                                        life = 0.72f, homing = true, hitIds = mutableSetOf(enemy.id),
+                                        motionKind = ProjectileMotionKind.HOMING,
+                                        visualKind = BulletVisualKind.ARCANE_STAR
+                                    )
+                                )
+                            }
+                        }
+                        if (WeaponAffix.GRAVITY_PULL in activeWeapon.affixes || activeWeapon.template.supremePassive == SupremeWeaponPassive.CELESTIAL_COMET_FALL || activeWeapon.template.supremePassive == SupremeWeaponPassive.VOID_SINGULARITY_ORB) {
+                            val pullR = if (activeWeapon.template.supremePassive != null) 120f else 85f
+                            for (other in enemies) {
+                                if (other.hp <= 0 || other.isBoss || other.id == enemy.id) continue
+                                val od = hypot(other.x - p.x, other.y - p.y)
+                                if (od in 18f..pullR) {
+                                    val px = (p.x - other.x) / od * 16f
+                                    val py = (p.y - other.y) / od * 16f
+                                    if (!collidesObstacle(other.x + px, other.y + py, other.radius * 0.8f)) {
+                                        other.x += px
+                                        other.y += py
+                                    }
+                                }
+                            }
+                            if (activeWeapon.template.supremePassive == SupremeWeaponPassive.VOID_SINGULARITY_ORB) {
+                                triggerChainLightning(enemy, (dmg * 0.40f).toInt().coerceAtLeast(10))
+                            }
+                            if (activeWeapon.template.supremePassive == SupremeWeaponPassive.CELESTIAL_COMET_FALL) {
+                                enemy.burnTimer = max(enemy.burnTimer, 3.0f)
+                                if (enemy.burnTickTimer <= 0f) enemy.burnTickTimer = 0.35f
+                            }
+                        }
+                        if (activeWeapon.template.supremePassive == SupremeWeaponPassive.AKASHIC_PRISM_NOVA) {
+                            enemy.starMarks++
+                            if (enemy.starMarks >= 3) {
+                                enemy.starMarks = 0
+                                damageEnemiesInRadius(enemy.x, enemy.y, 120f, (dmg * 1.1f).toInt().coerceAtLeast(18), 0xFFFFE066.toInt(), true, chainLightning = true)
+                                hitImpacts.add(HitImpactFx(enemy.x, enemy.y, 0f, 120f, 0xFFFFE066.toInt(), true, 0.28f, 0.28f))
+                            }
+                        }
+                        if (activeWeapon.template.supremePassive == SupremeWeaponPassive.HEAVENLY_JUDGMENT_RAY) {
+                            enemy.vulnerableTimer = max(enemy.vulnerableTimer, 4.0f)
+                            enemy.vulnerablePct = max(enemy.vulnerablePct, 0.25f)
                         }
                         if (!p.piercing) {
                             iter.remove()
@@ -5812,9 +6087,9 @@ class RoguelikeEngine(
 
     private fun damageEnemiesInCone(cx: Float, cy: Float, aimAngle: Float, radius: Float, dmg: Int, affixes: List<WeaponAffix>, colorHex: Int) {
         val critChance = totalCritRateFor(affixes)
-        val critMult = totalCritDamageMult()
+        val critMult = baseCritDamageMult()
         val triElem = skillTriElementTimer > 0f
-        val iceyaArmorAwake = activeWeapon.isSignature && activeWeapon.template.id == "wpn_pulse_katana" && activeWeapon.awakeningBranch == 2
+        val iceyaArmorAwake = activeWeapon.isSignature && activeWeapon.template.signatureHeroId == "iceya" && activeWeapon.awakeningBranch == 2
         val extraFrost = if ("frost_star" in meta.activeSetFourPieceIds) 0.20f else 0f
         var hitAny = false
         for (e in enemies.toList()) {
@@ -5885,9 +6160,33 @@ class RoguelikeEngine(
         if (relicFirstStrikeBonus > 0f && enemy.hp == enemy.maxHp) {
             finalDmg = (finalDmg * (1f + relicFirstStrikeBonus)).toInt()
         }
+        if (WeaponAffix.FIRST_BLOOD in activeWeapon.affixes && enemy.hp == enemy.maxHp) {
+            finalDmg = (finalDmg * 1.28f).toInt()
+        }
+        val bossBonus = relicBossDmgBonus + meta.bonusBossDmgPct + (if (WeaponAffix.BOSS_SLAYER in activeWeapon.affixes) 0.22f else 0f)
+        if (bossBonus > 0f && (enemy.isBoss || enemy.isElite)) {
+            finalDmg = (finalDmg * (1f + bossBonus)).toInt()
+        }
         val totalExecute = relicExecuteBonus + meta.bonusExecuteDamage
         if (totalExecute > 0f && enemy.hp < enemy.maxHp * 0.35f) {
             finalDmg = (finalDmg * (1f + totalExecute)).toInt()
+        }
+        if (activeWeapon.template.supremePassive == SupremeWeaponPassive.ABYSSAL_ECLIPSE_REAP && enemy.hp < enemy.maxHp * 0.35f) {
+            finalDmg = (finalDmg * 1.30f).toInt()
+            hp = min(maxHp, hp + 3)
+            shield = min(maxShield, shield + 3)
+        }
+        if (WeaponAffix.ARMOR_SHRED in activeWeapon.affixes) {
+            enemy.vulnerableTimer = max(enemy.vulnerableTimer, 3.5f)
+            enemy.vulnerablePct = max(enemy.vulnerablePct, 0.15f)
+        }
+        if (WeaponAffix.VENOM in activeWeapon.affixes || (relicVenomProcChance > 0f && rng.nextFloat() < relicVenomProcChance)) {
+            enemy.venomTimer = max(enemy.venomTimer, 3.2f)
+            if (enemy.venomTickTimer <= 0f) enemy.venomTickTimer = 0.45f
+        }
+        if (WeaponAffix.TEMPO_RAMP in activeWeapon.affixes) {
+            tempoRampStacks = (tempoRampStacks + 1).coerceAtMost(10)
+            tempoRampTimer = 2.6f
         }
 
         // Shield Juggernaut / Iron Juggernaut frontal tower shield reduces non-piercing frontal hits by 55%
@@ -5967,16 +6266,40 @@ class RoguelikeEngine(
             enemy.burnTimer = 3.0f
             enemy.burnTickTimer = 0.35f
         }
-        val lilithBloodAwake = activeWeapon.isSignature && activeWeapon.template.id == "wpn_shadow_scythe" && activeWeapon.awakeningBranch == 2
+        val lilithBloodAwake = activeWeapon.isSignature && activeWeapon.template.signatureHeroId == "lilith" && activeWeapon.awakeningBranch == 2
         if (isCrit && (vampiric || lilithBloodAwake)) {
             hp = min(maxHp, hp + if (lilithBloodAwake) 4 else 2)
         }
-        if (isCrit && activeWeapon.isSignature && activeWeapon.template.id == "wpn_crimson_pistols" && activeWeapon.awakeningBranch == 1) {
+        if (isCrit && (relicCritShieldRegen > 0 || WeaponAffix.SHIELD_LEECH in activeWeapon.affixes)) {
+            shield = min(maxShield, shield + relicCritShieldRegen + if (WeaponAffix.SHIELD_LEECH in activeWeapon.affixes) 3 else 0)
+        }
+        if (isCrit && relicCritManaRegen > 0) {
+            energy = min(maxEnergy, energy + relicCritManaRegen)
+        }
+        if (isCrit && activeWeapon.template.supremePassive == SupremeWeaponPassive.HYPERION_STARFIRE) {
+            shield = min(maxShield, shield + 4)
+            hitImpacts.add(HitImpactFx(enemy.x, enemy.y, 0f, 82f, 0xFFFFE066.toInt(), true, 0.22f, 0.22f))
+            damageEnemiesInRadius(enemy.x, enemy.y, 82f, (finalDmg * 0.35f).toInt().coerceAtLeast(10), 0xFFFFE066.toInt(), false)
+        }
+        if (isCrit && activeWeapon.template.supremePassive == SupremeWeaponPassive.THUNDER_SAKURA_STORM) {
+            triggerChainLightning(enemy, (finalDmg * 0.50f).toInt().coerceAtLeast(12))
+        }
+        if (isCrit && activeWeapon.isSignature && activeWeapon.template.signatureHeroId == "lumina" && activeWeapon.awakeningBranch == 1) {
             energy = min(maxEnergy, energy + 4)
         }
-        if (isCrit && activeWeapon.isSignature && activeWeapon.template.id == "wpn_astral_staff" && activeWeapon.awakeningBranch == 2) {
+        if (isCrit && activeWeapon.isSignature && activeWeapon.template.signatureHeroId == "nova" && activeWeapon.awakeningBranch == 2) {
             skillCooldown = (skillCooldown - 0.35f).coerceAtLeast(0f)
             skill2Cooldown = (skill2Cooldown - 0.35f).coerceAtLeast(0f)
+        }
+        if (activeWeapon.template.supremePassive == SupremeWeaponPassive.CHRONO_MIRAGE_BLADE) {
+            chronoStrikeCounter++
+            if (chronoStrikeCounter >= 3) {
+                chronoStrikeCounter = 0
+                enemy.slowTimer = max(enemy.slowTimer, 2.5f)
+                val mirageDmg = (finalDmg * 0.65f).toInt().coerceAtLeast(12)
+                enemy.hp -= mirageDmg
+                floatingTexts.add(FloatingText(enemy.x, enemy.y - enemy.radius - 28f, text = "时序幻斩 $mirageDmg!", colorHex = 0xFF67E8F9.toInt(), isCrit = true, life = 0.72f))
+            }
         }
         if (isCrit && hasOffenseResonance()) {
             val splash = (finalDmg * 0.30f).roundToInt().coerceAtLeast(6)
@@ -6072,7 +6395,7 @@ class RoguelikeEngine(
             it.id != source.id && it.hp > 0 && it.invulnTimer <= 0f &&
                 hypot(it.x - source.x, it.y - source.y) < 230f
         } ?: return
-        var applied = chainDmg
+        var applied = (chainDmg * (1f + relicElementalDmgBonus + meta.bonusElementalDmgPct)).roundToInt()
         if (next.isBoss) {
             applied = min(applied, (next.maxHp * 0.08f).toInt().coerceAtLeast(1))
         }
@@ -6091,6 +6414,13 @@ class RoguelikeEngine(
 
     private fun onEnemyKilled(e: EnemyEntity) {
         kills++
+        onMonsterKill?.invoke(e.kind)
+        if (WeaponAffix.SOUL_SIPHON in activeWeapon.affixes) {
+            energy = min(maxEnergy, energy + 3)
+        }
+        if (relicKillSpeedBonus > 0f) {
+            killSpeedBurstTimer = 2.5f
+        }
         score += e.scoreValue.toLong()
         val burstColor = if (e.isBoss) 0xFFFFB830.toInt() else 0xFFFF2448.toInt()
         spawnBurst(e.x, e.y, burstColor, if (e.isBoss) 40 else 18)
@@ -6158,14 +6488,15 @@ class RoguelikeEngine(
         if (currentRoomRoute == RoomRouteKind.TREASURE_VAULT) {
             pickups.add(PickupItem(nextEntityId++, e.x - 14f, e.y - 8f, PickupKind.GOLD, 20 + floor * 6))
         }
-        if (rng.nextFloat() < 0.42f) {
-            pickups.add(PickupItem(nextEntityId++, e.x - 10f, e.y + 6f, PickupKind.ENERGY, 9))
+        if (rng.nextFloat() < 0.32f) {
+            pickups.add(PickupItem(nextEntityId++, e.x - 10f, e.y + 6f, PickupKind.ENERGY, 6))
         }
         if (e.isBoss || e.isElite || rng.nextFloat() < 0.07f) {
             val baseShard = if (isOverlord) 60 else if (e.isBoss) 24 else if (e.isElite) 6 else 1
             val routeMult = if (currentRoomRoute == RoomRouteKind.ELITE_TRIAL) 2f else 1f
             val affixMult = if (floorAffix == FloorAffix.ELITE_SURGE) 1.4f else 1f
-            val shardAmount = (baseShard * routeMult * affixMult * difficulty.shardMult).roundToInt().coerceAtLeast(1)
+            val eliteShardMult = if (e.isBoss || e.isElite) 1f + relicEliteShardBonus else 1f
+            val shardAmount = (baseShard * routeMult * affixMult * eliteShardMult * difficulty.shardMult).roundToInt().coerceAtLeast(1)
             pickups.add(PickupItem(nextEntityId++, e.x, e.y - 10f, PickupKind.SHARD, shardAmount))
         }
         if (e.isBoss || e.isElite || rng.nextFloat() < 0.11f) {
@@ -6228,8 +6559,8 @@ class RoguelikeEngine(
         shieldRegenDelay = 3.2f
 
         val hadShield = shield > 0
-        val totalDr = (meta.bonusDamageReduction + (if (skillDamageReduceTimer > 0f) skillDamageReducePct else 0f) + (if (hasDefenseResonance()) 0.15f else 0f))
-            .coerceIn(0f, 0.70f)
+        val totalDr = (meta.bonusDamageReduction + relicDamageReductionBonus + (if (skillDamageReduceTimer > 0f) skillDamageReducePct else 0f) + (if (hasDefenseResonance()) 0.15f else 0f))
+            .coerceIn(0f, 0.65f)
         var rem = (amount * (1f - totalDr)).roundToInt().coerceAtLeast(1)
         if (shield > 0) {
             val absorbed = min(shield, rem)
@@ -6253,7 +6584,8 @@ class RoguelikeEngine(
             if (relicShieldShockwaveBonus > 0f) {
                 val novaDmg = (28 * (1f + relicShieldShockwaveBonus) * totalAtkMultiplier()).toInt()
                 damageEnemiesInRadius(playerX, playerY, 165f, novaDmg, 0xFF38BDF8.toInt(), false)
-                showBanner("护盾反震！")
+                projectiles.removeAll { !it.fromPlayer && hypot(it.x - playerX, it.y - playerY) <= 165f }
+                showBanner("护盾反震并震碎弹幕！")
             }
         }
 
@@ -6277,6 +6609,17 @@ class RoguelikeEngine(
         feedback?.onPlayerHurt(tookHpDamage = tookHpDamage, shieldBroken = shieldBroken)
 
         if (hp <= 0) {
+            if (relicReviveWardCharges > 0) {
+                relicReviveWardCharges--
+                hp = (maxHp * 0.35f).roundToInt().coerceAtLeast(1)
+                shield = maxShield
+                invulnTimer = 1.6f
+                projectiles.removeAll { !it.fromPlayer }
+                spawnBurst(playerX, playerY, 0xFFFDE047.toInt(), 36)
+                triggerScreenFlash(0xFFFDE047.toInt(), 0.36f)
+                showBanner("★ 替死星符发动！抵挡致命伤害并清屏！")
+                return
+            }
             finishRun(victory = false)
         }
     }
@@ -6297,7 +6640,7 @@ class RoguelikeEngine(
             if (dist < 26f) {
                 when (item.kind) {
                     PickupKind.GOLD -> {
-                        val gainedGold = (item.amount * (1f + relicGoldBonus)).toInt().coerceAtLeast(1)
+                        val gainedGold = (item.amount * (1f + relicGoldBonus + meta.bonusGoldGainPct)).toInt().coerceAtLeast(1)
                         gold += gainedGold
                         score += gainedGold * 5L
                         feedback?.onPickup(isEnergy = false)
@@ -6874,20 +7217,22 @@ class RoguelikeEngine(
 
     private fun totalAtkMultiplier(): Float {
         val bloodMoon4pc = if ("blood_moon" in meta.activeSetFourPieceIds && hp < maxHp * 0.5f) 1.20f else 1f
+        val lowHpBerserk = if (relicLowHpBerserkBonus > 0f && hp < maxHp * 0.45f) 1f + relicLowHpBerserkBonus else 1f
+        val shieldOver = if (relicShieldOverchargeBonus > 0f && shield >= maxShield) 1f + relicShieldOverchargeBonus else 1f
         val skBuff = 1f + if (skillAtkBuffTimer > 0f) skillAtkBuffPct else 0f
-        return meta.atkMultiplier * (1f + relicAtkBonus) * bloodMoon4pc * skBuff
+        return meta.atkMultiplier * (1f + relicAtkBonus) * bloodMoon4pc * lowHpBerserk * shieldOver * skBuff
     }
 
     /** Uncapped critical rate supporting >100% overflow conversion into Overcrit damage & tiers. */
     private fun totalCritRateFor(affixes: List<WeaponAffix>): Float {
-        val lilithBloodAwake = if (activeWeapon.isSignature && activeWeapon.template.id == "wpn_shadow_scythe" && activeWeapon.awakeningBranch == 2) 0.12f else 0f
+        val lilithBloodAwake = if (activeWeapon.isSignature && activeWeapon.template.signatureHeroId == "lilith" && activeWeapon.awakeningBranch == 2) 0.12f else 0f
         val pdBonus = if (perfectDodgeBuffTimer > 0f) 0.25f else 0f
         val furyBonus = if (WeaponAffix.FURY in affixes) 0.10f else 0f
         val skBuff = if (skillCritBuffTimer > 0f) skillCritBuffPct else 0f
-        return (hero.baseCritRate + meta.bonusCritRate + relicCritBonus + furyBonus + lilithBloodAwake + pdBonus + skBuff).coerceAtLeast(0f)
+        return (hero.baseCritRate + meta.bonusCritRate + relicCritBonus + furyBonus + activeWeapon.stageCritRateBonus + lilithBloodAwake + pdBonus + skBuff).coerceAtLeast(0f)
     }
 
-    /** Returns Triple(isCrit, finalDamageMult, overcritTier). Over 100% crit always crits and scales damage. */
+    /** Returns Triple(isCrit, finalDamageMult, overcritTier). Fixed double-count & halved v1.5.0 overflow. */
     fun resolveCritRoll(rawCritRate: Float, baseCritMult: Float, forceCrit: Boolean = false): Triple<Boolean, Float, Int> {
         val clamped = rawCritRate.coerceAtLeast(0f)
         if (clamped <= 1f) {
@@ -6895,26 +7240,31 @@ class RoguelikeEngine(
             return Triple(crit, if (crit) baseCritMult else 1f, 0)
         }
         val overflow = clamped - 1f
-        val guaranteedBonus = overflow * (1.50f + meta.critOverflowConvertBonus)
+        val guaranteedBonus = overflow * (0.75f + meta.critOverflowConvertBonus)
         val whole = overflow.toInt()
         val frac = overflow - whole
         val overcritTier = whole + if (rng.nextFloat() < frac) 1 else 0
-        val finalMult = baseCritMult + guaranteedBonus + overcritTier * 0.45f
+        val finalMult = baseCritMult + guaranteedBonus + overcritTier * 0.22f
         return Triple(true, finalMult, overcritTier)
     }
 
-    private fun totalCritDamageMult(): Float {
+    private fun baseCritDamageMult(): Float {
         val offRes = if (hasOffenseResonance()) 0.25f else 0f
         val affixBonus = if (floorAffix == FloorAffix.GLASS_CANNON) 0.40f else 0f
-        val iceyaArmorAwake = if (activeWeapon.isSignature && activeWeapon.template.id == "wpn_pulse_katana" && activeWeapon.awakeningBranch == 2) 0.35f else 0f
+        val iceyaArmorAwake = if (activeWeapon.isSignature && activeWeapon.template.signatureHeroId == "iceya" && activeWeapon.awakeningBranch == 2) 0.35f else 0f
+        val critSurgeBonus = if (WeaponAffix.CRIT_SURGE in activeWeapon.affixes) 0.28f else 0f
         val skBuff = if (skillCritDmgBuffTimer > 0f) skillCritDmgBuffPct else 0f
-        val overflowSteady = (totalCritRateFor(activeWeapon.affixes) - 1f).coerceAtLeast(0f) * (1.50f + meta.critOverflowConvertBonus)
-        return BASE_CRIT_DAMAGE_MULT + meta.bonusCritDamage + relicCritDmgBonus + offRes + affixBonus + iceyaArmorAwake + skBuff + overflowSteady
+        return BASE_CRIT_DAMAGE_MULT + meta.bonusCritDamage + relicCritDmgBonus + offRes + affixBonus + iceyaArmorAwake + critSurgeBonus + skBuff
+    }
+
+    private fun totalCritDamageMult(): Float {
+        val overflowSteady = (totalCritRateFor(activeWeapon.affixes) - 1f).coerceAtLeast(0f) * (0.75f + meta.critOverflowConvertBonus)
+        return baseCritDamageMult() + overflowSteady
     }
 
     internal fun skillCritDmgMultiplierInternal(): Float =
-        (1f + meta.bonusCritDamage + relicCritDmgBonus + (if (skillCritDmgBuffTimer > 0f) skillCritDmgBuffPct else 0f)) *
-            (1f + meta.bonusSkillDamagePct)
+        (1f + (meta.bonusCritDamage + relicCritDmgBonus) * 0.55f + (if (skillCritDmgBuffTimer > 0f) skillCritDmgBuffPct else 0f)) *
+            (1f + meta.bonusSkillDamagePct + relicSkillDmgBonus)
 
     private fun showBanner(msg: String) {
         bannerMessage = msg
@@ -7148,12 +7498,16 @@ class RoguelikeEngine(
             weapons = weapons.toList(),
             activeWeaponIndex = activeWeaponIndex,
             maxBagSlots = maxBagSlots,
+            permanentBagSlots = permanentBagSlots,
+            tempBagSlots = tempBagSlots,
+            isOverlordRelicChoice = isOverlordRelicChoice,
+            reviveWardCharges = relicReviveWardCharges,
             skillCooldownRemaining = skillCooldown,
-            skillCooldownTotal = (equippedSkill1.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.4f) * petCdrMult()),
+            skillCooldownTotal = (equippedSkill1.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.40f) * petCdrMult()),
             skill2CooldownRemaining = skill2Cooldown,
-            skill2CooldownTotal = (equippedSkill2.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.45f) * petCdrMult()),
+            skill2CooldownTotal = (equippedSkill2.cooldown * meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.40f) * petCdrMult()),
             dashCooldownRemaining = dashCooldown,
-            dashCooldownTotal = (4.2f * (1f - relicDashCdrBonus).coerceAtLeast(0.50f)),
+            dashCooldownTotal = (4.2f * (1f - relicDashCdrBonus - meta.bonusDashCdr).coerceAtLeast(0.45f)),
             bossName = if (boss != null) bossDisplayName(boss.kind) else null,
             bossTier = boss?.bossTier ?: BossTier.NONE,
             bossHp = (boss?.hp ?: 0).coerceAtLeast(0),
@@ -7190,7 +7544,7 @@ class RoguelikeEngine(
             skillCdrReduction = (1f - meta.skillCdrMult * (1f - relicCdrBonus).coerceAtLeast(0.4f) * petCdrMult())
                 .coerceIn(0f, 0.70f),
             critOverflowPct = (totalCritRateFor(activeWeapon.affixes) - 1f).coerceAtLeast(0f) * 100f,
-            critOverflowCritDmgBonus = (totalCritRateFor(activeWeapon.affixes) - 1f).coerceAtLeast(0f) * (1.50f + meta.critOverflowConvertBonus) * 100f,
+            critOverflowCritDmgBonus = (totalCritRateFor(activeWeapon.affixes) - 1f).coerceAtLeast(0f) * (0.75f + meta.critOverflowConvertBonus) * 100f,
             forgeMasteryStepBonus = meta.forgeMasteryStepBonus,
             petSpec = pet.spec,
             petLevel = pet.level,

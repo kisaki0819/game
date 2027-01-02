@@ -339,12 +339,12 @@ fun BackpackModal(
                             }
                         }
 
-                        // LOWER SPLIT: 2×3 Reserve Grid (44%) | Scrollable Weapon Detail Inspector (56%)
+                        // LOWER SPLIT: 2×5 Reserve Grid (56%) | Narrowed Scrollable Weapon Detail Inspector (44%)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
                         ) {
                             ReserveBackpackGridPane(
                                 hud = hud,
@@ -377,10 +377,10 @@ fun BackpackModal(
                                     selectedIdx = slotIdx
                                 },
                                 onTapLocked = {
-                                    quickSwapHint = "可在营地升级「次元行囊」解锁更多备战格"
+                                    quickSwapHint = "营地升级「次元行囊」解锁永久格（最后2格仅限局内奇遇临时解锁）"
                                 },
                                 modifier = Modifier
-                                    .weight(0.44f)
+                                    .weight(0.56f)
                                     .fillMaxHeight()
                             )
 
@@ -414,7 +414,7 @@ fun BackpackModal(
                                     }
                                 },
                                 modifier = Modifier
-                                    .weight(0.56f)
+                                    .weight(0.44f)
                                     .fillMaxHeight()
                             )
                         }
@@ -909,84 +909,67 @@ private fun ReserveBackpackGridPane(
     val reserveUsed = (hud.weapons.size - 3).coerceAtLeast(0)
     val localBounds = remember { mutableStateMapOf<Int, Rect>() }
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Column(
             modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             for (rowIdx in 0 until 2) {
                 Row(
                     modifier = Modifier.fillMaxWidth().weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    for (colIdx in 0 until 3) {
-                        val cellNum = rowIdx * 3 + colIdx
-                        if (cellNum < 5) {
-                            val weaponIdx = 3 + cellNum
-                            val unlocked = weaponIdx < hud.maxBagSlots
-                            val wpn = hud.weapons.getOrNull(weaponIdx)
-                            val isSelected = wpn != null && weaponIdx == selectedIdx
-                            val isEquipped = wpn != null && weaponIdx == hud.activeWeaponIndex
-                            val canDrag = wpn != null && !wpn.isSignature
-                            val dragMod = if (canDrag) {
-                                Modifier.pointerInput(weaponIdx, wpn.uid) {
-                                    detectDragGestures(
-                                        onDragStart = { startOffset ->
-                                            val origin = localBounds[weaponIdx]?.topLeft ?: Offset.Zero
-                                            onStartDrag(weaponIdx, origin + startOffset)
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            change.consume()
-                                            onDragDelta(weaponIdx, dragAmount)
-                                        },
-                                        onDragEnd = onEndDrag,
-                                        onDragCancel = onCancelDrag
-                                    )
-                                }
-                            } else Modifier
-
-                            ReserveGridCell(
-                                weaponIdx = weaponIdx,
-                                weapon = wpn,
-                                unlocked = unlocked,
-                                isSelected = isSelected,
-                                isEquipped = isEquipped,
-                                isDropHovered = hoveredDropIdx == weaponIdx,
-                                isDraggingSource = draggingFromIdx == weaponIdx,
-                                onClick = {
-                                    if (wpn != null) onSelectSlot(weaponIdx)
-                                    else if (!unlocked) onTapLocked()
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .onGloballyPositioned { coords ->
-                                        val rect = coords.boundsInRoot()
-                                        localBounds[weaponIdx] = rect
-                                        onRegisterBounds(weaponIdx, rect)
-                                    }
-                                    .then(dragMod)
-                            )
-                        } else {
-                            PixelRpgFrame(
-                                tier = RpgTier.CANVAS,
-                                borderColor = Color(0xFF3E385C),
-                                backgroundColor = Color(0xC8120F22),
-                                cutSize = 4.dp,
-                                showRivets = false,
-                                modifier = Modifier.weight(1f).fillMaxHeight()
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxSize().padding(4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(Icons.Default.Handyman, contentDescription = "地图奇遇", tint = AmberGold.copy(alpha = 0.72f), modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.height(2.dp))
-                                    Text("星炉/行商\n地图偶遇", style = MaterialTheme.typography.labelSmall, fontSize = 8.sp, lineHeight = 10.sp, color = TextSecondary.copy(alpha = 0.85f), textAlign = TextAlign.Center)
-                                }
+                    for (colIdx in 0 until 5) {
+                        val cellNum = rowIdx * 5 + colIdx
+                        val weaponIdx = 3 + cellNum
+                        val unlocked = weaponIdx < hud.maxBagSlots
+                        val isActiveTemp = unlocked && weaponIdx >= hud.permanentBagSlots
+                        val isEventOnlyLocked = !unlocked && weaponIdx >= 11
+                        val wpn = hud.weapons.getOrNull(weaponIdx)
+                        val isSelected = wpn != null && weaponIdx == selectedIdx
+                        val isEquipped = wpn != null && weaponIdx == hud.activeWeaponIndex
+                        val canDrag = wpn != null && !wpn.isSignature
+                        val dragMod = if (canDrag) {
+                            Modifier.pointerInput(weaponIdx, wpn.uid) {
+                                detectDragGestures(
+                                    onDragStart = { startOffset ->
+                                        val origin = localBounds[weaponIdx]?.topLeft ?: Offset.Zero
+                                        onStartDrag(weaponIdx, origin + startOffset)
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        onDragDelta(weaponIdx, dragAmount)
+                                    },
+                                    onDragEnd = onEndDrag,
+                                    onDragCancel = onCancelDrag
+                                )
                             }
-                        }
+                        } else Modifier
+
+                        ReserveGridCell(
+                            weaponIdx = weaponIdx,
+                            weapon = wpn,
+                            unlocked = unlocked,
+                            isActiveTemp = isActiveTemp,
+                            isEventOnlyLocked = isEventOnlyLocked,
+                            isSelected = isSelected,
+                            isEquipped = isEquipped,
+                            isDropHovered = hoveredDropIdx == weaponIdx,
+                            isDraggingSource = draggingFromIdx == weaponIdx,
+                            onClick = {
+                                if (wpn != null) onSelectSlot(weaponIdx)
+                                else if (!unlocked) onTapLocked()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .onGloballyPositioned { coords ->
+                                    val rect = coords.boundsInRoot()
+                                    localBounds[weaponIdx] = rect
+                                    onRegisterBounds(weaponIdx, rect)
+                                }
+                                .then(dragMod)
+                        )
                     }
                 }
             }
@@ -997,13 +980,18 @@ private fun ReserveBackpackGridPane(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val capText = if (hud.tempBagSlots > 0) {
+                "容量 ${hud.weapons.size}/${hud.permanentBagSlots}+${hud.tempBagSlots}"
+            } else {
+                "容量 ${hud.weapons.size}/${hud.maxBagSlots}"
+            }
             Text(
-                text = "背包容量: ${hud.weapons.size}/${hud.maxBagSlots}",
+                text = capText,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (hud.weapons.size >= hud.maxBagSlots) AmberGold else CyberCyan,
                 fontWeight = FontWeight.Bold
             )
-            Text("备战格 $reserveUsed/$reserveCap", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, color = TextSecondary)
+            Text("备战格 $reserveUsed/$reserveCap (2×5)", style = MaterialTheme.typography.labelSmall, fontSize = 9.sp, color = TextSecondary)
         }
         Text(
             text = hintText ?: "拖动任意非专属武器可交换槽位",
@@ -1021,6 +1009,8 @@ private fun ReserveGridCell(
     weaponIdx: Int,
     weapon: WeaponInstance?,
     unlocked: Boolean,
+    isActiveTemp: Boolean = false,
+    isEventOnlyLocked: Boolean = false,
     isSelected: Boolean,
     isEquipped: Boolean,
     isDropHovered: Boolean,
@@ -1034,6 +1024,8 @@ private fun ReserveGridCell(
         weapon != null && isSupreme -> Color(0xFFFFE066)
         weapon != null && isSelected -> weapon.rarity.color
         weapon != null -> weapon.rarity.color.copy(alpha = 0.85f)
+        isActiveTemp -> Color(0xFFC084FC)
+        isEventOnlyLocked -> Color(0x66C084FC)
         unlocked -> Color(0xFF3E385D)
         else -> Color(0xFF28233A)
     }
@@ -1114,6 +1106,24 @@ private fun ReserveGridCell(
                             modifier = Modifier.padding(horizontal = 2.5.dp, vertical = 0.5.dp)
                         )
                     }
+                    if (isActiveTemp) {
+                        Surface(
+                            color = Color(0xDC2A1245),
+                            border = BorderStroke(0.8.dp, Color(0xFFC084FC)),
+                            shape = RoundedCornerShape(2.dp),
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
+                        ) {
+                            Text(
+                                text = "临时",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 6.sp,
+                                lineHeight = 7.sp,
+                                color = Color(0xFFE9D5FF),
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                            )
+                        }
+                    }
                     if (isEquipped) {
                         Box(
                             modifier = Modifier
@@ -1126,7 +1136,20 @@ private fun ReserveGridCell(
                     }
                 }
                 !unlocked -> {
-                    Icon(Icons.Default.Lock, contentDescription = "未解锁备战格", tint = TextSecondary.copy(alpha = 0.42f), modifier = Modifier.size(16.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Icon(
+                            Icons.Default.Lock,
+                            contentDescription = if (isEventOnlyLocked) "局内临时格" else "未解锁备战格",
+                            tint = if (isEventOnlyLocked) Color(0x99C084FC) else TextSecondary.copy(alpha = 0.42f),
+                            modifier = Modifier.size(13.dp)
+                        )
+                        if (isEventOnlyLocked) {
+                            Text("临时", fontSize = 6.5.sp, color = Color(0xFFC084FC))
+                        }
+                    }
+                }
+                isActiveTemp -> {
+                    Text("临时", fontSize = 7.sp, color = Color(0xFFC084FC))
                 }
             }
         }
@@ -1208,7 +1231,25 @@ private fun WeaponDetailInspectorPane(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        if (isEquipped) {
+                        if (isActiveTemp) {
+                        Surface(
+                            color = Color(0xDC2A1245),
+                            border = BorderStroke(0.8.dp, Color(0xFFC084FC)),
+                            shape = RoundedCornerShape(2.dp),
+                            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp)
+                        ) {
+                            Text(
+                                text = "临时",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 6.sp,
+                                lineHeight = 7.sp,
+                                color = Color(0xFFE9D5FF),
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 3.dp, vertical = 0.5.dp)
+                            )
+                        }
+                    }
+                    if (isEquipped) {
                             Surface(
                                 color = EmeraldVital.copy(alpha = 0.22f),
                                 border = BorderStroke(0.8.dp, EmeraldVital),
@@ -1257,6 +1298,24 @@ private fun WeaponDetailInspectorPane(
                         fontSize = 9.sp,
                         color = CyberCyan.copy(alpha = 0.92f)
                     )
+                    if (weapon.template.supremePassiveDesc.isNotBlank()) {
+                        Surface(
+                            color = Color(0x33FFE066),
+                            border = BorderStroke(1.2.dp, Color(0xFFFFE066)),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "✦ 太初权能：${weapon.template.supremePassiveDesc}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 9.sp,
+                                lineHeight = 12.5.sp,
+                                color = Color(0xFFFFE066),
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     if (weapon.template.signatureTraitDesc.isNotBlank()) {
                         Surface(
                             color = AmberGold.copy(alpha = 0.14f),

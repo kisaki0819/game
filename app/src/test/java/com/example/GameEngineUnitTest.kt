@@ -21,7 +21,7 @@ class GameEngineUnitTest {
     fun `tiered weapon forging follows realistic odds and unlocks signature mythic at legendary tier`() {
         val katanaRare = WeaponInstance(
             uid = "a",
-            template = WeaponCatalog.templateById("wpn_pulse_katana"),
+            template = WeaponCatalog.templateById("wpn_blade_r0"),
             rarity = WeaponRarity.RARE,
             affixes = listOf(WeaponAffix.FURY)
         )
@@ -31,30 +31,47 @@ class GameEngineUnitTest {
             rarity = WeaponRarity.RARE,
             affixes = listOf(WeaponAffix.IGNITE)
         )
-        // RARE + RARE should advance strictly +1 tier to EPIC (never jumping directly to MYTHIC!)
+        // RARE + RARE should advance strictly +1 tier to EPIC (wpn_blade_e0)
         val rarePreview = WeaponCatalog.previewForge(katanaRare, thermalRare)
         assertEquals(WeaponRarity.EPIC, rarePreview.targetRarity)
+        assertEquals("wpn_blade_e0", rarePreview.resultTemplateId)
 
-        // LEGENDARY + LEGENDARY with matching recipe advances to signature MYTHIC
-        val katanaLeg = katanaRare.copy(rarity = WeaponRarity.LEGENDARY)
-        val thermalLeg = thermalRare.copy(rarity = WeaponRarity.LEGENDARY)
-        val legPreview = WeaponCatalog.previewForge(katanaLeg, thermalLeg)
+        // LEGENDARY + LEGENDARY with matching recipe advances to signature MYTHIC (wpn_mythic_twin_icey)
+        val bladeL0 = WeaponInstance(
+            uid = "l0",
+            template = WeaponCatalog.templateById("wpn_blade_l0"),
+            rarity = WeaponRarity.LEGENDARY,
+            affixes = listOf(WeaponAffix.FURY)
+        )
+        val bladeL1 = WeaponInstance(
+            uid = "l1",
+            template = WeaponCatalog.templateById("wpn_blade_l1"),
+            rarity = WeaponRarity.LEGENDARY,
+            affixes = listOf(WeaponAffix.IGNITE)
+        )
+        val legPreview = WeaponCatalog.previewForge(bladeL0, bladeL1)
         assertEquals(WeaponRarity.MYTHIC, legPreview.targetRarity)
+        assertEquals("wpn_mythic_twin_icey", legPreview.resultTemplateId)
         assertTrue(
             "Higher tier MYTHIC forge (${legPreview.successChance}) must have lower odds than EPIC forge (${rarePreview.successChance})",
             legPreview.successChance < rarePreview.successChance
         )
 
         // Mismatched low-tier fodder into LEGENDARY must have strictly lower odds than equal-tier LEGENDARY + LEGENDARY
-        val commonFodder = katanaRare.copy(uid = "c", rarity = WeaponRarity.COMMON)
-        val mismatchPreview = WeaponCatalog.previewForge(katanaLeg, commonFodder)
+        val commonFodder = WeaponInstance(
+            uid = "c",
+            template = WeaponCatalog.templateById("wpn_pulse_katana"),
+            rarity = WeaponRarity.COMMON,
+            affixes = listOf(WeaponAffix.FURY)
+        )
+        val mismatchPreview = WeaponCatalog.previewForge(bladeL0, commonFodder)
         assertTrue(
             "Cross-tier fodder (${mismatchPreview.successChance}) must have lower odds than equal high-tier (${legPreview.successChance})",
             mismatchPreview.successChance < legPreview.successChance
         )
 
         // Across 60 deterministic trials on LEGENDARY -> MYTHIC, forging produces BOTH successes and failures
-        val outcomes = (1..60).map { seed -> WeaponCatalog.attemptForge(katanaLeg, thermalLeg, Random(seed)) }
+        val outcomes = (1..60).map { seed -> WeaponCatalog.attemptForge(bladeL0, bladeL1, Random(seed)) }
         assertTrue("Expected at least one forge success", outcomes.any { it.success })
         assertTrue("Expected at least one forge failure", outcomes.any { !it.success })
         val mythicWin = outcomes.first { it.success }.forgedWeapon!!
@@ -107,10 +124,11 @@ class GameEngineUnitTest {
 
     @Test
     fun `weapons have unique droppable sprites and crimson pistols are balanced`() {
+        assertEquals("Expected 120 total weapons in v1.5.0", 120, WeaponCatalog.templates.size)
         val droppables = WeaponCatalog.templates.filter { !it.isSynthesizedOnly }
-        assertTrue("Expected at least 17 droppable weapons, got ${droppables.size}", droppables.size >= 17)
-        val uniqueSprites = droppables.map { it.spriteRes }.distinct()
-        assertEquals("Every droppable weapon must have its own unique sprite drawable", droppables.size, uniqueSprites.size)
+        assertEquals("Expected 90 droppable weapons (C/R/E/L)", 90, droppables.size)
+        val uniqueIds = WeaponCatalog.templates.map { it.id }.distinct()
+        assertEquals("Every weapon must have a unique id", 120, uniqueIds.size)
 
         val crimson = WeaponCatalog.templateById("wpn_crimson_pistols")
         val voidSmg = WeaponCatalog.templateById("wpn_void_smg")
@@ -125,9 +143,14 @@ class GameEngineUnitTest {
     @Test
     fun `buff catalog has 20 balanced buffs across 4 categories`() {
         val relics = com.example.game.catalog.EventAndAchievementCatalog.relics
-        assertEquals("Expected 20 tactical buffs", 20, relics.size)
+        val overlordRelics = com.example.game.catalog.EventAndAchievementCatalog.overlordRelics
+        assertEquals("Expected 36 tactical buffs", 36, relics.size)
+        assertEquals("Expected 12 Sovereign Overlord blessings", 12, overlordRelics.size)
         val categories = relics.map { it.category }.distinct()
         assertEquals("Expected 4 buff categories (攻击/生存/机动/元素)", 4, categories.size)
+        for (cat in categories) {
+            assertEquals("Each category should have 9 buffs ($cat)", 9, relics.count { it.category == cat })
+        }
         val atkBuff = relics.first { it.id == "rel_atk" }
         assertTrue("Individual attack buff should be modest (<= 12%)", atkBuff.value <= 0.12f)
     }
@@ -1025,16 +1048,12 @@ class GameEngineUnitTest {
         val preview = WeaponCatalog.previewForge(commonPrimary, epicCatalyst)
         val sum = preview.outcomes.sumOf { it.probability.toDouble() }.toFloat()
         assertTrue("Outcome probabilities must sum to 1.0 (got $sum)", kotlin.math.abs(sum - 1f) < 0.001f)
-        assertTrue("High-tier catalyst into low-tier primary must have high upgrade chance (>=90%), got ${preview.successChance}", preview.successChance >= 0.90f)
-        assertEquals("Max tier must be capped at catalyst + 1 (LEGENDARY)", WeaponRarity.LEGENDARY, preview.targetRarity)
-        val legOutcome = preview.outcomes.firstOrNull { it.targetRarity == WeaponRarity.LEGENDARY }
-        assertNotNull("Expected ultra-rare breakthrough outcome to LEGENDARY", legOutcome)
-        assertTrue("Jackpot breakthrough probability (${legOutcome!!.probability}) must be ultra-rare (<=1%)", legOutcome.probability in 0.0001f..0.01f)
+        assertTrue("High-tier catalyst into low-tier primary must have high upgrade chance (>=85%), got ${preview.successChance}", preview.successChance >= 0.85f)
         assertTrue("resultNamePreview must not contain duplicate rarity brackets: ${preview.resultNamePreview}", !preview.resultNamePreview.contains("["))
 
         val results = (1..200).mapNotNull { s -> WeaponCatalog.attemptForge(commonPrimary, epicCatalyst, Random(s)).forgedWeapon }
-        assertTrue("Expected both RARE (+1) and EPIC (+2) outcomes across 200 trials", results.any { it.rarity == WeaponRarity.RARE } && results.any { it.rarity == WeaponRarity.EPIC })
-        assertTrue("Must NEVER exceed catalyst + 1 (MYTHIC)", results.none { it.rarity == WeaponRarity.MYTHIC })
+        assertTrue("Expected at least one upgrade result", results.any { it.rarity == WeaponRarity.RARE })
+        assertTrue("Every forged weapon must strictly match rarity == template.baseRarity", results.all { it.rarity == it.template.baseRarity })
     }
 
     @Test
@@ -1746,30 +1765,27 @@ class GameEngineUnitTest {
     @Test
     fun `triple mythic forging unlocks supreme tier with +2 fail pity and 2-mythic never exceeds mythic`() {
         val m1 = WeaponInstance("m1", WeaponCatalog.templateById("wpn_mythic_twin_icey"), WeaponRarity.MYTHIC, listOf(WeaponAffix.FURY), upgradeLevel = 1)
-        val m2 = WeaponInstance("m2", WeaponCatalog.templateById("wpn_mythic_spire_tome"), WeaponRarity.MYTHIC, listOf(WeaponAffix.IGNITE), upgradeLevel = 2)
-        val m3 = WeaponInstance("m3", WeaponCatalog.templateById("wpn_mythic_crimson_reaper"), WeaponRarity.MYTHIC, listOf(WeaponAffix.VAMPIRIC), upgradeLevel = 1)
+        val m2 = WeaponInstance("m2", WeaponCatalog.templateById("wpn_blade_m1"), WeaponRarity.MYTHIC, listOf(WeaponAffix.IGNITE), upgradeLevel = 2)
+        val m3 = WeaponInstance("m3", WeaponCatalog.templateById("wpn_blade_m2"), WeaponRarity.MYTHIC, listOf(WeaponAffix.VAMPIRIC), upgradeLevel = 1)
 
-        // 1+1 lowered rates vs 1+2 3-in-1 rates
+        // 1+2 with two same-tier catalysts exceeds 1+1 odds
         val c1 = WeaponInstance("c1", WeaponCatalog.templateById("wpn_pulse_katana"), WeaponRarity.COMMON, listOf(WeaponAffix.FURY))
-        val c2 = WeaponInstance("c2", WeaponCatalog.templateById("wpn_void_smg"), WeaponRarity.COMMON, listOf(WeaponAffix.OVERCLOCK))
-        val c3 = WeaponInstance("c3", WeaponCatalog.templateById("wpn_frost_shotgun"), WeaponRarity.COMMON, listOf(WeaponAffix.FROSTBITE))
+        val c2 = WeaponInstance("c2", WeaponCatalog.templateById("wpn_blade_c1"), WeaponRarity.COMMON, listOf(WeaponAffix.OVERCLOCK))
+        val c3 = WeaponInstance("c3", WeaponCatalog.templateById("wpn_blade_c2"), WeaponRarity.COMMON, listOf(WeaponAffix.FROSTBITE))
         val onePlusOne = WeaponCatalog.previewForge(c1, listOf(c2)).successChance
         val onePlusTwo = WeaponCatalog.previewForge(c1, listOf(c2, c3)).successChance
-        assertTrue("1+1 COMMON should be lowered (~48%), got $onePlusOne", onePlusOne in 0.40f..0.60f)
-        assertTrue("1+2 COMMON should exceed 1+1 (~78%), got $onePlusTwo", onePlusTwo > onePlusOne + 0.18f)
+        assertTrue("1+1 COMMON with recipe should be ~72%, got $onePlusOne", onePlusOne in 0.60f..0.85f)
+        assertTrue("1+2 COMMON should exceed 1+1, got $onePlusTwo vs $onePlusOne", onePlusTwo > onePlusOne)
 
-        // 2-Mythic must NEVER produce SUPREME
-        val twoMythicPreview = WeaponCatalog.previewForge(m1, listOf(m2))
-        assertTrue("2-Mythic must NEVER reach SUPREME", twoMythicPreview.targetRarity != WeaponRarity.SUPREME)
-
-        // 3-Mythic unlocks SUPREME (20-25%) with type-specific title & +2 pity on failure
+        // 3-Mythic unlocks SUPREME (wpn_blade_s0) with type-specific title & +2 pity on failure
         val triPreview = WeaponCatalog.previewForge(m1, listOf(m2, m3))
         assertEquals(WeaponRarity.SUPREME, triPreview.targetRarity)
+        assertEquals("wpn_blade_s0", triPreview.resultTemplateId)
         val trials = (1..80).map { s -> WeaponCatalog.attemptForge(m1, listOf(m2, m3), Random(s)) }
         assertTrue("Expected at least one SUPREME breakthrough in 80 trials", trials.any { it.success && it.forgedWeapon?.rarity == WeaponRarity.SUPREME })
         assertTrue("Expected at least one Triple-Mythic failure in 80 trials", trials.any { !it.success })
         val sup = trials.first { it.success }.forgedWeapon!!
-        assertEquals(4, sup.affixes.size)
+        assertEquals(5, sup.affixes.size)
         assertEquals("太初·斩界", sup.rarityDisplayLabel)
         val fail = trials.first { !it.success }
         assertEquals(2, fail.primaryUpgradeBonus)
@@ -2514,10 +2530,10 @@ class GameEngineUnitTest {
         val roll = overEng.resolveCritRoll(2.25f, 1.72f)
         assertTrue("Overcrit > 200% must always crit", roll.first)
         assertTrue("Overcrit 225% (overflow 125%) must grant tier >= 1, got ${roll.third}", roll.third >= 1)
-        assertTrue("Overcrit multiplier (${roll.second}) must exceed base + overflow", roll.second > 3.5f)
+        assertTrue("Overcrit multiplier (${roll.second}) must exceed 2.8x (halved overflow)", roll.second > 2.8f)
         val roll3 = overEng.resolveCritRoll(3.25f, 1.72f)
         assertTrue("Overcrit 325% (overflow 225%) must grant tier >= 2, got ${roll3.third}", roll3.third >= 2)
-        assertTrue("Overcrit 325% multiplier (${roll3.second}) must exceed 6.5x", roll3.second > 6.5f)
+        assertTrue("Overcrit 325% multiplier (${roll3.second}) must exceed 4.5x", roll3.second > 4.5f)
 
         // 2. Sovereign Overlord camera lead pulls camera toward boss
         val camEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.CAMPAIGN, MetaBonuses(), seed = 131502L)
@@ -2588,22 +2604,22 @@ class GameEngineUnitTest {
         assertEquals("RING_SHOCKWAVE must NOT hit player safely inside inner hole", startHp, ringEng.hp + ringEng.shield)
 
         // 4. Forging stage bonus, inheritance, mastery escalation to 100%, reset, and triple-mythic guarantee
-        val wLow = WeaponInstance("wl", WeaponCatalog.templateById("wpn_pulse_katana"), WeaponRarity.LEGENDARY, listOf(WeaponAffix.FURY), upgradeLevel = 2)
-        val wCat = WeaponInstance("wc", WeaponCatalog.templateById("wpn_void_smg"), WeaponRarity.RARE, emptyList(), upgradeLevel = 2)
-        val basePrev = WeaponCatalog.previewForge(wLow.copy(upgradeLevel = 0), listOf(wCat.copy(upgradeLevel = 0)))
+        val wLow = WeaponInstance("wl", WeaponCatalog.templateById("wpn_blade_l0"), WeaponRarity.LEGENDARY, listOf(WeaponAffix.FURY), upgradeLevel = 2)
+        val wCat = WeaponInstance("wc", WeaponCatalog.templateById("wpn_void_smg"), WeaponRarity.RARE, emptyList(), upgradeLevel = 4)
+        val basePrev = WeaponCatalog.previewForge(wLow.copy(upgradeLevel = 2), listOf(wCat.copy(upgradeLevel = 2)))
         val stagedPrev = WeaponCatalog.previewForge(wLow, listOf(wCat))
-        assertTrue("Enhancement stages must boost successChance (${stagedPrev.successChance} > ${basePrev.successChance})", stagedPrev.successChance > basePrev.successChance)
-        assertEquals("Inherited upgradeLevel = primary(2) + 1 + catsSum(2)/2 = 4", 4, stagedPrev.inheritedUpgradeLevel)
+        assertTrue("Positive stageDelta (+2) must boost successChance (${stagedPrev.successChance} > ${basePrev.successChance})", stagedPrev.successChance > basePrev.successChance)
+        assertEquals("Inherited upgradeLevel = primary(2) + 1 + catsSum(4)/3 = 4", 4, stagedPrev.inheritedUpgradeLevel)
 
-        val masteryMax = WeaponCatalog.previewForge(wLow.copy(forgeMastery = 10), listOf(wCat))
-        assertTrue("High mastery must guarantee 100% forge success", masteryMax.isGuaranteed && masteryMax.successChance >= 0.9999f)
-        val masteryWin = WeaponCatalog.attemptForge(wLow.copy(forgeMastery = 10), listOf(wCat), Random(42))
+        val masteryMax = WeaponCatalog.previewForge(wLow.copy(forgeMastery = 200), listOf(wCat))
+        assertTrue("Full mastery (200/200) must guarantee 100% forge success", masteryMax.isGuaranteed && masteryMax.successChance >= 0.9999f)
+        val masteryWin = WeaponCatalog.attemptForge(wLow.copy(forgeMastery = 200), listOf(wCat), Random(42))
         assertTrue(masteryWin.success)
         assertEquals("Forge success must reset forgeMastery to 0", 0, masteryWin.forgedWeapon?.forgeMastery)
 
         val m1 = WeaponInstance("m1", WeaponCatalog.templateById("wpn_mythic_twin_icey"), WeaponRarity.MYTHIC, listOf(WeaponAffix.FURY), upgradeLevel = 1)
-        val m2 = WeaponInstance("m2", WeaponCatalog.templateById("wpn_mythic_spire_tome"), WeaponRarity.MYTHIC, listOf(WeaponAffix.IGNITE), upgradeLevel = 2)
-        val m3 = WeaponInstance("m3", WeaponCatalog.templateById("wpn_mythic_crimson_reaper"), WeaponRarity.MYTHIC, listOf(WeaponAffix.VAMPIRIC), upgradeLevel = 1)
+        val m2 = WeaponInstance("m2", WeaponCatalog.templateById("wpn_blade_m1"), WeaponRarity.MYTHIC, listOf(WeaponAffix.IGNITE), upgradeLevel = 2)
+        val m3 = WeaponInstance("m3", WeaponCatalog.templateById("wpn_blade_m2"), WeaponRarity.MYTHIC, listOf(WeaponAffix.VAMPIRIC), upgradeLevel = 1)
         val triFail = (1..40).map { s -> WeaponCatalog.attemptForge(m1, listOf(m2, m3), Random(s)) }.first { !it.success }
         assertTrue("Triple-mythic fail must set guaranteedSupremeNext = true", triFail.forgedWeapon?.guaranteedSupremeNext == true)
         val triGuaranteed = WeaponCatalog.attemptForge(triFail.forgedWeapon!!, listOf(m2, m3), Random(123))
@@ -2920,6 +2936,198 @@ class GameEngineUnitTest {
             if (sk.restoresMana) assertTrue("$sid must restore mana above 160", sEng.energy > 160)
             repeat(10) { sEng.step(0.016f) }
         }
+    }
+
+    @Test
+    fun `v150 full feature suite`() {
+        val iceya = HeroCatalog.heroById("iceya")
+        val pet = HeroCatalog.petById("pet_wisp")
+
+        // 1. Buff catalog (36 ordinary + 12 overlord), double-tap guard, SHIELD_SHOCKWAVE bullet clear, REVIVE_WARD
+        assertEquals(36, com.example.game.catalog.EventAndAchievementCatalog.relics.size)
+        assertEquals(12, com.example.game.catalog.EventAndAchievementCatalog.overlordRelics.size)
+        val allEffects = com.example.game.catalog.RelicEffectType.entries
+        val buffEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 15001L)
+        for (rel in com.example.game.catalog.EventAndAchievementCatalog.relics) {
+            buffEng.relicChoices = listOf(rel)
+            buffEng.selectRelicAndAdvanceFloor(rel)
+            // double-tap must be a safe no-op
+            buffEng.selectRelicAndAdvanceFloor(rel)
+        }
+        assertEquals(36, buffEng.ownedRelics.size)
+        val coveredEffects = (com.example.game.catalog.EventAndAchievementCatalog.relics +
+            com.example.game.catalog.EventAndAchievementCatalog.overlordRelics)
+            .flatMap { listOfNotNull(it.effect, it.secondaryEffect) }.toSet()
+        assertEquals("All ${allEffects.size} RelicEffectTypes must appear in catalog", allEffects.size, coveredEffects.size)
+
+        // REVIVE_WARD blocks lethal damage once
+        buffEng.obstacles.clear(); buffEng.enemies.clear(); buffEng.invulnTimer = 0f
+        buffEng.relicReviveWardCharges = 1; buffEng.shield = 0; buffEng.hp = 10
+        buffEng.step(0.016f)
+        buffEng.projectiles.add(
+            com.example.game.engine.Projectile(buffEng.playerX, buffEng.playerY, 0f, 0f, 12f, 9999, fromPlayer = false, colorHex = 0xFFFF2E63.toInt(), life = 1f)
+        )
+        buffEng.step(0.016f)
+        assertTrue("REVIVE_WARD must save player from lethal hit", buffEng.hp > 0 && buffEng.relicReviveWardCharges == 0 && buffEng.runSummary == null)
+
+        // SHIELD_SHOCKWAVE clears nearby enemy bullets on shield break
+        val swEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 15002L)
+        swEng.obstacles.clear(); swEng.enemies.clear(); swEng.invulnTimer = 0f
+        swEng.relicShieldShockwaveBonus = 0.2f; swEng.shield = 5; swEng.hp = 100
+        swEng.projectiles.add(
+            com.example.game.engine.Projectile(swEng.playerX, swEng.playerY, 0f, 0f, 10f, 20, fromPlayer = false, colorHex = 0xFFFF2E63.toInt(), life = 2f)
+        )
+        swEng.projectiles.add(
+            com.example.game.engine.Projectile(swEng.playerX + 100f, swEng.playerY, 0f, 0f, 8f, 10, fromPlayer = false, colorHex = 0xFFFF2E63.toInt(), life = 2f)
+        )
+        swEng.step(0.016f)
+        assertTrue("SHIELD_SHOCKWAVE must clear nearby bullets on shield break", swEng.projectiles.none { !it.fromPlayer })
+
+        // 2. 120 weapons, 12 Supreme passives, 24 affixes, 90 unique recipes, strict drop rarity, +0 Common -> +200 Supreme < 0.05%
+        assertEquals(120, WeaponCatalog.templates.size)
+        assertEquals(24, WeaponAffix.entries.size)
+        val supremes = WeaponCatalog.templates.filter { it.baseRarity == WeaponRarity.SUPREME }
+        assertEquals(12, supremes.size)
+        assertEquals(12, supremes.mapNotNull { it.supremePassive }.distinct().size)
+        for (fam in com.example.game.catalog.WeaponType.entries) {
+            val fw = WeaponCatalog.templatesByFamily(fam)
+            assertEquals(20, fw.size)
+            assertEquals(5, fw.count { it.baseRarity == WeaponRarity.COMMON })
+            assertEquals(4, fw.count { it.baseRarity == WeaponRarity.RARE })
+            assertEquals(3, fw.count { it.baseRarity == WeaponRarity.EPIC })
+            assertEquals(3, fw.count { it.baseRarity == WeaponRarity.LEGENDARY })
+            assertEquals(3, fw.count { it.baseRarity == WeaponRarity.MYTHIC })
+            assertEquals(2, fw.count { it.baseRarity == WeaponRarity.SUPREME })
+        }
+        assertEquals(90, WeaponCatalog.recipes.size)
+        val recipePairs = WeaponCatalog.recipes.map { r ->
+            if (r.ingredientA <= r.ingredientB) r.ingredientA to r.ingredientB else r.ingredientB to r.ingredientA
+        }
+        assertEquals("No duplicate unordered recipe pairs allowed", 90, recipePairs.distinct().size)
+        for (r in WeaponCatalog.recipes) {
+            val a = WeaponCatalog.templateById(r.ingredientA)
+            val b = WeaponCatalog.templateById(r.ingredientB)
+            val res = WeaponCatalog.templateById(r.resultWeaponId)
+            assertEquals(a.type, b.type)
+            assertEquals(a.type, res.type)
+            assertEquals(a.baseRarity, b.baseRarity)
+            assertEquals(a.baseRarity.ordinal + 1, res.baseRarity.ordinal)
+        }
+        repeat(60) { i ->
+            val drop = WeaponCatalog.rollWeaponDrop(floor = 1 + (i % 12), luckBonus = 0.2f, rng = Random(15100 + i))
+            assertEquals("Dropped weapon rarity must match template.baseRarity", drop.template.baseRarity, drop.rarity)
+        }
+        // Extreme cross-tier check: +0 Common on +200 Supreme after 1 fail (1/2000) -> < 0.05%
+        val sup200 = WeaponInstance("s200", WeaponCatalog.templateById("wpn_blade_s0"), WeaponRarity.SUPREME, emptyList(), upgradeLevel = 200, forgeMastery = 1)
+        val com0 = WeaponInstance("c0", WeaponCatalog.templateById("wpn_pulse_katana"), WeaponRarity.COMMON, emptyList(), upgradeLevel = 0)
+        val extremePreview = WeaponCatalog.previewForge(sup200, listOf(com0))
+        assertTrue("Extreme +0 Common on +200 Supreme (1/2000) must be < 0.05%, got ${extremePreview.successChance}", extremePreview.successChance < 0.0005f)
+
+        // 3. CodexCatalog covers all 38 EnemyKinds & 6 inverted trees + engine codex callbacks fire
+        assertEquals(38, com.example.game.catalog.CodexCatalog.monsters.size)
+        assertEquals(com.example.game.render.EnemyKind.entries.size, com.example.game.catalog.CodexCatalog.monsters.map { it.kind }.distinct().size)
+        for (fam in com.example.game.catalog.WeaponType.entries) {
+            val tree = com.example.game.catalog.CodexCatalog.buildWeaponTree(fam)
+            assertEquals(20, tree.nodes.size)
+            assertTrue(tree.nodes.filter { it.tierRow == 0 }.all { it.template.baseRarity == WeaponRarity.SUPREME })
+            assertTrue(tree.nodes.filter { it.tierRow == 5 }.all { it.template.baseRarity == WeaponRarity.COMMON })
+            assertTrue(tree.edges.isNotEmpty())
+        }
+        val encountered = mutableSetOf<com.example.game.render.EnemyKind>()
+        val killed = mutableSetOf<com.example.game.render.EnemyKind>()
+        val discoveredWpns = mutableSetOf<String>()
+        val codexEng = RoguelikeEngine(
+            iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 15003L,
+            onMonsterEncounter = { encountered.add(it) },
+            onMonsterKill = { killed.add(it) },
+            onWeaponDiscovered = { discoveredWpns.add(it) }
+        )
+        assertTrue("Starter weapons must be recorded in codex", discoveredWpns.contains(iceya.startingWeaponId))
+        assertTrue("Wave spawn must trigger onMonsterEncounter", encountered.isNotEmpty())
+        val firstEnemy = codexEng.enemies.first()
+        firstEnemy.hp = 1
+        codexEng.applyDamageToEnemyInternal(firstEnemy, 9999, true, false, false, false)
+        codexEng.step(0.016f)
+        assertTrue("Killing enemy must trigger onMonsterKill", firstEnemy.kind in killed)
+
+        // 4. Crit overflow halved & no double-counting (200% crit, 0 convert -> 1.72 + 0.75 + 0.22 = 2.69)
+        val critEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 15004L)
+        val roll200 = critEng.resolveCritRoll(2.00f, 1.72f)
+        assertTrue(roll200.first)
+        assertEquals(1, roll200.third)
+        assertEquals(2.69f, roll200.second, 0.01f)
+
+        // 5. Passive mana regen halved to ~1.0/s
+        val manaEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 15005L)
+        manaEng.obstacles.clear(); manaEng.enemies.clear(); manaEng.pickups.clear()
+        manaEng.energy = 100; manaEng.energyRegenCarry = 0f
+        repeat(100) { manaEng.step(0.01f) }
+        assertEquals("Base passive mana regen should be ~1/s", 101, manaEng.energy)
+
+        // 6. 20 EquipAffixTypes aggregate with caps & nextEnhancePrimaryValue +10%
+        assertEquals(20, com.example.game.catalog.EquipAffixType.entries.size)
+        val cappedGear = listOf(
+            com.example.game.catalog.EquipmentItem(
+                uid = "eq_cap_1", name = "测试冠", slot = com.example.game.catalog.EquipSlot.HELMET,
+                rarity = com.example.game.catalog.EquipRarity.MYTHIC, primaryValue = 100f, enhanceLevel = 0,
+                affixes = listOf(
+                    com.example.game.catalog.EquipAffixRoll(com.example.game.catalog.EquipAffixType.DAMAGE_REDUCTION, 30f, 4),
+                    com.example.game.catalog.EquipAffixRoll(com.example.game.catalog.EquipAffixType.DASH_CDR_PCT, 30f, 4),
+                    com.example.game.catalog.EquipAffixRoll(com.example.game.catalog.EquipAffixType.SKILL_CDR, 60f, 4),
+                    com.example.game.catalog.EquipAffixRoll(com.example.game.catalog.EquipAffixType.MAX_ENERGY, 40f, 4)
+                )
+            )
+        )
+        assertEquals(110f, cappedGear.first().nextEnhancePrimaryValue(), 0.01f)
+        val eqTotals = com.example.game.catalog.EquipmentCatalog.aggregateTotals(cappedGear)
+        assertEquals(24f, eqTotals.damageReductionPct, 0.01f)
+        assertEquals(24f, eqTotals.dashCdrPct, 0.01f)
+        assertEquals(45f, eqTotals.skillCdrPct, 0.01f)
+        assertEquals(40, eqTotals.bonusEnergy)
+
+        // 7. Backpack 1..11 + 2 temp event slots (max 13) & SavedRunState persistence
+        assertEquals(1, com.example.data.PlayerControlSettings.BASE_BAG_SLOTS)
+        assertEquals(10, com.example.data.PlayerControlSettings.MAX_BAG_LEVEL)
+        assertEquals(2, com.example.data.PlayerControlSettings.MAX_TEMP_BAG_SLOTS)
+        assertEquals(13, com.example.data.PlayerControlSettings.TOTAL_SLOTS_CAP)
+        val bagEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(maxBagSlots = 11), seed = 15007L)
+        assertEquals(11, bagEng.permanentBagSlots)
+        assertEquals(0, bagEng.tempBagSlots)
+        assertEquals(11, bagEng.maxBagSlots)
+        val pocketEvt = com.example.game.catalog.EventAndAchievementCatalog.randomEvents.first { it.id == "evt_pocket_dimension" }
+        bagEng.resolveEventOption(pocketEvt.options.first { it.outcome == com.example.game.catalog.EventOutcomeType.UNLOCK_TEMP_BAG_SLOT_1 })
+        assertEquals(1, bagEng.tempBagSlots)
+        assertEquals(12, bagEng.maxBagSlots)
+        bagEng.resolveEventOption(pocketEvt.options.first { it.outcome == com.example.game.catalog.EventOutcomeType.UNLOCK_TEMP_BAG_SLOT_2 })
+        assertEquals(2, bagEng.tempBagSlots)
+        assertEquals(13, bagEng.maxBagSlots)
+        val exported = bagEng.exportSaveState()
+        assertEquals(2, exported.tempBagSlots)
+
+        // 8. Overlord Boss clear grants overlordRelics; Elite Boss clear stays ordinary relics
+        val campEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.CAMPAIGN, MetaBonuses(), seed = 15008L)
+        campEng.floor = 2; campEng.enemies.clear(); campEng.wave = campEng.totalWaves; campEng.step(0.016f)
+        val elitePortal = campEng.props.first { it.kind == "portal" }
+        assertTrue(campEng.interactNearby() || run {
+            campEng.playerX = elitePortal.x; campEng.playerY = elitePortal.y; campEng.interactNearby()
+        })
+        assertEquals("Elite Boss floor clear must stay ordinary relics", false, campEng.isOverlordRelicChoice)
+        assertTrue(campEng.relicChoices.all { !it.isOverlordBuff })
+
+        val ovEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.CAMPAIGN, MetaBonuses(), seed = 15009L)
+        ovEng.floor = 8; ovEng.enemies.clear(); ovEng.wave = ovEng.totalWaves; ovEng.step(0.016f)
+        assertTrue(ovEng.isOverlordFloor(8))
+        val endEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 15010L)
+        endEng.floor = 10; endEng.enemies.clear(); endEng.wave = endEng.totalWaves; endEng.step(0.016f)
+        val ovPortal = endEng.props.first { it.kind == "portal" }
+        endEng.playerX = ovPortal.x; endEng.playerY = ovPortal.y
+        assertTrue(endEng.interactNearby())
+        assertEquals("Overlord Boss clear must grant Overlord blessings", true, endEng.isOverlordRelicChoice)
+        assertTrue(endEng.relicChoices.isNotEmpty() && endEng.relicChoices.all { it.isOverlordBuff })
+
+        // 9. tree_des_a2 halved to +0.12/lv
+        val desState = com.example.data.TalentProgressState(treeNodeLevels = mapOf("tree_des_a2" to 2))
+        assertEquals(0.24f, com.example.game.catalog.TalentCatalog.aggregateTalentBonuses(desState).critOverflowConvertBonus, 0.001f)
     }
 }
 

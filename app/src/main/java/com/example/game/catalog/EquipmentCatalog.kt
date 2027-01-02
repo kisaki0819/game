@@ -5,6 +5,7 @@ import com.example.ui.theme.RarityEpic
 import com.example.ui.theme.RarityLegendary
 import com.example.ui.theme.RarityMythic
 import com.example.ui.theme.RarityRare
+import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -28,7 +29,7 @@ enum class EquipSetKind(
     BLOOD_MOON("blood_moon", "血月狂澜", "2件：攻击力 +12%，血量上限 +30", "4件：击杀回复血量 +3；血量低于50%时攻击力额外 +20%", Color(0xFFFF2E63)),
     FROST_STAR("frost_star", "极寒星轨", "2件：护盾上限 +25，暴击率 +5%", "4件：普攻额外 +20% 冰霜减速触发率，融化反应伤害额外 +25%", Color(0xFF67E8F9)),
     THUNDER_CORE("thunder_core", "雷鸣过载", "2件：攻击速度 +10%，暴击伤害 +18%", "4件：暴击额外 +25% 雷链触发率，超导冲击范围扩大", Color(0xFFC084FC)),
-    ASTRAL_SOVEREIGN("astral_sovereign", "星界主宰", "2件：技能冷却缩减 +8%，蓝量回复速度 +18%", "4件：技能释放后回复 15% 护盾并提升 15% 移动速度(3秒)", Color(0xFFFFB830))
+    ASTRAL_SOVEREIGN("astral_sovereign", "星界主宰", "2件：技能冷却缩减 +8%，蓝量回复速度 +12%", "4件：技能释放后回复 15% 护盾并提升 15% 移动速度(3秒)", Color(0xFFFFB830))
 }
 
 data class ActiveEquipSetBonus(
@@ -54,6 +55,7 @@ enum class EquipRarity(
     MYTHIC("神话", RarityMythic, 4, 2.45f, 0.65f, 4_500L, 2_400L, 36_000L)
 }
 
+/** 20 equipment affixes covering offense, survivability, utility, and elemental builds. */
 enum class EquipAffixType(
     val label: String,
     val isPercent: Boolean,
@@ -68,13 +70,22 @@ enum class EquipAffixType(
     MAX_SHIELD("护盾上限", false, 8f, 38f),
     MOVE_SPEED("移动速度", true, 2f, 10f),
     SKILL_CDR("技能冷却缩减", true, 3f, 13f),
-    ENERGY_REGEN("蓝量回复速度", true, 6f, 24f),
+    ENERGY_REGEN("蓝量回复速度", true, 4f, 18f),
     VAMP_ON_KILL("击杀回复血量", false, 1f, 5f),
     SHARD_BONUS("魂晶掉率", true, 6f, 24f),
-    LUCK("极品幸运", true, 3f, 14f);
+    LUCK("极品幸运", true, 3f, 14f),
+    // v1.5.0 +8 new equipment affixes
+    DAMAGE_REDUCTION("伤害减免", true, 2f, 8f),
+    SKILL_DMG_PCT("技能伤害", true, 5f, 20f),
+    BOSS_DMG_PCT("首领伤害", true, 4f, 18f),
+    DASH_CDR_PCT("闪避冷却缩减", true, 3f, 12f),
+    GOLD_GAIN_PCT("金币收益", true, 6f, 25f),
+    MAX_ENERGY("蓝量上限", false, 10f, 45f),
+    SHIELD_REGEN_PCT("回盾速度", true, 5f, 20f),
+    ELEMENTAL_DMG_PCT("元素伤害", true, 4f, 16f);
 
     fun formatValue(value: Float): String = if (isPercent) {
-        "+${String.format(java.util.Locale.US, "%.1f", value)}%"
+        "+${String.format(Locale.US, "%.1f", value)}%"
     } else {
         "+${value.roundToInt()}"
     }
@@ -100,15 +111,21 @@ data class EquipmentItem(
     val setKind: EquipSetKind = EquipSetKind.NONE
 ) {
     val effectivePrimary: Float
-        get() = primaryValue * (1f + enhanceLevel * 0.10f)
+        get() = primaryAtLevel(enhanceLevel)
+
+    fun primaryAtLevel(level: Int): Float = primaryValue * (1f + level.coerceAtLeast(0) * 0.10f)
+
+    fun nextEnhancePrimaryValue(): Float = primaryAtLevel((enhanceLevel + 1).coerceAtMost(MAX_ENHANCE_LEVEL))
 
     val displayName: String
-        get() = if (enhanceLevel > 0) "+$enhanceLevel $name" else name
+        get() = if (enhanceLevel > 0) "+${enhanceLevel} ${name}" else name
 
-    fun primaryDisplayText(): String = when (slot) {
-        EquipSlot.HELMET, EquipSlot.ARMOR -> "${slot.primaryLabel} +${effectivePrimary.roundToInt()}"
-        EquipSlot.RING, EquipSlot.CORE -> "${slot.primaryLabel} +${String.format(java.util.Locale.US, "%.1f", effectivePrimary)}%"
+    fun primaryValueText(value: Float = effectivePrimary): String = when (slot) {
+        EquipSlot.HELMET, EquipSlot.ARMOR -> "+${value.roundToInt()}"
+        EquipSlot.RING, EquipSlot.CORE -> "+${String.format(Locale.US, "%.1f", value)}%"
     }
+
+    fun primaryDisplayText(): String = "${slot.primaryLabel} ${primaryValueText()}"
 
     fun enhanceCost(): Long {
         val lv = enhanceLevel.coerceAtLeast(0).toDouble()
@@ -150,6 +167,14 @@ data class EquipmentStatTotals(
     val vampOnKill: Int = 0,
     val shardBonusPct: Float = 0f,
     val luckPct: Float = 0f,
+    val damageReductionPct: Float = 0f,
+    val skillDmgPct: Float = 0f,
+    val bossDmgPct: Float = 0f,
+    val dashCdrPct: Float = 0f,
+    val goldGainPct: Float = 0f,
+    val bonusEnergy: Int = 0,
+    val shieldRegenPct: Float = 0f,
+    val elementalDmgPct: Float = 0f,
     val activeSets: List<ActiveEquipSetBonus> = emptyList(),
     val activeSetFourPieceIds: Set<String> = emptySet()
 )
@@ -159,11 +184,10 @@ object EquipmentCatalog {
     const val SHOP_REFRESH_PRICE = 60L
     const val MAX_STASH_SIZE = 48
 
-    // Authentic ultra-rare chase odds: Mythic = few per 10,000; Legendary = < 1%
-    const val MYSTERY_MYTHIC_RATE = 0.0006f      // 0.06% (万分之六)
-    const val MYSTERY_LEGENDARY_RATE = 0.0060f   // 0.60% (百分之零点六)
-    const val SHOP_MYTHIC_RATE = 0.0008f         // 0.08% (万分之八)
-    const val SHOP_LEGENDARY_RATE = 0.0080f      // 0.80% (百分之零点八)
+    const val MYSTERY_MYTHIC_RATE = 0.0006f
+    const val MYSTERY_LEGENDARY_RATE = 0.0060f
+    const val SHOP_MYTHIC_RATE = 0.0008f
+    const val SHOP_LEGENDARY_RATE = 0.0080f
 
     private val namesBySlot: Map<EquipSlot, List<String>> = mapOf(
         EquipSlot.HELMET to listOf("苍穹视界盔", "血月铁冠", "星骸角盔", "零号战术镜", "永夜王冠"),
@@ -179,11 +203,6 @@ object EquipmentCatalog {
         EquipSlot.CORE -> 3.2f
     }
 
-    /**
-     * Ultra-rare in-run equipment drop:
-     * Drop trigger: Normal 0.6%, Elite 3.5%, Boss 15%.
-     * Rarity roll: Mythic = 0.04%~0.09% (万分之几), Legendary = 0.4%~0.9% (百分之零点几).
-     */
     fun tryRollInRunDrop(
         floor: Int,
         isElite: Boolean,
@@ -236,7 +255,6 @@ object EquipmentCatalog {
         return generateEquipment(slot = EquipSlot.entries[rng.nextInt(EquipSlot.entries.size)], rarity = rarity, rng = rng)
     }
 
-    /** Mystery box chase odds: Mythic 0.06% (6/10,000), Legendary 0.60%, Epic 16%, Rare 83.34%. */
     fun rollMysteryBox(rng: Random = Random.Default): EquipmentItem {
         val r = rng.nextFloat()
         val rarity = when {
@@ -248,7 +266,6 @@ object EquipmentCatalog {
         return generateEquipment(slot = EquipSlot.entries[rng.nextInt(EquipSlot.entries.size)], rarity = rarity, rng = rng)
     }
 
-    /** Black Market stock refresh: Mythic 0.08% (8/10,000), Legendary 0.80%, Epic 22%, Rare 77.12%. */
     fun generateBlackMarketStock(rng: Random = Random.Default): List<ShopEquipmentOffer> {
         val slots = EquipSlot.entries.shuffled(rng).take(3)
         return slots.mapIndexed { idx, slot ->
@@ -261,7 +278,7 @@ object EquipmentCatalog {
             }
             val item = generateEquipment(slot = slot, rarity = rarity, rng = rng)
             ShopEquipmentOffer(
-                offerId = "shop_${System.nanoTime()}_$idx",
+                offerId = "shop_${System.nanoTime()}_${idx}",
                 item = item,
                 priceShards = rarity.shopPrice,
                 sold = false
@@ -320,7 +337,6 @@ object EquipmentCatalog {
     }
 
     private fun rollAffix(type: EquipAffixType, rarity: EquipRarity, rng: Random): EquipAffixRoll {
-        // Skew slightly toward mid-rolls so T4 god-rolls feel truly exciting to farm!
         val raw = rng.nextFloat()
         val curved = raw * raw * 0.45f + raw * 0.55f
         val norm = (rarity.affixRollFloor + curved * (1f - rarity.affixRollFloor)).coerceIn(0.05f, 1f)
@@ -348,6 +364,14 @@ object EquipmentCatalog {
         var vamp = 0f
         var shard = 0f
         var luck = 0f
+        var dr = 0f
+        var skillDmg = 0f
+        var bossDmg = 0f
+        var dashCdr = 0f
+        var goldGain = 0f
+        var bonusEnergy = 0f
+        var shieldRegen = 0f
+        var elementalDmg = 0f
 
         val setCounts = mutableMapOf<EquipSetKind, Int>()
         for (item in equipped) {
@@ -374,6 +398,14 @@ object EquipmentCatalog {
                     EquipAffixType.VAMP_ON_KILL -> vamp += af.value
                     EquipAffixType.SHARD_BONUS -> shard += af.value
                     EquipAffixType.LUCK -> luck += af.value
+                    EquipAffixType.DAMAGE_REDUCTION -> dr += af.value
+                    EquipAffixType.SKILL_DMG_PCT -> skillDmg += af.value
+                    EquipAffixType.BOSS_DMG_PCT -> bossDmg += af.value
+                    EquipAffixType.DASH_CDR_PCT -> dashCdr += af.value
+                    EquipAffixType.GOLD_GAIN_PCT -> goldGain += af.value
+                    EquipAffixType.MAX_ENERGY -> bonusEnergy += af.value
+                    EquipAffixType.SHIELD_REGEN_PCT -> shieldRegen += af.value
+                    EquipAffixType.ELEMENTAL_DMG_PCT -> elementalDmg += af.value
                 }
             }
         }
@@ -404,7 +436,7 @@ object EquipmentCatalog {
                     }
                     EquipSetKind.ASTRAL_SOVEREIGN -> {
                         skillCdr += 8f
-                        energyRegen += 18f
+                        energyRegen += 12f
                         if (has4) fourPieceIds.add(setKind.id)
                     }
                     EquipSetKind.NONE -> Unit
@@ -424,6 +456,14 @@ object EquipmentCatalog {
             vampOnKill = vamp.roundToInt(),
             shardBonusPct = shard,
             luckPct = luck,
+            damageReductionPct = dr.coerceAtMost(24f),
+            skillDmgPct = skillDmg,
+            bossDmgPct = bossDmg,
+            dashCdrPct = dashCdr.coerceAtMost(24f),
+            goldGainPct = goldGain,
+            bonusEnergy = bonusEnergy.roundToInt(),
+            shieldRegenPct = shieldRegen,
+            elementalDmgPct = elementalDmg,
             activeSets = activeSets,
             activeSetFourPieceIds = fourPieceIds
         )

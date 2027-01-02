@@ -17,6 +17,8 @@ import com.example.game.catalog.EquipSlot
 import com.example.game.catalog.HeroCatalog
 import com.example.game.catalog.PetSpec
 import com.example.game.catalog.SkillRarity
+import com.example.game.catalog.WeaponOrnamentKind
+import com.example.game.catalog.WeaponRarity
 import com.example.game.catalog.WeaponTemplate
 import com.example.game.engine.BulletVisualKind
 
@@ -80,6 +82,7 @@ object PixelSpriteAtlas {
     private val biomeFloorCache = HashMap<String, List<ImageBitmap>>()
     private val biomeObstacleCache = HashMap<String, ImageBitmap>()
     private val equipIconCache = HashMap<Pair<EquipSlot, EquipRarity>, ImageBitmap>()
+    private val weaponSpriteCache = HashMap<String, ImageBitmap>()
     private val enemyFilterCache = HashMap<EnemyKind, ColorFilter?>()
 
     /** Pure crisp white impact flash for hit-feedback on enemies. */
@@ -173,7 +176,187 @@ object PixelSpriteAtlas {
     fun petSkinSprite(petSkinId: String): ImageBitmap =
         loadDrawable(HeroCatalog.petSkinById(petSkinId).spriteRes)
 
-    fun weaponSprite(template: WeaponTemplate): ImageBitmap = loadDrawable(template.spriteRes)
+    fun weaponSprite(template: WeaponTemplate): ImageBitmap {
+        synchronized(weaponSpriteCache) {
+            weaponSpriteCache[template.id]?.let { return it }
+        }
+        val base = loadDrawable(template.spriteRes)
+        val style = template.visualStyle
+        if (style.hueShiftDeg == 0f && style.ornament == WeaponOrnamentKind.NONE) {
+            synchronized(weaponSpriteCache) { weaponSpriteCache[template.id] = base }
+            return base
+        }
+        val generated = runCatching { synthesizeWeaponVariantBitmap(template) }.getOrNull() ?: base
+        synchronized(weaponSpriteCache) { weaponSpriteCache[template.id] = generated }
+        return generated
+    }
+
+    private fun synthesizeWeaponVariantBitmap(template: WeaponTemplate): ImageBitmap? {
+        val res = appResources ?: return null
+        val opts = BitmapFactory.Options().apply {
+            inScaled = false
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val src = BitmapFactory.decodeResource(res, template.spriteRes, opts) ?: return null
+        if (src.width <= 4 || src.height <= 4) return null
+        val outSize = 64
+        val scaled = Bitmap.createScaledBitmap(src, outSize, outSize, false)
+        val pixels = IntArray(outSize * outSize)
+        scaled.getPixels(pixels, 0, outSize, 0, 0, outSize, outSize)
+
+        val style = template.visualStyle
+        val tintR = (style.tintHex ushr 16) and 0xFF
+        val tintG = (style.tintHex ushr 8) and 0xFF
+        val tintB = style.tintHex and 0xFF
+        val accentR = (style.accentHex ushr 16) and 0xFF
+        val accentG = (style.accentHex ushr 8) and 0xFF
+        val accentB = style.accentHex and 0xFF
+        val blendAmt = when (template.baseRarity) {
+            WeaponRarity.COMMON -> 0.22f
+            WeaponRarity.RARE -> 0.28f
+            WeaponRarity.EPIC -> 0.34f
+            WeaponRarity.LEGENDARY -> 0.38f
+            WeaponRarity.MYTHIC -> 0.44f
+            WeaponRarity.SUPREME -> 0.48f
+        }
+        val hsv = FloatArray(3)
+        for (i in pixels.indices) {
+            val c = pixels[i]
+            val a = (c ushr 24) and 0xFF
+            if (a < 24) continue
+            val r = (c ushr 16) and 0xFF
+            val g = (c ushr 8) and 0xFF
+            val b = c and 0xFF
+            val luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
+            // Preserve crisp dark pixel outlines untouched
+            if (luma < 0.16f) continue
+            android.graphics.Color.RGBToHSV(r, g, b, hsv)
+            hsv[0] = ((hsv[0] + style.hueShiftDeg) % 360f + 360f) % 360f
+            val shifted = android.graphics.Color.HSVToColor(a, hsv)
+            val sr = (shifted ushr 16) and 0xFF
+            val sg = (shifted ushr 8) and 0xFF
+            val sb = shifted and 0xFF
+            val tr = if (luma > 0.78f) accentR else tintR
+            val tg = if (luma > 0.78f) accentG else tintG
+            val tb = if (luma > 0.78f) accentB else tintB
+            val nr = (sr * (1f - blendAmt) + tr * luma * 1.15f * blendAmt).toInt().coerceIn(0, 255)
+            val ng = (sg * (1f - blendAmt) + tg * luma * 1.15f * blendAmt).toInt().coerceIn(0, 255)
+            val nb = (sb * (1f - blendAmt) + tb * luma * 1.15f * blendAmt).toInt().coerceIn(0, 255)
+            pixels[i] = (a shl 24) or (nr shl 16) or (ng shl 8) or nb
+        }
+
+        val cx = outSize / 2f
+        val cy = outSize / 2f
+        fun setPixelBlend(x: Int, y: Int, color: Int, alphaFrac: Float) {
+            if (x !in 0 until outSize || y !in 0 until outSize) return
+            val idx = y * outSize + x
+            val dst = pixels[idx]
+            val da = ((dst ushr 24) and 0xFF) / 255f
+            val sa = alphaFrac.coerceIn(0f, 1f)
+            val oa = sa + da * (1f - sa)
+            if (oa <= 0.01f) return
+            val sr = (color ushr 16) and 0xFF
+            val sg = (color ushr 8) and 0xFF
+            val sb = color and 0xFF
+            val dr = (dst ushr 16) and 0xFF
+            val dg = (dst ushr 8) and 0xFF
+            val db = dst and 0xFF
+            val nr = ((sr * sa + dr * da * (1f - sa)) / oa).toInt().coerceIn(0, 255)
+            val ng = ((sg * sa + dg * da * (1f - sa)) / oa).toInt().coerceIn(0, 255)
+            val nb = ((sb * sa + db * da * (1f - sa)) / oa).toInt().coerceIn(0, 255)
+            pixels[idx] = ((oa * 255f).toInt().coerceIn(0, 255) shl 24) or (nr shl 16) or (ng shl 8) or nb
+        }
+
+        fun drawSpark(sx: Int, sy: Int, col: Int, arm: Int) {
+            setPixelBlend(sx, sy, 0xFFFFFFFF.toInt(), 0.95f)
+            for (d in 1..arm) {
+                val f = 0.85f - d * 0.22f
+                setPixelBlend(sx + d, sy, col, f)
+                setPixelBlend(sx - d, sy, col, f)
+                setPixelBlend(sx, sy + d, col, f)
+                setPixelBlend(sx, sy - d, col, f)
+            }
+        }
+
+        // Layer ornament pixels BEHIND the weapon outline (only into empty pixels where alpha is low)
+        when (style.ornament) {
+            WeaponOrnamentKind.EDGE_SPARK -> {
+                drawSpark(52, 12, style.accentHex, 2)
+                drawSpark(12, 50, style.tintHex, 1)
+            }
+            WeaponOrnamentKind.RUNE_GLINT -> {
+                drawSpark(52, 12, style.accentHex, 2)
+                drawSpark(12, 12, style.tintHex, 2)
+                drawSpark(50, 50, style.accentHex, 2)
+            }
+            WeaponOrnamentKind.GOLD_CROWN -> {
+                for (y in 0 until outSize) {
+                    for (x in 0 until outSize) {
+                        if (((pixels[y * outSize + x] ushr 24) and 0xFF) < 32) {
+                            val d = kotlin.math.hypot(x - cx, y - cy)
+                            if (d in 22f..28f) setPixelBlend(x, y, 0xFFFFD166.toInt(), 0.20f)
+                        }
+                    }
+                }
+                drawSpark(32, 6, 0xFFFFE066.toInt(), 3)
+                drawSpark(54, 14, 0xFFFFD166.toInt(), 2)
+                drawSpark(10, 50, 0xFFFFD166.toInt(), 2)
+            }
+            WeaponOrnamentKind.MYTHIC_RING -> {
+                for (y in 0 until outSize) {
+                    for (x in 0 until outSize) {
+                        if (((pixels[y * outSize + x] ushr 24) and 0xFF) < 32) {
+                            val d = kotlin.math.hypot(x - cx, y - cy)
+                            if (kotlin.math.abs(d - 25f) <= 1.8f) {
+                                setPixelBlend(x, y, style.tintHex, 0.72f)
+                            } else if (d < 25f) {
+                                setPixelBlend(x, y, style.accentHex, 0.14f)
+                            }
+                        }
+                    }
+                }
+                drawSpark(32, 5, 0xFFFFE066.toInt(), 3)
+                drawSpark(32, 59, style.tintHex, 3)
+                drawSpark(5, 32, style.accentHex, 2)
+                drawSpark(59, 32, style.accentHex, 2)
+            }
+            WeaponOrnamentKind.COSMIC_HALO -> {
+                val prism = intArrayOf(0xFFFFE066.toInt(), 0xFF00F0FF.toInt(), 0xFFE879F9.toInt(), 0xFFFF5E8A.toInt())
+                for (y in 0 until outSize) {
+                    for (x in 0 until outSize) {
+                        if (((pixels[y * outSize + x] ushr 24) and 0xFF) < 32) {
+                            val dx = x - cx
+                            val dy = y - cy
+                            val d = kotlin.math.hypot(dx, dy)
+                            val ang = kotlin.math.atan2(dy, dx)
+                            val pIdx = ((((ang + Math.PI) / (2.0 * Math.PI)) * 4.0).toInt()).coerceIn(0, 3)
+                            val ringCol = prism[pIdx]
+                            when {
+                                kotlin.math.abs(d - 29f) <= 1.6f -> setPixelBlend(x, y, 0xFFFFE066.toInt(), 0.90f)
+                                kotlin.math.abs(d - 23f) <= 1.4f -> setPixelBlend(x, y, ringCol, 0.75f)
+                                kotlin.math.abs(dx) <= 1.2f && d <= 30f -> setPixelBlend(x, y, 0xFFFFFFFF.toInt(), 0.45f)
+                                kotlin.math.abs(dy) <= 1.2f && d <= 30f -> setPixelBlend(x, y, 0xFFFFFFFF.toInt(), 0.45f)
+                                kotlin.math.abs(kotlin.math.abs(dx) - kotlin.math.abs(dy)) <= 1.3f && d <= 26f -> setPixelBlend(x, y, ringCol, 0.38f)
+                                d < 28f -> setPixelBlend(x, y, style.tintHex, 0.22f)
+                            }
+                        }
+                    }
+                }
+                drawSpark(32, 4, 0xFFFFE066.toInt(), 3)
+                drawSpark(32, 60, 0xFF00F0FF.toInt(), 3)
+                drawSpark(4, 32, 0xFFE879F9.toInt(), 3)
+                drawSpark(60, 32, 0xFFFFE066.toInt(), 3)
+                drawSpark(12, 12, 0xFF67E8F9.toInt(), 2)
+                drawSpark(52, 12, 0xFFFFE066.toInt(), 2)
+                drawSpark(12, 52, 0xFFE879F9.toInt(), 2)
+                drawSpark(52, 52, 0xFF67E8F9.toInt(), 2)
+            }
+            WeaponOrnamentKind.NONE -> Unit
+        }
+        val outBmp = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
+        outBmp.setPixels(pixels, 0, outSize, 0, 0, outSize, outSize)
+        return outBmp.asImageBitmap()
+    }
 
     fun dropSprite(kind: com.example.game.engine.PickupKind): ImageBitmap {
         val resId = when (kind) {

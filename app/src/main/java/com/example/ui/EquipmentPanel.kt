@@ -142,12 +142,26 @@ fun EquipmentPanel(
             }
 
             val statParts = buildList {
-                if (totals.atkPct > 0f) add("攻击力 +${totals.atkPct.toInt()}%")
+                if (totals.atkPct > 0f) add("攻击 +${String.format(java.util.Locale.US, "%.1f", totals.atkPct)}%")
                 if (totals.bonusHp > 0) add("血量 +${totals.bonusHp}")
                 if (totals.bonusShield > 0) add("护盾 +${totals.bonusShield}")
-                if (totals.critRatePct > 0f) add("暴击率 +${totals.critRatePct.toInt()}%")
-                if (totals.critDmgPct > 0f) add("暴击伤害 +${totals.critDmgPct.toInt()}%")
-                if (totals.fireRatePct > 0f) add("攻击速度 +${totals.fireRatePct.toInt()}%")
+                if (totals.critRatePct > 0f) add("暴击率 +${String.format(java.util.Locale.US, "%.1f", totals.critRatePct)}%")
+                if (totals.critDmgPct > 0f) add("暴击伤害 +${String.format(java.util.Locale.US, "%.1f", totals.critDmgPct)}%")
+                if (totals.fireRatePct > 0f) add("攻速 +${String.format(java.util.Locale.US, "%.1f", totals.fireRatePct)}%")
+                if (totals.moveSpeedPct > 0f) add("移速 +${String.format(java.util.Locale.US, "%.1f", totals.moveSpeedPct)}%")
+                if (totals.skillCdrPct > 0f) add("技能冷却 -${String.format(java.util.Locale.US, "%.1f", totals.skillCdrPct)}%")
+                if (totals.energyRegenPct > 0f) add("回蓝 +${String.format(java.util.Locale.US, "%.1f", totals.energyRegenPct)}%")
+                if (totals.vampOnKill > 0) add("击杀回血 +${totals.vampOnKill}")
+                if (totals.shardBonusPct > 0f) add("魂晶 +${String.format(java.util.Locale.US, "%.1f", totals.shardBonusPct)}%")
+                if (totals.luckPct > 0f) add("幸运 +${String.format(java.util.Locale.US, "%.1f", totals.luckPct)}%")
+                if (totals.damageReductionPct > 0f) add("减伤 +${String.format(java.util.Locale.US, "%.1f", totals.damageReductionPct)}%")
+                if (totals.skillDmgPct > 0f) add("技能伤 +${String.format(java.util.Locale.US, "%.1f", totals.skillDmgPct)}%")
+                if (totals.bossDmgPct > 0f) add("首领伤 +${String.format(java.util.Locale.US, "%.1f", totals.bossDmgPct)}%")
+                if (totals.dashCdrPct > 0f) add("闪避冷却 -${String.format(java.util.Locale.US, "%.1f", totals.dashCdrPct)}%")
+                if (totals.goldGainPct > 0f) add("金币 +${String.format(java.util.Locale.US, "%.1f", totals.goldGainPct)}%")
+                if (totals.bonusEnergy > 0) add("蓝量 +${totals.bonusEnergy}")
+                if (totals.shieldRegenPct > 0f) add("回盾 +${String.format(java.util.Locale.US, "%.1f", totals.shieldRegenPct)}%")
+                if (totals.elementalDmgPct > 0f) add("元素伤 +${String.format(java.util.Locale.US, "%.1f", totals.elementalDmgPct)}%")
             }
             val setParts = totals.activeSets.map { s ->
                 "${s.setKind.label}${if (s.has4pc) "4件" else "2件"}"
@@ -231,10 +245,20 @@ fun EquipmentPanel(
                                         style = MaterialTheme.typography.labelSmall,
                                         fontSize = 9.5.sp,
                                         color = if (eq != null) TextPrimary else TextSecondary.copy(alpha = 0.6f),
-                                        maxLines = 2,
-                                        lineHeight = 12.sp,
+                                        maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    if (eq != null) {
+                                        Text(
+                                            text = eq.primaryDisplayText(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 8.5.sp,
+                                            color = CyberCyan,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -470,11 +494,11 @@ fun EquipmentPanel(
                                             }
                                         }
                                         Text(
-                                            text = "${item.primaryDisplayText()}  ${item.affixes.joinToString(" · ") { "T${it.tier}${it.type.label}" }}",
+                                            text = "${item.primaryDisplayText()}  ·  ${item.affixes.joinToString("  ") { it.displayText() }}",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontSize = 9.sp,
                                             lineHeight = 12.sp,
-                                            color = TextSecondary,
+                                            color = TextPrimary.copy(alpha = 0.90f),
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -660,11 +684,15 @@ private fun EquipmentInspectorPane(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    val nextHint = if (item.enhanceLevel < EquipmentItem.MAX_ENHANCE_LEVEL) {
+                        " → 强化后 ${item.primaryValueText(item.nextEnhancePrimaryValue())}"
+                    } else "（已满级）"
                     Text(
-                        text = "${item.slot.label}  ${item.primaryDisplayText()} (+${item.enhanceLevel}/${EquipmentItem.MAX_ENHANCE_LEVEL})",
+                        text = "${item.slot.label} · ${item.primaryDisplayText()}${nextHint}",
                         style = MaterialTheme.typography.labelMedium,
                         color = AmberGold,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2
                     )
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -710,14 +738,41 @@ private fun EquipmentInspectorPane(
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
+                    val affixDiffs = buildList {
+                        val types = (item.affixes.map { it.type } + equippedInSlot.affixes.map { it.type }).distinct()
+                        for (t in types) {
+                            val a = item.affixes.filter { it.type == t }.sumOf { it.value.toDouble() }.toFloat()
+                            val b = equippedInSlot.affixes.filter { it.type == t }.sumOf { it.value.toDouble() }.toFloat()
+                            val d = a - b
+                            if (kotlin.math.abs(d) >= 0.1f) {
+                                val sign = if (d > 0f) "+" else ""
+                                val valStr = if (t.isPercent) "${sign}${String.format(java.util.Locale.US, "%.1f", d)}%" else "${sign}${kotlin.math.round(d).toInt()}"
+                                add("${t.label}$valStr")
+                            }
+                        }
+                    }
+                    Column(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Text("对比当前穿戴：", fontSize = 9.sp, color = TextSecondary)
-                        Text("${item.slot.primaryLabel} $pText", fontSize = 9.5.sp, color = pColor, fontWeight = FontWeight.Black)
-                        Text("评分 $sText", fontSize = 9.5.sp, color = sColor, fontWeight = FontWeight.Black)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("对比当前穿戴：", fontSize = 9.sp, color = TextSecondary)
+                            Text("${item.slot.primaryLabel} $pText", fontSize = 9.5.sp, color = pColor, fontWeight = FontWeight.Black)
+                            Text("评分 $sText", fontSize = 9.5.sp, color = sColor, fontWeight = FontWeight.Black)
+                        }
+                        if (affixDiffs.isNotEmpty()) {
+                            Text(
+                                text = "词条净差：${affixDiffs.joinToString(" · ")}",
+                                fontSize = 8.5.sp,
+                                color = CyberCyan,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

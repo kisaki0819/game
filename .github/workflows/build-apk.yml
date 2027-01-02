@@ -72,8 +72,8 @@ jobs:
 
       - name: Compute auto-incrementing version
         run: |
-          BASE_VER="1.4"
-          PATCH_BASE_RUN=56
+          BASE_VER="1.5"
+          PATCH_BASE_RUN=60
           VERSION_CODE=$((1 + GITHUB_RUN_NUMBER))
           PATCH=$((GITHUB_RUN_NUMBER - PATCH_BASE_RUN))
           if [ "$PATCH" -lt 0 ]; then

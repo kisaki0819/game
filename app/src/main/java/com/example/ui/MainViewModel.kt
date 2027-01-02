@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.CodexProgressState
 import com.example.data.CoopPlayerState
 import com.example.data.CoopRoom
 import com.example.data.EquipmentStorageState
@@ -116,6 +117,45 @@ class MainViewModel(
     private val _fallbackTalentProgress = MutableStateFlow(TalentProgressState())
     val talentProgressState: StateFlow<TalentProgressState> =
         settingsStore?.talentProgressState ?: _fallbackTalentProgress.asStateFlow()
+
+    private val _fallbackCodexProgress = MutableStateFlow(CodexProgressState())
+    val codexProgressState: StateFlow<CodexProgressState> =
+        settingsStore?.codexProgressState ?: _fallbackCodexProgress.asStateFlow()
+
+    fun recordMonsterEncounter(kindName: String) {
+        if (settingsStore != null) {
+            settingsStore.recordMonsterEncounter(kindName)
+        } else {
+            val cur = _fallbackCodexProgress.value
+            if (kindName !in cur.discoveredMonsters) {
+                _fallbackCodexProgress.value = cur.copy(discoveredMonsters = cur.discoveredMonsters + kindName)
+            }
+        }
+    }
+
+    fun recordMonsterKill(kindName: String) {
+        if (settingsStore != null) {
+            settingsStore.recordMonsterKill(kindName)
+        } else {
+            val cur = _fallbackCodexProgress.value
+            val n = (cur.monsterKillCounts[kindName] ?: 0) + 1
+            _fallbackCodexProgress.value = cur.copy(
+                discoveredMonsters = cur.discoveredMonsters + kindName,
+                monsterKillCounts = cur.monsterKillCounts + (kindName to n)
+            )
+        }
+    }
+
+    fun recordWeaponDiscovery(weaponId: String) {
+        if (settingsStore != null) {
+            settingsStore.recordWeaponDiscovery(weaponId)
+        } else {
+            val cur = _fallbackCodexProgress.value
+            if (weaponId !in cur.discoveredWeapons) {
+                _fallbackCodexProgress.value = cur.copy(discoveredWeapons = cur.discoveredWeapons + weaponId)
+            }
+        }
+    }
 
     private fun updateTalentProgress(transform: (TalentProgressState) -> TalentProgressState) {
         if (settingsStore != null) {
@@ -546,7 +586,7 @@ class MainViewModel(
             bonusCritDamage = gear.critDmgPct / 100f + tal.critDamage,
             fireRateMult = 1f + gear.fireRatePct / 100f + tal.fireRatePct / 100f,
             moveSpeedMult = 1f + profile.critLevel * 0.02f + gear.moveSpeedPct / 100f + tal.moveSpeedPct / 100f,
-            energyRegenMult = 1f + profile.energyLevel * 0.12f + gear.energyRegenPct / 100f + tal.energyRegenPct / 100f,
+            energyRegenMult = 1f + profile.energyLevel * 0.06f + gear.energyRegenPct / 100f + tal.energyRegenPct / 100f,
             skillCdrMult = (1f - profile.energyLevel * 0.025f - gear.skillCdrPct / 100f - tal.skillCdr).coerceAtLeast(0.40f),
             shardBonusMult = 1f + profile.greedLevel * 0.15f + gear.shardBonusPct / 100f + tal.shardBonusPct / 100f,
             luckBonus = profile.greedLevel * 0.04f + gear.luckPct / 100f + tal.luckBonus,
@@ -556,14 +596,18 @@ class MainViewModel(
             activeSetSummaries = gear.activeSets.map { s ->
                 if (s.has4pc) "${s.setKind.label} 4件套" else "${s.setKind.label} 2件套"
             },
-            bonusMaxEnergy = tal.bonusEnergy,
-            bonusDamageReduction = tal.damageReduction,
-            bonusSkillDamagePct = tal.skillDamagePct,
+            bonusMaxEnergy = tal.bonusEnergy + gear.bonusEnergy,
+            bonusDamageReduction = (tal.damageReduction + gear.damageReductionPct / 100f).coerceAtMost(0.55f),
+            bonusSkillDamagePct = tal.skillDamagePct + gear.skillDmgPct / 100f,
             critOverflowConvertBonus = tal.critOverflowConvertBonus,
             forgeMasteryStepBonus = tal.forgeMasteryStepBonus,
             bonusExecuteDamage = tal.executeDamage,
-            bonusDashCdr = tal.dashCdr,
-            bonusShieldBreakInvuln = tal.shieldBreakInvuln
+            bonusDashCdr = (tal.dashCdr + gear.dashCdrPct / 100f).coerceAtMost(0.45f),
+            bonusShieldBreakInvuln = tal.shieldBreakInvuln,
+            bonusBossDmgPct = gear.bossDmgPct / 100f,
+            bonusElementalDmgPct = gear.elementalDmgPct / 100f,
+            bonusGoldGainPct = gear.goldGainPct / 100f,
+            bonusShieldRegenPct = gear.shieldRegenPct / 100f
         )
     }
 
@@ -1746,7 +1790,7 @@ class MainViewModel(
 
         fun computeBackpackUpgradeCost(bagLevel: Int): Long {
             val lv = bagLevel.coerceAtLeast(0).toDouble()
-            val raw = 180.0 * (lv + 1.0).pow(1.55) * 1.48.pow(lv)
+            val raw = 180.0 * (lv + 1.0).pow(1.45) * 1.38.pow(lv)
             return ((raw / 10.0).roundToLong() * 10L).coerceAtLeast(180L)
         }
     }

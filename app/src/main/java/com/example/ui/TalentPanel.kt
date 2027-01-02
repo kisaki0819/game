@@ -161,8 +161,8 @@ fun TalentPanel(
                             val bagCost = viewModel.backpackUpgradeCost(controlSettings.bagLevel)
                             TalentRowCard(
                                 title = "次元行囊",
-                                badge = "${controlSettings.maxBagSlots}/8 格",
-                                desc = "局内武器背包容量永久扩充 +1 格",
+                                badge = "${controlSettings.maxBagSlots}/11 (+2局内)",
+                                desc = "永久扩充 +1 格（最高 1+10 格，局内奇遇另可临时 +2 格）",
                                 accent = EmeraldVital,
                                 isMax = bagMax,
                                 cost = bagCost,

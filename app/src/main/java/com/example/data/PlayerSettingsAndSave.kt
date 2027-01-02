@@ -41,16 +41,23 @@ data class PlayerControlSettings(
     val bagBtnOffsetX: Float = 0f,
     val bagBtnOffsetY: Float = 0f,
     val bagLevel: Int = 0,
+    val bagLayoutVersion: Int = CURRENT_BAG_LAYOUT_VERSION,
     val keybindLayoutVersion: Int = CURRENT_KEYBIND_LAYOUT_VERSION,
     val selectedDifficultyName: String = "NORMAL"
 ) {
-    /** Base backpack holds 3 weapons; each bagLevel upgrade adds +1 slot up to 8 slots. */
+    /**
+     * Permanent weapon capacity: 1 auto-unlocked main weapon + up to 10 camp-upgradable slots (1..11).
+     * Up to 2 additional temporary slots can be unlocked inside a single run via random events (total max 13).
+     */
     val maxBagSlots: Int
         get() = (BASE_BAG_SLOTS + bagLevel.coerceIn(0, MAX_BAG_LEVEL))
 
     companion object {
-        const val BASE_BAG_SLOTS = 3
-        const val MAX_BAG_LEVEL = 5
+        const val BASE_BAG_SLOTS = 1
+        const val MAX_BAG_LEVEL = 10
+        const val MAX_TEMP_BAG_SLOTS = 2
+        const val TOTAL_SLOTS_CAP = BASE_BAG_SLOTS + MAX_BAG_LEVEL + MAX_TEMP_BAG_SLOTS // 13
+        const val CURRENT_BAG_LAYOUT_VERSION = 2
         const val CURRENT_KEYBIND_LAYOUT_VERSION = 2
     }
 }
@@ -150,7 +157,10 @@ data class SavedRunState(
     val maxCombo: Int = 0,
     val relicRerollUsed: Boolean = false,
     val awakeningPrompted: Boolean = false,
-    val unlockedBookNames: List<String> = emptyList()
+    val unlockedBookNames: List<String> = emptyList(),
+    val tempBagSlots: Int = 0,
+    val isOverlordRelicChoice: Boolean = false,
+    val eventEnergyRegenBonus: Float = 0f
 ) {
     val gameMode: GameMode
         get() = GameMode.entries.firstOrNull { it.name == modeName } ?: GameMode.ENDLESS
@@ -167,6 +177,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
     private val heroSkinPrefsKey = "hero_skin_prefs_$userId"
     private val redeemedCodesKey = "redeemed_codes_$userId"
     private val talentProgressKey = "talent_progress_$userId"
+    private val codexProgressKey = "codex_progress_$userId"
 
     private val _settings = MutableStateFlow(loadSettings())
     val settings: StateFlow<PlayerControlSettings> = _settings.asStateFlow()
@@ -194,6 +205,69 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
 
     private val _talentProgressState = MutableStateFlow(loadTalentProgress())
     val talentProgressState: StateFlow<TalentProgressState> = _talentProgressState.asStateFlow()
+
+    private val _codexProgressState = MutableStateFlow(loadCodexProgress())
+    val codexProgressState: StateFlow<CodexProgressState> = _codexProgressState.asStateFlow()
+
+    fun recordMonsterEncounter(kindName: String) {
+        if (kindName.isBlank()) return
+        val cur = _codexProgressState.value
+        if (kindName in cur.discoveredMonsters) return
+        val next = cur.copy(discoveredMonsters = cur.discoveredMonsters + kindName)
+        _codexProgressState.value = next
+        persistCodexProgress(next)
+    }
+
+    fun recordMonsterKill(kindName: String) {
+        if (kindName.isBlank()) return
+        val cur = _codexProgressState.value
+        val nextCount = (cur.monsterKillCounts[kindName] ?: 0) + 1
+        val next = cur.copy(
+            discoveredMonsters = cur.discoveredMonsters + kindName,
+            monsterKillCounts = cur.monsterKillCounts + (kindName to nextCount)
+        )
+        _codexProgressState.value = next
+        persistCodexProgress(next)
+    }
+
+    fun recordWeaponDiscovery(weaponId: String) {
+        if (weaponId.isBlank()) return
+        val cur = _codexProgressState.value
+        if (weaponId in cur.discoveredWeapons) return
+        val next = cur.copy(discoveredWeapons = cur.discoveredWeapons + weaponId)
+        _codexProgressState.value = next
+        persistCodexProgress(next)
+    }
+
+    private fun persistCodexProgress(st: CodexProgressState) {
+        val obj = JSONObject().apply {
+            put("discoveredMonsters", JSONArray(st.discoveredMonsters.toList()))
+            put("discoveredWeapons", JSONArray(st.discoveredWeapons.toList()))
+            val killsObj = JSONObject()
+            for ((k, v) in st.monsterKillCounts) killsObj.put(k, v.coerceAtLeast(0))
+            put("monsterKillCounts", killsObj)
+        }
+        prefs.edit().putString(codexProgressKey, obj.toString()).apply()
+    }
+
+    private fun loadCodexProgress(): CodexProgressState {
+        val raw = prefs.getString(codexProgressKey, null) ?: return CodexProgressState()
+        return runCatching {
+            val o = JSONObject(raw)
+            val monsters = o.optJSONArray("discoveredMonsters").toStringList().toSet()
+            val weapons = o.optJSONArray("discoveredWeapons").toStringList().toSet()
+            val killsObj = o.optJSONObject("monsterKillCounts")
+            val killMap = mutableMapOf<String, Int>()
+            if (killsObj != null) {
+                val keys = killsObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    killMap[k] = killsObj.optInt(k, 0).coerceAtLeast(0)
+                }
+            }
+            CodexProgressState(monsters, weapons, killMap)
+        }.getOrDefault(CodexProgressState())
+    }
 
     fun updateTalentProgress(transform: (TalentProgressState) -> TalentProgressState) {
         val next = transform(_talentProgressState.value)
@@ -471,6 +545,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("bagBtnOffsetX", s.bagBtnOffsetX.toDouble())
             put("bagBtnOffsetY", s.bagBtnOffsetY.toDouble())
             put("bagLevel", s.bagLevel)
+            put("bagLayoutVersion", s.bagLayoutVersion)
             put("keybindLayoutVersion", s.keybindLayoutVersion)
             put("selectedDifficultyName", s.selectedDifficultyName)
         }
@@ -483,6 +558,13 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             val o = JSONObject(raw)
             val savedVersion = o.optInt("keybindLayoutVersion", 1)
             val resetOffsets = savedVersion < PlayerControlSettings.CURRENT_KEYBIND_LAYOUT_VERSION
+            val savedBagVersion = o.optInt("bagLayoutVersion", 1)
+            val rawBagLevel = o.optInt("bagLevel", 0).coerceAtLeast(0)
+            val migratedBagLevel = if (savedBagVersion < PlayerControlSettings.CURRENT_BAG_LAYOUT_VERSION) {
+                (2 + rawBagLevel).coerceIn(0, PlayerControlSettings.MAX_BAG_LEVEL)
+            } else {
+                rawBagLevel.coerceIn(0, PlayerControlSettings.MAX_BAG_LEVEL)
+            }
             val loaded = PlayerControlSettings(
                 masterVolume = o.optDouble("masterVolume", 0.85).toFloat().coerceIn(0f, 1f),
                 sfxVolume = o.optDouble("sfxVolume", 0.85).toFloat().coerceIn(0f, 1f),
@@ -507,11 +589,12 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 dashBtnOffsetY = if (resetOffsets) 0f else o.optDouble("dashBtnOffsetY", 0.0).toFloat(),
                 bagBtnOffsetX = if (resetOffsets) 0f else o.optDouble("bagBtnOffsetX", 0.0).toFloat(),
                 bagBtnOffsetY = if (resetOffsets) 0f else o.optDouble("bagBtnOffsetY", 0.0).toFloat(),
-                bagLevel = o.optInt("bagLevel", 0).coerceIn(0, PlayerControlSettings.MAX_BAG_LEVEL),
+                bagLevel = migratedBagLevel,
+                bagLayoutVersion = PlayerControlSettings.CURRENT_BAG_LAYOUT_VERSION,
                 keybindLayoutVersion = PlayerControlSettings.CURRENT_KEYBIND_LAYOUT_VERSION,
                 selectedDifficultyName = o.optString("selectedDifficultyName", "NORMAL").ifBlank { "NORMAL" }
             )
-            if (resetOffsets) {
+            if (resetOffsets || savedBagVersion < PlayerControlSettings.CURRENT_BAG_LAYOUT_VERSION) {
                 persistSettings(loaded)
             }
             loaded
@@ -584,6 +667,9 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("relicRerollUsed", r.relicRerollUsed)
             put("awakeningPrompted", r.awakeningPrompted)
             put("unlockedBookNames", JSONArray(r.unlockedBookNames))
+            put("tempBagSlots", r.tempBagSlots.coerceIn(0, PlayerControlSettings.MAX_TEMP_BAG_SLOTS))
+            put("isOverlordRelicChoice", r.isOverlordRelicChoice)
+            put("eventEnergyRegenBonus", r.eventEnergyRegenBonus.toDouble())
         }
         prefs.edit().putString(saveKey, obj.toString()).apply()
     }
@@ -660,7 +746,10 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 maxCombo = o.optInt("maxCombo", 0).coerceAtLeast(0),
                 relicRerollUsed = o.optBoolean("relicRerollUsed", false),
                 awakeningPrompted = o.optBoolean("awakeningPrompted", false),
-                unlockedBookNames = o.optJSONArray("unlockedBookNames").toStringList()
+                unlockedBookNames = o.optJSONArray("unlockedBookNames").toStringList(),
+                tempBagSlots = o.optInt("tempBagSlots", 0).coerceIn(0, PlayerControlSettings.MAX_TEMP_BAG_SLOTS),
+                isOverlordRelicChoice = o.optBoolean("isOverlordRelicChoice", false),
+                eventEnergyRegenBonus = o.optDouble("eventEnergyRegenBonus", 0.0).toFloat().coerceAtLeast(0f)
             )
         }.getOrNull()
     }
@@ -824,6 +913,16 @@ data class TalentProgressState(
     fun standardLevelOf(id: String): Int = (standardLevels[id] ?: 0).coerceAtLeast(0)
     fun infiniteLevelOf(id: String): Int = (infiniteLevels[id] ?: 0).coerceAtLeast(0)
     fun treeNodeLevelOf(id: String): Int = (treeNodeLevels[id] ?: 0).coerceAtLeast(0)
+}
+
+data class CodexProgressState(
+    val discoveredMonsters: Set<String> = emptySet(),
+    val discoveredWeapons: Set<String> = emptySet(),
+    val monsterKillCounts: Map<String, Int> = emptyMap()
+) {
+    fun isMonsterDiscovered(kindName: String): Boolean = kindName in discoveredMonsters
+    fun isWeaponDiscovered(weaponId: String): Boolean = weaponId in discoveredWeapons
+    fun killCountOf(kindName: String): Int = monsterKillCounts[kindName] ?: 0
 }
 
 data class SkillProgressState(

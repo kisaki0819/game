@@ -1221,28 +1221,57 @@ private fun DrawScope.drawGroundDrops(engine: RoguelikeEngine) {
             drawY = drop.y + bob
             spinDeg = 0f
         }
+        val isSupreme = drop.weapon.rarity == com.example.game.catalog.WeaponRarity.SUPREME
+        val isMythic = drop.weapon.rarity == com.example.game.catalog.WeaponRarity.MYTHIC
+        if (isSupreme || isMythic) {
+            val beamH = if (isSupreme) 280f else 190f
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, rarityColor.copy(alpha = if (isSupreme) 0.36f else 0.20f), rarityColor.copy(alpha = if (isSupreme) 0.72f else 0.48f)),
+                    startY = shadowY - beamH,
+                    endY = shadowY + 14f
+                ),
+                topLeft = Offset(shadowX - (if (isSupreme) 20f else 14f), shadowY - beamH),
+                size = Size(if (isSupreme) 40f else 28f, beamH + 14f)
+            )
+        }
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(rarityColor.copy(alpha = 0.48f), Color.Transparent),
+                colors = listOf(rarityColor.copy(alpha = if (isSupreme) 0.72f else 0.48f), Color.Transparent),
                 center = Offset(shadowX, shadowY + 4f),
-                radius = 36f
+                radius = if (isSupreme) 54f else 36f
             ),
-            radius = 36f,
+            radius = if (isSupreme) 54f else 36f,
             center = Offset(shadowX, shadowY + 4f)
         )
         drawOval(
-            color = rarityColor.copy(alpha = 0.56f),
-            topLeft = Offset(shadowX - 20f, shadowY + 12f),
-            size = Size(40f, 10f),
-            style = Stroke(width = 2f)
+            color = rarityColor.copy(alpha = if (isSupreme) 0.90f else 0.56f),
+            topLeft = Offset(shadowX - (if (isSupreme) 28f else 20f), shadowY + 10f),
+            size = Size(if (isSupreme) 56f else 40f, if (isSupreme) 14f else 10f),
+            style = Stroke(width = if (isSupreme) 3f else 2f)
         )
+        if (isSupreme) {
+            for (k in 0 until 4) {
+                val a = t * 2.6f + k * (PI.toFloat() * 0.5f)
+                val sx = drawX + cos(a) * 32f
+                val sy = drawY + sin(a) * 20f
+                val sc = when (k) {
+                    0 -> Color(0xFFFFE066)
+                    1 -> Color(0xFF00F0FF)
+                    2 -> Color(0xFFE879F9)
+                    else -> Color(0xFFFF5E8A)
+                }
+                drawCircle(sc, radius = 4f, center = Offset(sx, sy))
+            }
+        }
         withTransform({
             if (isPopping) rotate(degrees = spinDeg, pivot = Offset(drawX, drawY))
         }) {
+            val sz = if (isSupreme) 58 else if (isMythic) 52 else 48
             drawImage(
                 image = wpnBmp,
-                dstOffset = IntOffset((drawX - 24f).toInt(), (drawY - 24f).toInt()),
-                dstSize = IntSize(48, 48),
+                dstOffset = IntOffset((drawX - sz / 2f).toInt(), (drawY - sz / 2f).toInt()),
+                dstSize = IntSize(sz, sz),
                 filterQuality = FilterQuality.None
             )
         }
@@ -1831,6 +1860,40 @@ private fun DrawScope.drawPlayer(engine: RoguelikeEngine) {
     val handX = engine.playerX + lungeX + cos(engine.playerAimAngle) * (31f + attackReachBonus - recoilPull)
     val handY = engine.playerY + lungeY + 4f + sin(engine.playerAimAngle) * (24f + attackReachBonus * 0.7f - recoilPull * 0.8f) + verticalBob * 0.7f
     val wpnSize = (68 + (swapT * 18f).toInt())
+
+    // Live mythic / supreme cosmic halo aura orbiting the held weapon
+    if (wpn.rarity == com.example.game.catalog.WeaponRarity.SUPREME) {
+        val pulse = 0.85f + sin(engine.elapsedTime * 7f) * 0.15f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x66FFE066), Color(0x3300F0FF), Color.Transparent),
+                center = Offset(handX, handY),
+                radius = 46f * pulse
+            ),
+            radius = 46f * pulse,
+            center = Offset(handX, handY)
+        )
+        drawCircle(
+            color = Color(0xCCFFE066),
+            radius = 30f * pulse,
+            center = Offset(handX, handY),
+            style = Stroke(width = 2.2f)
+        )
+        for (k in 0 until 3) {
+            val a = engine.elapsedTime * 4.2f + k * (PI.toFloat() * 2f / 3f)
+            val ox = handX + cos(a) * 32f
+            val oy = handY + sin(a) * 32f
+            val col = if (k == 0) Color(0xFF00F0FF) else if (k == 1) Color(0xFFE879F9) else Color(0xFFFFE066)
+            drawCircle(color = col, radius = 3.2f, center = Offset(ox, oy))
+        }
+    } else if (wpn.rarity == com.example.game.catalog.WeaponRarity.MYTHIC) {
+        drawCircle(
+            color = wpn.rarity.color.copy(alpha = 0.42f),
+            radius = 28f,
+            center = Offset(handX, handY),
+            style = Stroke(width = 1.8f)
+        )
+    }
 
     // Brief glowing weapon-color swap ring so switching weapons pops clearly on screen
     if (swapT > 0f) {
