@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.sp
 import com.example.game.catalog.WeaponInstance
 import com.example.game.engine.GroundSkillBookDrop
 import com.example.game.engine.GroundWeaponDrop
+import com.example.game.engine.InteractiveProp
+import com.example.game.engine.RoomRouteKind
 import com.example.game.render.PixelSpriteAtlas
 import com.example.ui.PixelRpgFrame
 import com.example.ui.RpgGameButton
@@ -66,7 +68,9 @@ fun NearbyPickupInspectionOverlay(
     bagFull: Boolean,
     onInteractClick: () -> Unit,
     modifier: Modifier = Modifier,
-    activeWeapon: WeaponInstance? = null
+    activeWeapon: WeaponInstance? = null,
+    nearbyPortal: InteractiveProp? = null,
+    nextFloor: Int = 2
 ) {
     when {
         nearbySkillBookDrop != null -> {
@@ -160,6 +164,15 @@ fun NearbyPickupInspectionOverlay(
                 activeWeapon = activeWeapon,
                 bagFull = bagFull,
                 onPickUp = onInteractClick,
+                modifier = modifier
+            )
+        }
+
+        nearbyPortal != null -> {
+            PortalInspectionCard(
+                portal = nearbyPortal,
+                nextFloor = nextFloor,
+                onEnter = onInteractClick,
                 modifier = modifier
             )
         }
@@ -405,6 +418,133 @@ private fun WeaponPickupCard(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PortalInspectionCard(
+    portal: InteractiveProp,
+    nextFloor: Int,
+    onEnter: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val route = portal.routeKind ?: RoomRouteKind.STANDARD
+    val isVictory = portal.id == "portal_victory"
+    val isBoss = portal.isBossPortal || route.isBossLair
+    val isUnknown = route.isUnknown
+    val accent = when {
+        isVictory -> CyberCyan
+        isBoss -> AmberGold
+        else -> Color(route.accentHex)
+    }
+    val sprite = remember(portal.id, isBoss, isUnknown) {
+        when {
+            isBoss -> PixelSpriteAtlas.bossPortalSprite(0)
+            isUnknown -> PixelSpriteAtlas.unknownPortalSprite(0)
+            else -> PixelSpriteAtlas.portalSprite(0)
+        }
+    }
+    val badgeText = when {
+        isVictory -> "凯旋通关"
+        isBoss -> "♛ 终极首领"
+        isUnknown -> "??? 未知裂隙"
+        else -> route.shortTag
+    }
+    val floorTag = if (isVictory) "胜利结算" else "前往第 $nextFloor 层"
+    val ctaText = when {
+        isVictory -> "凯旋通关"
+        isBoss -> "挑战首领"
+        isUnknown -> "踏入未知"
+        else -> "进入"
+    }
+    val descText = portal.detailDesc.ifBlank { route.desc }
+
+    PixelRpgFrame(
+        tier = RpgTier.SECTION,
+        borderColor = accent,
+        accentStripeColor = if (isBoss && !isVictory) Color(0xFFFF2E63) else accent,
+        backgroundColor = Color(0xF5120D22),
+        modifier = modifier.widthIn(min = 320.dp, max = 460.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (isBoss) 62.dp else 54.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    bitmap = sprite,
+                    contentDescription = portal.label,
+                    filterQuality = FilterQuality.None,
+                    modifier = Modifier.size(if (isBoss) 56.dp else 48.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        color = accent.copy(alpha = 0.22f),
+                        border = BorderStroke(0.8.dp, accent.copy(alpha = 0.78f)),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = accent,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                    Surface(
+                        color = Color(0xFF1E1833),
+                        shape = RoundedCornerShape(4.dp)
+                    ) {
+                        Text(
+                            text = floorTag,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = CyberCyan,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = portal.label,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (isBoss) AmberGold else TextPrimary,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = descText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            RpgGameButton(
+                onClick = onEnter,
+                containerColor = accent,
+                contentColor = SpireVoid,
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .height(48.dp)
+                    .widthIn(min = 78.dp)
+                    .testTag("interact_button")
+            ) {
+                Text(ctaText, fontWeight = FontWeight.Black)
             }
         }
     }

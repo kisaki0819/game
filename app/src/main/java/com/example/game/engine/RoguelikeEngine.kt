@@ -206,6 +206,7 @@ class RoguelikeEngine(
     var biome: BiomeTheme = EventAndAchievementCatalog.biomeForFloor(1, biomeOffset)
     var currentRoomRoute: RoomRouteKind = RoomRouteKind.STANDARD
     private var pendingSelectedRoute: RoomRouteKind = RoomRouteKind.STANDARD
+    private var unknownAbyssBonus: Boolean = false
     var floorAffix: FloorAffix = FloorAffix.NONE
     var relicRerollUsed = false
     val relicRerollCost: Int
@@ -956,7 +957,7 @@ class RoguelikeEngine(
             "chest" -> {
                 if (prop.used) return false
                 prop.used = true
-                usedPropKinds.add("chest")
+                usedPropKinds.add(prop.id)
                 val rolled = WeaponCatalog.rollWeaponDrop(floor, meta.luckBonus, rng)
                 val landX = (prop.x + (rng.nextFloat() - 0.5f) * 34f).coerceIn(wallThickness + 28f, worldWidth - wallThickness - 28f)
                 val landY = (prop.y + 52f).coerceIn(wallThickness + 28f, worldHeight - wallThickness - 28f)
@@ -985,7 +986,7 @@ class RoguelikeEngine(
             }
             "shrine" -> {
                 prop.used = true
-                usedPropKinds.add("shrine")
+                usedPropKinds.add(prop.id)
                 val events = EventAndAchievementCatalog.randomEvents
                 activeEvent = events[rng.nextInt(events.size)]
                 isPaused = true
@@ -1407,6 +1408,70 @@ class RoguelikeEngine(
         finishRun(victory = false)
     }
 
+    fun isOverlordFloor(targetFloor: Int): Boolean =
+        (mode == GameMode.CAMPAIGN && targetFloor == 8) ||
+            (mode != GameMode.CAMPAIGN && targetFloor >= 10 && targetFloor % 10 == 0)
+
+    fun isEliteBossFloor(targetFloor: Int): Boolean =
+        !isOverlordFloor(targetFloor) && targetFloor >= 2 && targetFloor % 2 == 0
+
+    fun overlordKindForFloor(targetFloor: Int): EnemyKind {
+        val overlordRoster = listOf(
+            EnemyKind.OVERLORD_SERAPH_AURELIA,
+            EnemyKind.OVERLORD_ABYSS_SELENE,
+            EnemyKind.OVERLORD_ASTRAL_CHRONOS
+        )
+        return if (mode == GameMode.CAMPAIGN && targetFloor == 8) {
+            EnemyKind.OVERLORD_SERAPH_AURELIA
+        } else {
+            overlordRoster[((targetFloor / 10 - 1).coerceAtLeast(0)) % overlordRoster.size]
+        }
+    }
+
+    fun eliteBossKindForFloor(targetFloor: Int): EnemyKind {
+        val eliteBossRoster = listOf(
+            EnemyKind.BOSS_OVERLORD,
+            EnemyKind.BOSS_CRIMSON_EMPRESS,
+            EnemyKind.BOSS_VOID_ARCHITECT,
+            EnemyKind.ELITE_LEGACY_VOID_KNIGHT,
+            EnemyKind.ELITE_LEGACY_FROST_LORD,
+            EnemyKind.ELITE_LEGACY_MECHA_TITAN,
+            EnemyKind.ELITE_LEGACY_SHADOW_REAPER,
+            EnemyKind.ELITE_LEGACY_ABYSS_LICH,
+            EnemyKind.ELITE_LEGACY_IRON_JUGGERNAUT,
+            EnemyKind.ELITE_VENOM_MATRIARCH,
+            EnemyKind.ELITE_SOLAR_INQUISITOR,
+            EnemyKind.ELITE_STORM_VALKYRIE
+        )
+        val overlordsBefore = if (mode == GameMode.CAMPAIGN) 0 else ((targetFloor - 1).coerceAtLeast(0) / 10)
+        val eliteIdx = ((targetFloor / 2 - 1) - overlordsBefore).coerceAtLeast(0) % eliteBossRoster.size
+        return eliteBossRoster[eliteIdx]
+    }
+
+    private fun resolveUnknownRoute(unknown: RoomRouteKind): Pair<RoomRouteKind, Boolean> {
+        val r = rng.nextFloat()
+        return when (unknown) {
+            RoomRouteKind.UNKNOWN_FATE -> when {
+                r < 0.25f -> RoomRouteKind.ELITE_TRIAL to false
+                r < 0.50f -> RoomRouteKind.WORKSHOP to false
+                r < 0.75f -> RoomRouteKind.TREASURE_VAULT to false
+                else -> RoomRouteKind.MYSTERY_SHRINE to false
+            }
+            RoomRouteKind.UNKNOWN_FORTUNE -> when {
+                r < 0.35f -> RoomRouteKind.TREASURE_VAULT to false
+                r < 0.65f -> RoomRouteKind.WORKSHOP to false
+                r < 0.85f -> RoomRouteKind.MYSTERY_SHRINE to false
+                else -> RoomRouteKind.ELITE_TRIAL to false
+            }
+            RoomRouteKind.UNKNOWN_ABYSS -> when {
+                r < 0.60f -> RoomRouteKind.ELITE_TRIAL to true
+                r < 0.85f -> RoomRouteKind.TREASURE_VAULT to false
+                else -> RoomRouteKind.MYSTERY_SHRINE to false
+            }
+            else -> RoomRouteKind.STANDARD to false
+        }
+    }
+
     private fun setupFloor(
         targetFloor: Int,
         forcedLayout: MapLayoutKind? = null,
@@ -1416,8 +1481,23 @@ class RoguelikeEngine(
     ) {
         floor = targetFloor
         biome = EventAndAchievementCatalog.biomeForFloor(floor, biomeOffset)
+        var revealedFromUnknown: RoomRouteKind? = null
         if (!isRestoring) {
-            currentRoomRoute = if (targetFloor == 1) RoomRouteKind.STANDARD else pendingSelectedRoute
+            unknownAbyssBonus = false
+            when {
+                isOverlordFloor(targetFloor) -> {
+                    currentRoomRoute = RoomRouteKind.OVERLORD_BOSS_LAIR
+                }
+                pendingSelectedRoute.isUnknown -> {
+                    val (resolved, abyssBonus) = resolveUnknownRoute(pendingSelectedRoute)
+                    currentRoomRoute = resolved
+                    unknownAbyssBonus = abyssBonus
+                    revealedFromUnknown = pendingSelectedRoute
+                }
+                else -> {
+                    currentRoomRoute = if (targetFloor == 1) RoomRouteKind.STANDARD else pendingSelectedRoute
+                }
+            }
             relicRerollUsed = false
             floorAffix = if (mode == GameMode.ENDLESS && targetFloor >= 10) {
                 val affixes = listOf(
@@ -1429,9 +1509,17 @@ class RoguelikeEngine(
                 affixes[(targetFloor - 10) % affixes.size]
             } else FloorAffix.NONE
         }
-        wave = resumeWave
         val baseWaves = if (floor >= 4) 3 else 2
-        totalWaves = if (currentRoomRoute == RoomRouteKind.WORKSHOP) max(1, baseWaves - 1) else baseWaves
+        totalWaves = when {
+            isOverlordFloor(targetFloor) -> 1
+            currentRoomRoute == RoomRouteKind.WORKSHOP ||
+                currentRoomRoute == RoomRouteKind.MYSTERY_SHRINE ||
+                currentRoomRoute == RoomRouteKind.TREASURE_VAULT -> 1
+            currentRoomRoute == RoomRouteKind.ELITE_TRIAL -> 2
+            else -> baseWaves
+        }
+        val clampedWave = resumeWave.coerceIn(1, totalWaves)
+        wave = clampedWave
         waveCleared = resumeCleared
         floorCleared = resumeCleared
         if (!isRestoring) {
@@ -1510,11 +1598,27 @@ class RoguelikeEngine(
         if (resumeCleared) {
             spawnFloorClearProps()
         } else {
-            spawnWave(resumeWave)
-            val bossTag = if (floor % 2 == 0) " [BOSS]" else ""
-            val routeTag = if (currentRoomRoute != RoomRouteKind.STANDARD) " · ${currentRoomRoute.label}" else ""
-            val affixTag = if (floorAffix != FloorAffix.NONE) " · ${floorAffix.label}" else ""
-            showBanner("第${floor}层 ${biome.name} ${mapLayout.label}$bossTag$routeTag$affixTag")
+            if (!isRestoring) {
+                if (currentRoomRoute == RoomRouteKind.WORKSHOP) {
+                    gold += 120
+                }
+                if (unknownAbyssBonus) {
+                    runShards += 45
+                }
+            }
+            spawnWave(clampedWave)
+            if (revealedFromUnknown != null) {
+                showBanner(
+                    "✦ ${revealedFromUnknown.label}揭晓 → 第${floor}层【${currentRoomRoute.label}】！" +
+                        if (unknownAbyssBonus) "（深渊险境额外 +45 魂晶！）" else ""
+                )
+            } else {
+                val bossTag = if (isOverlordFloor(floor)) " [♛终极首领]" else if (isEliteBossFloor(floor)) " [精英首领]" else ""
+                val routeTag = if (currentRoomRoute != RoomRouteKind.STANDARD && !currentRoomRoute.isBossLair) " · ${currentRoomRoute.label}" else ""
+                val affixTag = if (floorAffix != FloorAffix.NONE) " · ${floorAffix.label}" else ""
+                val bonusTag = if (!isRestoring && currentRoomRoute == RoomRouteKind.WORKSHOP) " · 赠+120金" else ""
+                showBanner("第${floor}层 ${biome.name} ${mapLayout.label}$bossTag$routeTag$affixTag$bonusTag")
+            }
         }
     }
 
@@ -1630,11 +1734,8 @@ class RoguelikeEngine(
     private fun spawnWave(waveIndex: Int) {
         wave = waveIndex
         waveCleared = false
-        val isOverlordWave = waveIndex == totalWaves && (
-            (mode == GameMode.CAMPAIGN && floor == 8) ||
-                (mode != GameMode.CAMPAIGN && floor >= 10 && floor % 10 == 0)
-            )
-        val isEliteBossWave = !isOverlordWave && (floor % 2 == 0 && waveIndex == totalWaves)
+        val isOverlordWave = waveIndex == totalWaves && isOverlordFloor(floor)
+        val isEliteBossWave = !isOverlordWave && isEliteBossFloor(floor) && waveIndex == totalWaves
         val hpScale = floorHpScale()
         val dmgScale = floorDmgScale()
         val spdScale = floorSpeedScale()
@@ -1651,16 +1752,7 @@ class RoguelikeEngine(
         )
 
         if (isOverlordWave) {
-            val overlordRoster = listOf(
-                EnemyKind.OVERLORD_SERAPH_AURELIA,
-                EnemyKind.OVERLORD_ABYSS_SELENE,
-                EnemyKind.OVERLORD_ASTRAL_CHRONOS
-            )
-            val overlordKind = if (mode == GameMode.CAMPAIGN && floor == 8) {
-                EnemyKind.OVERLORD_SERAPH_AURELIA
-            } else {
-                overlordRoster[((floor / 10 - 1).coerceAtLeast(0)) % overlordRoster.size]
-            }
+            val overlordKind = overlordKindForFloor(floor)
             val overlordBaseHp = when (overlordKind) {
                 EnemyKind.OVERLORD_SERAPH_AURELIA -> 3850
                 EnemyKind.OVERLORD_ABYSS_SELENE -> 3650
@@ -1704,26 +1796,7 @@ class RoguelikeEngine(
         }
 
         if (isEliteBossWave) {
-            val eliteBossRoster = listOf(
-                // Former 3 bosses now serve as Elite Bosses (F2/F4/F6 preserved!)
-                EnemyKind.BOSS_OVERLORD,
-                EnemyKind.BOSS_CRIMSON_EMPRESS,
-                EnemyKind.BOSS_VOID_ARCHITECT,
-                // 6 restored legacy fine-pixel Elite Bosses (from f7f94ca)
-                EnemyKind.ELITE_LEGACY_VOID_KNIGHT,
-                EnemyKind.ELITE_LEGACY_FROST_LORD,
-                EnemyKind.ELITE_LEGACY_MECHA_TITAN,
-                EnemyKind.ELITE_LEGACY_SHADOW_REAPER,
-                EnemyKind.ELITE_LEGACY_ABYSS_LICH,
-                EnemyKind.ELITE_LEGACY_IRON_JUGGERNAUT,
-                // 3 brand-new Elite Bosses
-                EnemyKind.ELITE_VENOM_MATRIARCH,
-                EnemyKind.ELITE_SOLAR_INQUISITOR,
-                EnemyKind.ELITE_STORM_VALKYRIE
-            )
-            val overlordsBefore = if (mode == GameMode.CAMPAIGN) 0 else ((floor - 1).coerceAtLeast(0) / 10)
-            val eliteIdx = ((floor / 2 - 1) - overlordsBefore).coerceAtLeast(0) % eliteBossRoster.size
-            val bossKind = eliteBossRoster[eliteIdx]
+            val bossKind = eliteBossKindForFloor(floor)
             val bossBaseHp = when (bossKind) {
                 EnemyKind.BOSS_OVERLORD -> 1850
                 EnemyKind.BOSS_CRIMSON_EMPRESS -> 1700
@@ -1764,14 +1837,71 @@ class RoguelikeEngine(
                     specialTimer = 3.2f
                 )
             )
+            val escortElite = currentRoomRoute == RoomRouteKind.ELITE_TRIAL
+            val escortHpScale = if (escortElite) hpScale * 1.25f else hpScale
             repeat(if (floor >= 6) 2 else 1) { idx ->
                 val gx = worldWidth * (0.22f + idx * 0.18f).coerceAtMost(0.84f)
                 val ePos = findClearPosNear(gx, worldHeight * 0.30f, 32f)
-                spawnSingleEnemy(escortPool[idx % escortPool.size], ePos.first, ePos.second, hpScale, dmgScale, spdScale, false)
+                spawnSingleEnemy(escortPool[idx % escortPool.size], ePos.first, ePos.second, escortHpScale, dmgScale, spdScale, escortElite)
             }
             addImpactShake(12f)
-            showBanner("⚠ 精英首领【${bossDisplayName(bossKind)}】降临！")
+            showBanner(if (escortElite) "⚠ 精英试炼 · 首领【${bossDisplayName(bossKind)}】率精英护卫降临！" else "⚠ 精英首领【${bossDisplayName(bossKind)}】降临！")
             return
+        }
+
+        when (currentRoomRoute) {
+            RoomRouteKind.ELITE_TRIAL -> {
+                // 100% ELITE-ONLY room: every spawned enemy is strictly elite!
+                val elitePool = listOf(
+                    EnemyKind.VOID_KNIGHT,
+                    EnemyKind.SHADOW_ASSASSIN,
+                    EnemyKind.SHIELD_JUGGERNAUT,
+                    EnemyKind.ABYSS_NECROMANCER,
+                    EnemyKind.MECHA_TURRET,
+                    EnemyKind.MAGMA_GEOMANCER,
+                    EnemyKind.FROST_WEAVER,
+                    EnemyKind.RAIL_SNIPER,
+                    EnemyKind.FROST_ELEMENTAL
+                )
+                val eliteTotal = (3 + floor / 3).coerceIn(3, 5)
+                val valkyrieCount = if (floor >= 5) 2 else 1
+                repeat(eliteTotal) { i ->
+                    val kind = if (i < valkyrieCount) EnemyKind.ELITE_VALKYRIE else elitePool[rng.nextInt(elitePool.size)]
+                    val pos = randomSafeSpawnPos()
+                    spawnSingleEnemy(kind, pos.first, pos.second, hpScale * 1.32f, dmgScale * 1.10f, spdScale, true)
+                }
+                return
+            }
+            RoomRouteKind.WORKSHOP -> {
+                val guardPool = listOf(EnemyKind.CYBER_DRONE, EnemyKind.MECHA_TURRET, EnemyKind.RAIL_SNIPER, EnemyKind.SHIELD_JUGGERNAUT)
+                val cnt = (3 + if (floor >= 5) 1 else 0).coerceIn(3, 4)
+                repeat(cnt) {
+                    val pos = randomSafeSpawnPos()
+                    spawnSingleEnemy(guardPool[rng.nextInt(guardPool.size)], pos.first, pos.second, hpScale, dmgScale, spdScale, false)
+                }
+                return
+            }
+            RoomRouteKind.MYSTERY_SHRINE -> {
+                val shrinePool = listOf(EnemyKind.SPIRE_CULTIST, EnemyKind.FROST_ELEMENTAL, EnemyKind.ABYSS_NECROMANCER, EnemyKind.FROST_WEAVER, EnemyKind.MAGMA_GEOMANCER)
+                val cnt = (3 + if (floor >= 5) 1 else 0).coerceIn(3, 4)
+                repeat(cnt) {
+                    val pos = randomSafeSpawnPos()
+                    spawnSingleEnemy(shrinePool[rng.nextInt(shrinePool.size)], pos.first, pos.second, hpScale, dmgScale, spdScale, false)
+                }
+                return
+            }
+            RoomRouteKind.TREASURE_VAULT -> {
+                val vaultPool = listOf(EnemyKind.GOBLIN_BOMBER, EnemyKind.CRIMSON_SLIME, EnemyKind.VENOM_SPIDER, EnemyKind.SHADOW_ASSASSIN)
+                val cnt = (3 + floor / 4).coerceIn(3, 5)
+                val hasGuard = floor >= 3
+                repeat(cnt) { i ->
+                    val kind = if (hasGuard && i == 0) EnemyKind.ELITE_VALKYRIE else vaultPool[rng.nextInt(vaultPool.size)]
+                    val pos = randomSafeSpawnPos()
+                    spawnSingleEnemy(kind, pos.first, pos.second, hpScale, dmgScale, spdScale, kind == EnemyKind.ELITE_VALKYRIE)
+                }
+                return
+            }
+            else -> Unit
         }
 
         val count = (2 + (floor + 1) / 2 + waveIndex).coerceIn(3, 8)
@@ -1802,8 +1932,7 @@ class RoguelikeEngine(
             floor >= 6 && waveIndex == totalWaves -> 2
             floor >= 2 && waveIndex == totalWaves -> 1
             else -> 0
-        } + (if (currentRoomRoute == RoomRouteKind.ELITE_TRIAL) 1 else 0) +
-            (if (floorAffix == FloorAffix.ELITE_SURGE) 1 else 0)
+        } + (if (floorAffix == FloorAffix.ELITE_SURGE) 1 else 0)
         repeat(count) { i ->
             val kind = if (i < eliteCount) {
                 EnemyKind.ELITE_VALKYRIE
@@ -5315,6 +5444,9 @@ class RoguelikeEngine(
         }
 
         pickups.add(PickupItem(nextEntityId++, e.x + 8f, e.y, PickupKind.GOLD, 8 + floor * 3))
+        if (currentRoomRoute == RoomRouteKind.TREASURE_VAULT) {
+            pickups.add(PickupItem(nextEntityId++, e.x - 14f, e.y - 8f, PickupKind.GOLD, 20 + floor * 6))
+        }
         if (rng.nextFloat() < 0.42f) {
             pickups.add(PickupItem(nextEntityId++, e.x - 10f, e.y + 6f, PickupKind.ENERGY, 9))
         }
@@ -5335,19 +5467,20 @@ class RoguelikeEngine(
                 isOverlord -> WeaponRarity.EPIC
                 e.isBoss && floor >= 8 -> WeaponRarity.EPIC
                 e.isBoss && floor >= 4 -> WeaponRarity.RARE
-                currentRoomRoute == RoomRouteKind.ELITE_TRIAL && e.isElite -> WeaponRarity.RARE
+                currentRoomRoute == RoomRouteKind.ELITE_TRIAL && e.isElite -> if (floor >= 5) WeaponRarity.EPIC else WeaponRarity.RARE
                 else -> WeaponRarity.COMMON
             }
             val drop = WeaponCatalog.rollWeaponDrop(dropFloor, effectiveLuckBonus(), rng, minRarity = minR)
             groundDrops.add(GroundWeaponDrop(nextEntityId++, e.x, e.y, drop))
         }
 
-        // Ultra-rare persistent Equipment drop (boosted for Sovereign Overlord Bosses!)
+        // Ultra-rare persistent Equipment drop (boosted for Sovereign Overlord Bosses & Elite Trial!)
+        val equipLuck = effectiveLuckBonus() + if (currentRoomRoute == RoomRouteKind.ELITE_TRIAL) 0.12f else 0f
         val equipDrop = EquipmentCatalog.tryRollInRunDrop(
             floor = floor,
             isElite = e.isElite,
             isBoss = e.isBoss,
-            luckBonus = effectiveLuckBonus(),
+            luckBonus = equipLuck,
             rng = rng,
             isOverlord = isOverlord
         )
@@ -5644,43 +5777,176 @@ class RoguelikeEngine(
 
     private fun spawnFloorClearProps() {
         val spawnedEvents = mutableListOf<String>()
+        val nextFloor = floor + 1
+        val nextIsOverlord = isOverlordFloor(nextFloor)
+        val nextIsEliteBoss = isEliteBossFloor(nextFloor)
+
         if (mode == GameMode.CAMPAIGN && floor == 8) {
-            val portalPos = findSafePropPos(worldWidth * 0.5f, worldHeight * 0.22f)
-            props.add(InteractiveProp("portal_victory", "portal", "通关星界传送门", portalPos.first, portalPos.second, routeKind = RoomRouteKind.STANDARD))
+            val portalPos = findSafePropPos(worldWidth * 0.5f, worldHeight * 0.20f, minPropSpacing = 120f)
+            props.add(
+                InteractiveProp(
+                    id = "portal_victory",
+                    kind = "portal",
+                    label = "✦ 通关星界传送门",
+                    x = portalPos.first,
+                    y = portalPos.second,
+                    routeKind = RoomRouteKind.STANDARD,
+                    subtitle = "凯旋通关 · 领取胜利结算",
+                    detailDesc = "你已击败尖塔终极首领！踏入此门即可完成尖塔闯关胜利结算并带回本局全部战利品。",
+                    isBossPortal = true
+                )
+            )
+        } else if (nextIsOverlord) {
+            val ovName = bossDisplayName(overlordKindForFloor(nextFloor))
+            val portalPos = findSafePropPos(worldWidth * 0.5f, worldHeight * 0.20f, minPropSpacing = 120f)
+            props.add(
+                InteractiveProp(
+                    id = "portal_overlord_$floor",
+                    kind = "portal",
+                    label = "♛ 终极首领殿堂",
+                    x = portalPos.first,
+                    y = portalPos.second,
+                    routeKind = RoomRouteKind.OVERLORD_BOSS_LAIR,
+                    subtitle = "直面【$ovName】",
+                    detailDesc = "第 $nextFloor 层为终极首领 Boss 关（唯一通道）。踏入后无杂兵波次，直接迎战终极首领【$ovName】，击败必掉高阶神兵、海量魂晶与大幅提升的装备/秘籍掉率！",
+                    isBossPortal = true
+                )
+            )
         } else {
-            val specialRoutes = listOf(RoomRouteKind.ELITE_TRIAL, RoomRouteKind.WORKSHOP, RoomRouteKind.MYSTERY_SHRINE).shuffled(rng)
-            val routeA = specialRoutes[0]
-            val routeB = if (rng.nextFloat() < 0.55f) specialRoutes[1] else RoomRouteKind.STANDARD
-            val posA = findSafePropPos(worldWidth * 0.38f, worldHeight * 0.20f)
-            val posB = findSafePropPos(worldWidth * 0.62f, worldHeight * 0.20f)
-            props.add(InteractiveProp("portal_a_$floor", "portal", "前往·${routeA.label}", posA.first, posA.second, routeKind = routeA))
-            props.add(InteractiveProp("portal_b_$floor", "portal", "前往·${routeB.label}", posB.first, posB.second, routeKind = routeB))
+            val knownPool = listOf(
+                RoomRouteKind.ELITE_TRIAL,
+                RoomRouteKind.WORKSHOP,
+                RoomRouteKind.TREASURE_VAULT,
+                RoomRouteKind.MYSTERY_SHRINE,
+                RoomRouteKind.STANDARD
+            ).shuffled(rng)
+            val chosen = mutableListOf<RoomRouteKind>()
+            val firstNonStd = knownPool.firstOrNull { it != RoomRouteKind.STANDARD } ?: RoomRouteKind.ELITE_TRIAL
+            chosen.add(firstNonStd)
+            chosen.add(knownPool.first { it != firstNonStd })
+            if (rng.nextFloat() < 0.75f) {
+                val unknownPool = listOf(
+                    RoomRouteKind.UNKNOWN_FATE,
+                    RoomRouteKind.UNKNOWN_FORTUNE,
+                    RoomRouteKind.UNKNOWN_ABYSS
+                )
+                chosen.add(unknownPool[rng.nextInt(unknownPool.size)])
+            } else {
+                chosen.add(knownPool.first { it !in chosen })
+            }
+
+            val anchors = listOf(
+                worldWidth * 0.24f to worldHeight * 0.20f,
+                worldWidth * 0.50f to worldHeight * 0.19f,
+                worldWidth * 0.76f to worldHeight * 0.20f
+            )
+            chosen.forEachIndexed { idx, route ->
+                val pPos = findSafePropPos(anchors[idx].first, anchors[idx].second, minPropSpacing = 112f)
+                val label = if (route.isUnknown) route.label else "前往·${route.label}"
+                val sub = if (nextIsEliteBoss && !route.isUnknown) {
+                    "${route.floorSummary} · 末波精英首领"
+                } else {
+                    route.floorSummary
+                }
+                val detail = if (route.isUnknown) {
+                    route.desc + if (nextIsEliteBoss) "（注意：第 $nextFloor 层末波包含精英首领战）" else ""
+                } else {
+                    route.desc + if (nextIsEliteBoss) " 本层末波还将迎战精英首领【${bossDisplayName(eliteBossKindForFloor(nextFloor))}】！" else ""
+                }
+                props.add(
+                    InteractiveProp(
+                        id = "portal_${idx}_$floor",
+                        kind = "portal",
+                        label = label,
+                        x = pPos.first,
+                        y = pPos.second,
+                        routeKind = route,
+                        subtitle = sub,
+                        detailDesc = detail,
+                        isBossPortal = false
+                    )
+                )
+            }
         }
 
-        val chestPos = findSafePropPos(worldWidth * 0.36f, worldHeight * 0.44f)
-        props.add(
-            InteractiveProp(
-                id = "chest_$floor",
-                kind = "chest",
-                label = if ("chest" in usedPropKinds) "已开启宝箱" else "宝箱",
-                x = chestPos.first,
-                y = chestPos.second,
-                used = "chest" in usedPropKinds
-            )
+        val chestCount = when {
+            currentRoomRoute == RoomRouteKind.TREASURE_VAULT -> 3
+            currentRoomRoute == RoomRouteKind.ELITE_TRIAL || unknownAbyssBonus -> 2
+            else -> 1
+        }
+        val chestAnchors = listOf(
+            worldWidth * 0.36f to worldHeight * 0.46f,
+            worldWidth * 0.50f to worldHeight * 0.44f,
+            worldWidth * 0.24f to worldHeight * 0.52f
         )
+        repeat(chestCount) { idx ->
+            val chestId = "chest_${floor}_$idx"
+            val isUsed = "chest" in usedPropKinds || chestId in usedPropKinds
+            val cPos = findSafePropPos(chestAnchors[idx].first, chestAnchors[idx].second)
+            props.add(
+                InteractiveProp(
+                    id = chestId,
+                    kind = "chest",
+                    label = if (isUsed) "已开启宝箱" else if (currentRoomRoute == RoomRouteKind.TREASURE_VAULT) "宝库宝箱 ${idx + 1}" else "宝箱",
+                    x = cPos.first,
+                    y = cPos.second,
+                    used = isUsed
+                )
+            )
+        }
+        if (currentRoomRoute == RoomRouteKind.TREASURE_VAULT) {
+            repeat(5) { idx ->
+                val ang = idx * (PI.toFloat() * 2f / 5f)
+                pickups.add(
+                    PickupItem(
+                        nextEntityId++,
+                        worldWidth * 0.5f + cos(ang) * 68f,
+                        worldHeight * 0.58f + sin(ang) * 42f,
+                        PickupKind.GOLD,
+                        45 + floor * 10
+                    )
+                )
+            }
+            spawnedEvents.add("3座宝库宝箱+金币雨")
+        } else if (chestCount == 2) {
+            spawnedEvents.add("双倍宝箱奖励")
+        }
 
         val shrineCount = if (currentRoomRoute == RoomRouteKind.MYSTERY_SHRINE) 2 else 1
-        if ("shrine" !in usedPropKinds) {
-            repeat(shrineCount) { idx ->
+        repeat(shrineCount) { idx ->
+            val shrineId = "shrine_${floor}_$idx"
+            val isUsed = "shrine" in usedPropKinds || shrineId in usedPropKinds
+            if (!isUsed) {
                 val prefX = if (idx == 0) worldWidth * 0.64f else worldWidth * 0.50f
-                val prefY = if (idx == 0) worldHeight * 0.44f else worldHeight * 0.56f
+                val prefY = if (idx == 0) worldHeight * 0.44f else worldHeight * 0.58f
                 val shrinePos = findSafePropPos(prefX, prefY)
-                props.add(InteractiveProp("shrine_${floor}_$idx", "shrine", if (shrineCount == 2) "奇遇祭坛 ${idx + 1}" else "奇遇祭坛", shrinePos.first, shrinePos.second))
+                props.add(
+                    InteractiveProp(
+                        id = shrineId,
+                        kind = "shrine",
+                        label = if (shrineCount == 2) "奇遇祭坛 ${idx + 1}" else "奇遇祭坛",
+                        x = shrinePos.first,
+                        y = shrinePos.second
+                    )
+                )
             }
-            if (shrineCount == 2) spawnedEvents.add("双重奇遇祭坛")
+        }
+        if (shrineCount == 2) {
+            repeat(2) { idx ->
+                pickups.add(
+                    PickupItem(
+                        nextEntityId++,
+                        worldWidth * (0.44f + idx * 0.12f),
+                        worldHeight * 0.52f,
+                        PickupKind.SHARD,
+                        18 + floor * 4
+                    )
+                )
+            }
+            spawnedEvents.add("双重奇遇祭坛+魂晶秘藏")
         }
 
-        val isBossFloor = (floor % 2 == 0)
+        val isBossFloor = isEliteBossFloor(floor) || isOverlordFloor(floor)
         val forceWorkshop = currentRoomRoute == RoomRouteKind.WORKSHOP
         if (forceWorkshop || rng.nextFloat() < if (isBossFloor) 0.60f else 0.45f) {
             val anvilPos = findSafePropPos(worldWidth * 0.20f, worldHeight * 0.48f)
@@ -5707,10 +5973,15 @@ class RoguelikeEngine(
             props.add(InteractiveProp("merchant_$floor", "merchant", "地牢行商", merchPos.first, merchPos.second))
             spawnedEvents.add("地牢行商")
         }
-        if (spawnedEvents.isNotEmpty()) {
-            showBanner("本层清空！偶遇 ${spawnedEvents.joinToString(" & ")} (已自动存档)")
-        } else {
-            showBanner("本层清空！请选择前方分支传送门 (已自动存档)")
+        when {
+            mode == GameMode.CAMPAIGN && floor == 8 ->
+                showBanner("♛ 恭喜击溃终极首领！前方开启【通关星界传送门】！(已自动存档)")
+            nextIsOverlord ->
+                showBanner("本层清空！前方开启唯一【终极首领殿堂】巨型传送门！(已自动存档)")
+            spawnedEvents.isNotEmpty() ->
+                showBanner("本层清空！偶遇 ${spawnedEvents.joinToString(" & ")} (已自动存档)")
+            else ->
+                showBanner("本层清空！请选择前方分支传送门 (已自动存档)")
         }
     }
 
@@ -5848,9 +6119,8 @@ class RoguelikeEngine(
             ?.takeIf { hypot(it.x - playerX, it.y - playerY) < 78f }
 
     fun findNearbyProp(): InteractiveProp? =
-        props.filter { !it.used || it.kind == "anvil" }
+        props.filter { (!it.used || it.kind == "anvil") && hypot(it.x - playerX, it.y - playerY) < (if (it.isBossPortal) 128f else 98f) }
             .minByOrNull { hypot(it.x - playerX, it.y - playerY) }
-            ?.takeIf { hypot(it.x - playerX, it.y - playerY) < 94f }
 
     private fun isSkillActiveById(skillId: String): Boolean =
         (equippedSkill1.id == skillId && skillActiveTimer > 0f) ||
@@ -6185,6 +6455,8 @@ class RoguelikeEngine(
             nearbyPrompt = prompt,
             nearbyWeaponDrop = drop,
             nearbySkillBookDrop = bookDrop,
+            nearbyPortal = if (bookDrop == null && drop == null && prop?.kind == "portal") prop else null,
+            pendingNextRoute = pendingSelectedRoute,
             activeEvent = activeEvent,
             relicChoices = relicChoices,
             relicsOwned = ownedRelics.toList(),

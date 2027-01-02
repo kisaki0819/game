@@ -2367,7 +2367,7 @@ class GameEngineUnitTest {
         brEng.enemies.clear()
         brEng.step(0.016f)
         val portals = brEng.props.filter { it.kind == "portal" }
-        assertEquals("Floor clear must spawn 2 branching portals", 2, portals.size)
+        assertTrue("Floor clear must spawn 2..3 branching portals", portals.size in 2..3)
         assertTrue("Branch portals must carry non-null routeKind", portals.all { it.routeKind != null })
 
         // Relic reroll & skip
@@ -2622,6 +2622,132 @@ class GameEngineUnitTest {
         val desSkills = com.example.game.catalog.TalentCatalog.unlockedTreeSkillIds(infState)
         assertTrue("Destruction tree must unlock both crimson execution & supercrit annihilation", "sk_tree_crimson_execution" in desSkills && "sk_tree_supercrit_annihilation" in desSkills)
         assertTrue("Locked capstone without prereqs must return false", !com.example.game.catalog.TalentCatalog.isTreeNodeUnlocked(com.example.game.catalog.TalentCatalog.treeNodeById("tree_arc_cap")!!, infState))
+    }
+
+    @Test
+    fun `v1317 portal overhaul enforces elite-only rooms, single ornate overlord portal, themed rooms, and unknown portals`() {
+        val iceya = HeroCatalog.heroById("iceya")
+        val pet = HeroCatalog.petById("pet_wisp")
+
+        fun advanceViaPortal(engine: RoguelikeEngine, route: com.example.game.engine.RoomRouteKind) {
+            engine.enemies.clear()
+            engine.wave = engine.totalWaves
+            engine.step(0.016f)
+            val portal = com.example.game.engine.InteractiveProp(
+                id = "test_portal_${route.name}",
+                kind = "portal",
+                label = route.label,
+                x = engine.playerX,
+                y = engine.playerY,
+                routeKind = route,
+                subtitle = route.floorSummary,
+                detailDesc = route.desc,
+                isBossPortal = route.isBossLair
+            )
+            engine.props.removeAll { it.kind == "portal" }
+            engine.props.add(portal)
+            assertTrue("Should enter portal ${route.name}", engine.interactNearby())
+            engine.skipRelicAndAdvanceFloor()
+        }
+
+        // 1. ELITE_TRIAL: 100% elite enemies on odd floor AND even elite-boss floor (including escorts!) + 2 chests on clear
+        val elOdd = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131701L)
+        advanceViaPortal(elOdd, com.example.game.engine.RoomRouteKind.ELITE_TRIAL)
+        assertEquals(2, elOdd.floor)
+        assertEquals(2, elOdd.totalWaves)
+        assertTrue("ELITE_TRIAL F2 wave 1 must be 100% elite", elOdd.enemies.isNotEmpty() && elOdd.enemies.all { it.isElite })
+        elOdd.enemies.clear(); elOdd.step(0.016f)
+        assertTrue("ELITE_TRIAL F2 wave 2 (boss + escorts) must be 100% elite", elOdd.enemies.isNotEmpty() && elOdd.enemies.all { it.isElite })
+        elOdd.enemies.clear(); elOdd.step(0.016f)
+        assertEquals("ELITE_TRIAL clear must spawn 2 chests", 2, elOdd.props.count { it.kind == "chest" })
+
+        val elOdd3 = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131702L)
+        val f2Save = elOdd3.exportSaveState().copy(floor = 2, wave = 2, totalWaves = 2, floorCleared = true)
+        val elF3 = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131702L, savedState = f2Save)
+        advanceViaPortal(elF3, com.example.game.engine.RoomRouteKind.ELITE_TRIAL)
+        assertEquals(3, elF3.floor)
+        assertTrue("ELITE_TRIAL odd F3 must be 100% elite", elF3.enemies.isNotEmpty() && elF3.enemies.all { it.isElite })
+
+        // 2. WORKSHOP: 1 wave + 120 gold entry bonus + guaranteed 3-use anvil, merchant, and chest
+        val wsEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131703L)
+        val goldBefore = wsEng.gold
+        advanceViaPortal(wsEng, com.example.game.engine.RoomRouteKind.WORKSHOP)
+        assertEquals(1, wsEng.totalWaves)
+        assertEquals("WORKSHOP entry must grant +120 gold", goldBefore + 120, wsEng.gold)
+        wsEng.enemies.clear(); wsEng.step(0.016f)
+        assertEquals(3, wsEng.props.firstOrNull { it.kind == "anvil" }?.maxUses)
+        assertTrue("WORKSHOP clear must guarantee merchant", wsEng.props.any { it.kind == "merchant" })
+        assertTrue("WORKSHOP clear must guarantee chest", wsEng.props.any { it.kind == "chest" })
+
+        // 3. TREASURE_VAULT: 1 wave + 3 independently openable chests surviving save/restore
+        val tvEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131704L)
+        advanceViaPortal(tvEng, com.example.game.engine.RoomRouteKind.TREASURE_VAULT)
+        assertEquals(1, tvEng.totalWaves)
+        tvEng.enemies.clear(); tvEng.step(0.016f)
+        val tvChests = tvEng.props.filter { it.kind == "chest" }
+        assertEquals("TREASURE_VAULT clear must spawn 3 chests", 3, tvChests.size)
+        tvEng.playerX = tvChests[0].x; tvEng.playerY = tvChests[0].y
+        assertTrue(tvEng.interactNearby())
+        assertEquals("Only chest 0 should be marked used", 1, tvEng.props.count { it.kind == "chest" && it.used })
+        val restoredTv = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131704L, savedState = tvEng.exportSaveState())
+        assertEquals("Restored TREASURE_VAULT must keep 1 used chest and 2 unopened chests", 1, restoredTv.props.count { it.kind == "chest" && it.used })
+        assertEquals(2, restoredTv.props.count { it.kind == "chest" && !it.used })
+
+        // 4. MYSTERY_SHRINE: 1 wave + 2 independently usable shrines
+        val msEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131705L)
+        advanceViaPortal(msEng, com.example.game.engine.RoomRouteKind.MYSTERY_SHRINE)
+        assertEquals(1, msEng.totalWaves)
+        msEng.enemies.clear(); msEng.step(0.016f)
+        val shrines = msEng.props.filter { it.kind == "shrine" }
+        assertEquals("MYSTERY_SHRINE clear must spawn 2 shrines", 2, shrines.size)
+        msEng.playerX = shrines[0].x; msEng.playerY = shrines[0].y
+        assertTrue(msEng.interactNearby())
+        assertEquals(1, msEng.props.count { it.kind == "shrine" && it.used })
+        assertEquals(1, msEng.props.count { it.kind == "shrine" && !it.used })
+
+        // 5. Overlord Boss Floor: single ornate Boss Portal before Campaign F8 & Endless F10/F20, and totalWaves == 1 direct fight
+        for ((m, preFloor, nextFloor) in listOf(
+            Triple(GameMode.CAMPAIGN, 7, 8),
+            Triple(GameMode.ENDLESS, 9, 10),
+            Triple(GameMode.ENDLESS, 19, 20)
+        )) {
+            val baseEng = RoguelikeEngine(iceya, "iceya_default", pet, m, MetaBonuses(), seed = 131710L + nextFloor)
+            val preSave = baseEng.exportSaveState().copy(modeName = m.name, floor = preFloor, wave = 3, totalWaves = 3, floorCleared = false)
+            val preEng = RoguelikeEngine(iceya, "iceya_default", pet, m, MetaBonuses(), seed = 131710L + nextFloor, savedState = preSave)
+            preEng.enemies.clear(); preEng.step(0.016f)
+            val portals = preEng.props.filter { it.kind == "portal" }
+            assertEquals("$m F$preFloor clear must spawn EXACTLY 1 Boss Portal", 1, portals.size)
+            val bp = portals.first()
+            assertTrue("Boss portal must set isBossPortal=true", bp.isBossPortal)
+            assertEquals(com.example.game.engine.RoomRouteKind.OVERLORD_BOSS_LAIR, bp.routeKind)
+            val expectedBossName = preEng.bossDisplayName(preEng.overlordKindForFloor(nextFloor))
+            assertTrue("Boss portal subtitle must name $expectedBossName (got ${bp.subtitle})", bp.subtitle.contains(expectedBossName))
+            // Entering Overlord floor launches straight into wave 1/1 Boss fight
+            preEng.playerX = bp.x; preEng.playerY = bp.y
+            assertTrue(preEng.interactNearby())
+            preEng.skipRelicAndAdvanceFloor()
+            assertEquals(nextFloor, preEng.floor)
+            assertEquals(1, preEng.totalWaves)
+            assertEquals(1, preEng.wave)
+            assertTrue("Overlord Boss must spawn immediately on wave 1", preEng.enemies.any { it.bossTier == com.example.game.engine.BossTier.OVERLORD_BOSS })
+        }
+
+        // 6. All 3 Unknown Portals resolve to concrete non-unknown routes & all spawned portals carry rich destination text
+        for (unk in listOf(
+            com.example.game.engine.RoomRouteKind.UNKNOWN_FATE,
+            com.example.game.engine.RoomRouteKind.UNKNOWN_FORTUNE,
+            com.example.game.engine.RoomRouteKind.UNKNOWN_ABYSS
+        )) {
+            val uEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131720L + unk.ordinal)
+            advanceViaPortal(uEng, unk)
+            assertFalse("Unknown portal ${unk.name} must resolve to a concrete route, got ${uEng.currentRoomRoute}", uEng.currentRoomRoute.isUnknown)
+            assertTrue("Reveal banner must announce ${unk.label}", uEng.bannerMessage?.contains(unk.label) == true)
+            uEng.wave = uEng.totalWaves
+            uEng.enemies.clear(); uEng.step(0.016f)
+            val nextPortals = uEng.props.filter { it.kind == "portal" }
+            assertEquals("Standard clear must spawn 3 branching portals", 3, nextPortals.size)
+            assertTrue("Every portal must include non-empty subtitle & detailDesc", nextPortals.all { it.subtitle.isNotBlank() && it.detailDesc.isNotBlank() })
+        }
     }
 }
 

@@ -271,6 +271,22 @@ object PixelSpriteAtlas {
         }
     }
 
+    /** Grand 48x48 animated 4-frame obsidian-gold Sovereign Overlord Boss Portal. */
+    fun bossPortalSprite(frame: Int): ImageBitmap {
+        val f = frame and 3
+        synchronized(propCache) {
+            return propCache.getOrPut("boss_portal_$f") { buildBossPortalSprite(f) }
+        }
+    }
+
+    /** Fractured 32x32 animated 4-frame Unknown Mystery Portal with glowing pixel question mark. */
+    fun unknownPortalSprite(frame: Int): ImageBitmap {
+        val f = frame and 3
+        synchronized(propCache) {
+            return propCache.getOrPut("unknown_portal_$f") { buildUnknownPortalSprite(f) }
+        }
+    }
+
     private fun buildHazardTileSprite(kind: com.example.game.engine.HazardTileKind, frame: Int): ImageBitmap {
         return when (kind) {
             com.example.game.engine.HazardTileKind.LAVA -> {
@@ -486,6 +502,218 @@ object PixelSpriteAtlas {
                         swirl > 0.15f -> vortexArc
                         swirl > -0.35f -> vortexMid
                         else -> vortexDeep
+                    }
+                } else {
+                    pixels[y * w + x] = 0x00000000
+                }
+            }
+        }
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+
+    private fun buildBossPortalSprite(frame: Int): ImageBitmap {
+        val w = 48
+        val h = 48
+        val pixels = IntArray(w * h)
+        val outline = 0xFF0A0510.toInt()
+        val obsDark = 0xFF1E132B.toInt()
+        val obsMid = 0xFF342048.toInt()
+        val goldDark = 0xFFB45309.toInt()
+        val goldMid = 0xFFF59E0B.toInt()
+        val goldBright = 0xFFFFE58F.toInt()
+        val crimsonDeep = 0xFF450A1B.toInt()
+        val crimsonMid = 0xFFBE123C.toInt()
+        val crimsonBright = 0xFFFF2E63.toInt()
+        val coreWhite = 0xFFFFFFFF.toInt()
+        val cx = 23.5f
+        val cy = 24.5f
+        val phase = frame * (kotlin.math.PI.toFloat() * 0.5f)
+
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val dx = x - cx
+                val dy = (y - cy) * 0.90f
+                val dist = kotlin.math.hypot(dx, dy)
+
+                // Stepped imperial altar base (bottom 8 rows)
+                if (y in 40..46) {
+                    val halfSpan = when (y) {
+                        40 -> 18; 41 -> 19; 42 -> 20; 43 -> 21; else -> 22
+                    }
+                    if (kotlin.math.abs(x - cx) <= halfSpan) {
+                        val isEdge = y == 40 || y == 46 || kotlin.math.abs(x - cx) >= halfSpan - 0.8f
+                        val rune = (y == 42 || y == 44) && (x % 4 == (frame % 2))
+                        pixels[y * w + x] = when {
+                            isEdge -> outline
+                            y == 41 -> goldMid
+                            rune -> if (frame % 2 == 0) goldBright else crimsonBright
+                            y % 2 == 0 -> obsMid
+                            else -> obsDark
+                        }
+                        continue
+                    }
+                }
+
+                // Twin ornate obsidian-gold side pillars
+                val inLeftPillar = x in 4..9 && y in 12..40
+                val inRightPillar = x in 38..43 && y in 12..40
+                if (inLeftPillar || inRightPillar) {
+                    val localX = if (inLeftPillar) x - 4 else x - 38
+                    val isTrim = localX == 0 || localX == 5 || y == 12
+                    val runeBand = (y in 18..36 && y % 5 == 0 && localX in 2..3)
+                    pixels[y * w + x] = when {
+                        isTrim -> outline
+                        localX == 1 || localX == 4 -> if (y % 4 == 0) goldBright else goldDark
+                        runeBand -> if (frame % 2 == 0) crimsonBright else goldBright
+                        localX == 2 -> obsMid
+                        else -> obsDark
+                    }
+                    continue
+                }
+
+                // Blazing pillar-top braziers with animated pixel flame
+                val leftFlameDist = kotlin.math.abs(x - 6.5f)
+                val rightFlameDist = kotlin.math.abs(x - 40.5f)
+                if ((leftFlameDist <= 3.2f || rightFlameDist <= 3.2f) && y in 5..12) {
+                    val fd = minOf(leftFlameDist, rightFlameDist)
+                    val flicker = ((x + y + frame * 2) % 3)
+                    if (y == 11 || y == 12) {
+                        pixels[y * w + x] = if (fd > 2.5f) outline else goldDark
+                    } else {
+                        val heightLimit = 6 + (if (fd < 1.2f) 0 else if (fd < 2.2f) 2 else 3) + (flicker % 2)
+                        if (y >= heightLimit) {
+                            pixels[y * w + x] = when {
+                                y >= 9 && fd < 1.2f -> coreWhite
+                                y >= 8 && fd < 2.0f -> goldBright
+                                fd < 2.4f -> goldMid
+                                else -> crimsonBright
+                            }
+                        }
+                    }
+                    continue
+                }
+
+                // Imperial spiked crown crest at arch apex
+                if (y in 1..10 && x in 15..32) {
+                    val crownDist = kotlin.math.abs(x - cx)
+                    val spike = (crownDist < 1.5f && y >= 1) ||
+                        (crownDist in 3.5f..5.5f && y >= 3) ||
+                        (crownDist in 6.5f..8.5f && y >= 5)
+                    if (spike || y in 6..10) {
+                        val isGem = y in 7..8 && (crownDist < 1.5f || crownDist in 4.0f..5.2f)
+                        val isEdge = y == 10 || (crownDist > 7.8f && y >= 6) || (spike && y == (if (crownDist < 1.5f) 1 else if (crownDist < 5.5f) 3 else 5))
+                        pixels[y * w + x] = when {
+                            isGem -> if (frame % 2 == 0) crimsonBright else goldBright
+                            isEdge -> outline
+                            y <= 5 -> goldBright
+                            y in 6..8 -> goldMid
+                            else -> goldDark
+                        }
+                        continue
+                    }
+                }
+
+                // Massive arched obsidian-gold ring surrounding the vortex
+                if (dist in 13.8f..17.6f && y in 8..40) {
+                    val ang = kotlin.math.atan2(dy, dx)
+                    val runeSpot = ((kotlin.math.abs(ang * 6f / kotlin.math.PI.toFloat()) % 1f) < 0.24f) &&
+                        dist in 14.9f..16.5f && ((x + y) % 2 == frame % 2)
+                    pixels[y * w + x] = when {
+                        dist >= 17.0f || dist <= 14.2f -> outline
+                        dist in 14.2f..14.8f -> goldBright
+                        runeSpot -> if (frame % 2 == 0) crimsonBright else goldBright
+                        dist > 16.2f -> goldDark
+                        y < 16 -> obsMid
+                        else -> obsDark
+                    }
+                } else if (dist < 13.8f && y in 9..40) {
+                    // Swirling molten-gold & abyssal-crimson boss vortex
+                    val ang = kotlin.math.atan2(dy, dx)
+                    val swirl = kotlin.math.sin(ang * 4f + dist * 0.72f - phase)
+                    val corePulse = kotlin.math.cos(dist * 1.1f + phase)
+                    pixels[y * w + x] = when {
+                        dist < 2.8f -> if (frame % 2 == 0) coreWhite else goldBright
+                        dist < 5.0f && corePulse > -0.2f -> if (swirl > 0f) goldBright else crimsonBright
+                        swirl > 0.62f -> goldBright
+                        swirl > 0.28f -> goldMid
+                        swirl > -0.10f -> crimsonBright
+                        swirl > -0.50f -> crimsonMid
+                        else -> crimsonDeep
+                    }
+                } else {
+                    pixels[y * w + x] = 0x00000000
+                }
+            }
+        }
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+
+    private fun buildUnknownPortalSprite(frame: Int): ImageBitmap {
+        val w = 32
+        val h = 32
+        val pixels = IntArray(w * h)
+        val outline = 0xFF0A0614.toInt()
+        val stoneDark = 0xFF1E1730.toInt()
+        val stoneLight = 0xFF3E2D63.toInt()
+        val violet = 0xFFA855F7.toInt()
+        val teal = 0xFF2DD4BF.toInt()
+        val rose = 0xFFFB7185.toInt()
+        val mistDeep = 0xFF140B29.toInt()
+        val white = 0xFFFFFFFF.toInt()
+        val cx = 15.5f
+        val cy = 15.5f
+        val phase = frame * (kotlin.math.PI.toFloat() * 0.5f)
+        val qGlyph = listOf(
+            "011110",
+            "110011",
+            "000011",
+            "001110",
+            "001100",
+            "000000",
+            "001100",
+            "001100"
+        )
+        val qTop = 11 + (if (frame == 1) -1 else if (frame == 3) 1 else 0)
+        val qLeft = 13
+
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val dx = x - cx
+                val dy = (y - cy) * 0.92f
+                val dist = kotlin.math.hypot(dx, dy)
+                val isBase = y in 26..29 && x in 4..27
+                if (isBase) {
+                    pixels[y * w + x] = when {
+                        y == 26 || y == 29 || x == 4 || x == 27 -> outline
+                        y == 27 && (x % 4 == frame % 2) -> teal
+                        y == 27 -> stoneLight
+                        else -> stoneDark
+                    }
+                    continue
+                }
+                if (dist in 10.6f..14.0f && y <= 27) {
+                    val ang = kotlin.math.atan2(dy, dx)
+                    val crack = ((kotlin.math.abs(ang * 5f / kotlin.math.PI.toFloat()) % 1f) < 0.22f) && dist in 11.4f..13.2f
+                    pixels[y * w + x] = when {
+                        dist >= 13.4f || dist <= 11.0f -> outline
+                        crack -> when ((frame + y) % 3) {
+                            0 -> violet; 1 -> teal; else -> rose
+                        }
+                        y < 12 -> stoneLight
+                        else -> stoneDark
+                    }
+                } else if (dist < 10.6f && y <= 27) {
+                    val ang = kotlin.math.atan2(dy, dx)
+                    val swirl = kotlin.math.sin(ang * 3f - dist * 0.85f + phase)
+                    val gx = x - qLeft
+                    val gy = y - qTop
+                    val onQuestion = gy in qGlyph.indices && gx in 0..5 && qGlyph[gy][gx] == '1'
+                    pixels[y * w + x] = when {
+                        onQuestion -> if (frame % 2 == 0) white else 0xFFFFE58F.toInt()
+                        swirl > 0.55f -> teal
+                        swirl > 0.10f -> violet
+                        swirl > -0.35f -> rose.let { (0xFF shl 24) or ((it shr 16 and 0xFF) / 2 shl 16) or ((it shr 8 and 0xFF) / 2 shl 8) or ((it and 0xFF) / 2) }
+                        else -> mistDeep
                     }
                 } else {
                     pixels[y * w + x] = 0x00000000

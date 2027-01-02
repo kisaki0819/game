@@ -70,6 +70,20 @@ private val propLabelTextPaint = android.graphics.Paint().apply {
     textSize = 13f
 }
 
+private val portalTitlePaint = android.graphics.Paint().apply {
+    isAntiAlias = false
+    textAlign = android.graphics.Paint.Align.CENTER
+    typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+    textSize = 14f
+}
+
+private val portalSubPaint = android.graphics.Paint().apply {
+    isAntiAlias = false
+    textAlign = android.graphics.Paint.Align.CENTER
+    typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+    textSize = 11f
+}
+
 /**
  * Full-bleed 2D high-detail pixel-art Canvas renderer with nearest-neighbor sprite blitting (FilterQuality.None),
  * bespoke custom-outfit skins, directional camera recoil, enemy hit-flash & squash, anime hit-crosses,
@@ -158,7 +172,11 @@ private fun DrawScope.drawOffscreenIndicators(
     for (prop in engine.props) {
         if (prop.used) continue
         val (hex, label) = when (prop.kind) {
-            "portal" -> 0xFF00F0FF.toInt() to "门"
+            "portal" -> when {
+                prop.isBossPortal || prop.routeKind?.isBossLair == true -> 0xFFFFD166.toInt() to "王"
+                prop.routeKind?.isUnknown == true -> 0xFFA855F7.toInt() to "?"
+                else -> (prop.routeKind?.accentHex ?: 0xFF00F0FF.toInt()) to "门"
+            }
             "anvil" -> 0xFFFFB830.toInt() to "炉"
             "merchant" -> 0xFF2EE59D.toInt() to "商"
             "chest" -> 0xFFFFD166.toInt() to "箱"
@@ -788,59 +806,213 @@ private fun DrawScope.drawPropTag(x: Float, y: Float, text: String, accentHex: I
     drawContext.canvas.nativeCanvas.drawText(text, x, top + 14.5f, propLabelTextPaint)
 }
 
+private fun estimateVisualTextWidth(text: String, cjkPx: Float, asciiPx: Float): Float =
+    text.sumOf { ch -> (if (ch.code > 127) cjkPx else asciiPx).toDouble() }.toFloat()
+
+private fun DrawScope.drawPortalSign(
+    x: Float,
+    y: Float,
+    title: String,
+    subtitle: String,
+    accentHex: Int,
+    isBossPortal: Boolean
+) {
+    val titleW = estimateVisualTextWidth(title, 15.5f, 9.2f)
+    val subW = estimateVisualTextWidth(subtitle, 12.2f, 7.2f)
+    val width = maxOf(titleW, subW, if (isBossPortal) 156f else 112f) + 20f
+    val height = if (subtitle.isNotBlank()) 39f else 23f
+    val left = x - width * 0.5f
+    val top = y - height
+    drawContext.canvas.nativeCanvas.drawRect(left, top, left + width, top + height, propLabelBgPaint)
+    if (isBossPortal) {
+        drawRect(color = Color(0xFFFF2E63).copy(alpha = 0.90f), topLeft = Offset(left - 3f, top - 3f), size = Size(width + 6f, height + 6f), style = Stroke(width = 2.0f))
+        drawRect(color = Color(0xFFFFD166), topLeft = Offset(left, top), size = Size(width, height), style = Stroke(width = 2.2f))
+    } else {
+        drawRect(color = Color(accentHex).copy(alpha = 0.92f), topLeft = Offset(left, top), size = Size(width, height), style = Stroke(width = 1.8f))
+    }
+    portalTitlePaint.color = if (isBossPortal) 0xFFFFE58F.toInt() else accentHex
+    drawContext.canvas.nativeCanvas.drawText(title, x, top + 16.5f, portalTitlePaint)
+    if (subtitle.isNotBlank()) {
+        portalSubPaint.color = 0xFFE6ECFF.toInt()
+        drawContext.canvas.nativeCanvas.drawText(subtitle, x, top + 32.5f, portalSubPaint)
+    }
+}
+
 private fun DrawScope.drawSingleProp(engine: RoguelikeEngine, prop: com.example.game.engine.InteractiveProp) {
     val t = engine.elapsedTime
     val pulse = 0.55f + 0.45f * sin(t * 5f)
     when (prop.kind) {
         "portal" -> {
             val portalFrame = ((t * 7f).toInt()) and 3
-            val portalBmp = PixelSpriteAtlas.portalSprite(portalFrame)
             val route = prop.routeKind
-            val primaryColor = if (route != null) Color(route.accentHex) else Color(0xFF00F0FF)
-            val secondaryColor = if (route == com.example.game.engine.RoomRouteKind.WORKSHOP) Color(0xFFFF6B1A) else Color(0xFFB366FF)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(primaryColor.copy(alpha = 0.36f * pulse), secondaryColor.copy(alpha = 0.18f), Color.Transparent),
-                    center = Offset(prop.x, prop.y),
-                    radius = 92f
-                ),
-                radius = 92f,
-                center = Offset(prop.x, prop.y)
-            )
-            drawOval(
-                color = Color.Black.copy(alpha = 0.45f),
-                topLeft = Offset(prop.x - 48f, prop.y + 42f),
-                size = Size(96f, 20f)
-            )
-            drawImage(
-                image = portalBmp,
-                dstOffset = IntOffset((prop.x - 60f).toInt(), (prop.y - 60f).toInt()),
-                dstSize = IntSize(120, 120),
-                colorFilter = if (route != null && route != com.example.game.engine.RoomRouteKind.STANDARD) {
-                    ColorFilter.tint(primaryColor.copy(alpha = 0.42f), BlendMode.SrcAtop)
-                } else null,
-                filterQuality = FilterQuality.None
-            )
-            for (k in 0 until 10) {
-                val pCycle = ((t * 0.95f + k * 0.1f) % 1f)
-                val dist = (1f - pCycle) * 74f + 10f
-                val ang = k * (PI.toFloat() * 0.2f) + t * 2.6f + pCycle * 2.2f
-                val px = prop.x + cos(ang) * dist
-                val py = prop.y + sin(ang) * (dist * 0.85f)
-                val sz = if (k % 3 == 0) 6f else 4f
-                val col = when (k % 3) {
-                    0 -> primaryColor
-                    1 -> secondaryColor
-                    else -> Color(0xFFFFFFFF)
-                }.copy(alpha = sin(pCycle * PI.toFloat()).coerceIn(0.15f, 1f))
-                drawRect(
-                    color = col,
-                    topLeft = Offset(px - sz * 0.5f, py - sz * 0.5f),
-                    size = Size(sz, sz)
-                )
+            val isBossGate = prop.isBossPortal || route?.isBossLair == true
+            val isUnknownGate = route?.isUnknown == true
+            val isVictoryGate = prop.id == "portal_victory"
+            val primaryColor = when {
+                isVictoryGate -> Color(0xFF00F0FF)
+                isBossGate -> Color(0xFFFFD166)
+                route != null -> Color(route.accentHex)
+                else -> Color(0xFF00F0FF)
             }
-            val portalTag = route?.shortTag ?: if (prop.label.contains("通关")) "通关门" else "传送门"
-            drawPropTag(prop.x, prop.y - 64f, portalTag, primaryColor.toArgbInt())
+            val secondaryColor = when {
+                isVictoryGate -> Color(0xFFFFD166)
+                isBossGate -> Color(0xFFFF2E63)
+                isUnknownGate -> Color(0xFF2DD4BF)
+                route == com.example.game.engine.RoomRouteKind.WORKSHOP -> Color(0xFFFF6B1A)
+                else -> Color(0xFFB366FF)
+            }
+
+            if (isBossGate) {
+                val bossBmp = PixelSpriteAtlas.bossPortalSprite(portalFrame)
+                // Towering vertical celestial-crimson beam announcing the sole Boss Gateway
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, secondaryColor.copy(alpha = 0.14f), primaryColor.copy(alpha = 0.36f)),
+                        startY = prop.y - 260f,
+                        endY = prop.y + 42f
+                    ),
+                    topLeft = Offset(prop.x - 62f, prop.y - 260f),
+                    size = Size(124f, 302f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primaryColor.copy(alpha = 0.46f * pulse), secondaryColor.copy(alpha = 0.24f), Color.Transparent),
+                        center = Offset(prop.x, prop.y),
+                        radius = 148f
+                    ),
+                    radius = 148f,
+                    center = Offset(prop.x, prop.y)
+                )
+                // Rotating runic floor circle
+                withTransform({ rotate(degrees = t * 26f, pivot = Offset(prop.x, prop.y + 34f)) }) {
+                    drawOval(
+                        color = primaryColor.copy(alpha = 0.65f),
+                        topLeft = Offset(prop.x - 96f, prop.y + 4f),
+                        size = Size(192f, 60f),
+                        style = Stroke(width = 3.2f)
+                    )
+                    drawOval(
+                        color = secondaryColor.copy(alpha = 0.50f),
+                        topLeft = Offset(prop.x - 78f, prop.y + 12f),
+                        size = Size(156f, 44f),
+                        style = Stroke(width = 2.0f)
+                    )
+                }
+                drawOval(
+                    color = Color.Black.copy(alpha = 0.58f),
+                    topLeft = Offset(prop.x - 76f, prop.y + 52f),
+                    size = Size(152f, 28f)
+                )
+                drawImage(
+                    image = bossBmp,
+                    dstOffset = IntOffset((prop.x - 94f).toInt(), (prop.y - 98f).toInt()),
+                    dstSize = IntSize(188, 188),
+                    colorFilter = if (isVictoryGate) ColorFilter.tint(Color(0xFF38BDF8).copy(alpha = 0.40f), BlendMode.SrcAtop) else null,
+                    filterQuality = FilterQuality.None
+                )
+                for (k in 0 until 18) {
+                    val pCycle = ((t * (0.72f + (k % 3) * 0.14f) + k * 0.055f) % 1f)
+                    val dist = (1f - pCycle) * 124f + 16f
+                    val ang = k * (PI.toFloat() * 2f / 18f) + t * (if (k % 2 == 0) 2.2f else -1.8f) + pCycle * 1.8f
+                    val px = prop.x + cos(ang) * dist
+                    val py = prop.y + sin(ang) * (dist * 0.78f) - pCycle * 20f
+                    val sz = if (k % 3 == 0) 8f else 5f
+                    val col = when (k % 3) {
+                        0 -> primaryColor
+                        1 -> secondaryColor
+                        else -> Color.White
+                    }.copy(alpha = sin(pCycle * PI.toFloat()).coerceIn(0.2f, 1f))
+                    drawRect(col, Offset(px - sz * 0.5f, py - sz * 0.5f), Size(sz, sz))
+                }
+                val signTitle = if (isVictoryGate) "✦ 通关星界传送门" else prop.label
+                val signSub = prop.subtitle.ifBlank { route?.floorSummary ?: "唯一通道 · 终极首领战" }
+                drawPortalSign(prop.x, prop.y - 104f, signTitle, signSub, primaryColor.toArgbInt(), isBossPortal = true)
+            } else if (isUnknownGate) {
+                val unkBmp = PixelSpriteAtlas.unknownPortalSprite(portalFrame)
+                val shiftCol = when (((t * 2f).toInt()) % 3) {
+                    0 -> Color(0xFFA855F7)
+                    1 -> Color(0xFF2DD4BF)
+                    else -> Color(0xFFFB7185)
+                }
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(shiftCol.copy(alpha = 0.42f * pulse), primaryColor.copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(prop.x, prop.y),
+                        radius = 104f
+                    ),
+                    radius = 104f,
+                    center = Offset(prop.x, prop.y)
+                )
+                drawOval(
+                    color = Color.Black.copy(alpha = 0.48f),
+                    topLeft = Offset(prop.x - 52f, prop.y + 42f),
+                    size = Size(104f, 22f)
+                )
+                drawImage(
+                    image = unkBmp,
+                    dstOffset = IntOffset((prop.x - 64f).toInt(), (prop.y - 64f).toInt()),
+                    dstSize = IntSize(128, 128),
+                    filterQuality = FilterQuality.None
+                )
+                for (k in 0 until 12) {
+                    val pCycle = ((t * 0.90f + k * 0.083f) % 1f)
+                    val dist = (1f - pCycle) * 82f + 12f
+                    val ang = k * (PI.toFloat() * 2f / 12f) - t * 2.4f + pCycle * 2.4f
+                    val px = prop.x + cos(ang) * dist
+                    val py = prop.y + sin(ang) * (dist * 0.85f)
+                    val sz = if (k % 2 == 0) 6f else 4f
+                    val col = when (k % 3) {
+                        0 -> Color(0xFFA855F7)
+                        1 -> Color(0xFF2DD4BF)
+                        else -> Color(0xFFFB7185)
+                    }.copy(alpha = sin(pCycle * PI.toFloat()).coerceIn(0.2f, 1f))
+                    drawRect(col, Offset(px - sz * 0.5f, py - sz * 0.5f), Size(sz, sz))
+                }
+                val signSub = prop.subtitle.ifBlank { route?.floorSummary ?: "??? 随机揭晓房间" }
+                drawPortalSign(prop.x, prop.y - 72f, route?.shortTag ?: prop.label, signSub, primaryColor.toArgbInt(), isBossPortal = false)
+            } else {
+                val portalBmp = PixelSpriteAtlas.portalSprite(portalFrame)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primaryColor.copy(alpha = 0.38f * pulse), secondaryColor.copy(alpha = 0.18f), Color.Transparent),
+                        center = Offset(prop.x, prop.y),
+                        radius = 98f
+                    ),
+                    radius = 98f,
+                    center = Offset(prop.x, prop.y)
+                )
+                drawOval(
+                    color = Color.Black.copy(alpha = 0.45f),
+                    topLeft = Offset(prop.x - 50f, prop.y + 42f),
+                    size = Size(100f, 20f)
+                )
+                drawImage(
+                    image = portalBmp,
+                    dstOffset = IntOffset((prop.x - 62f).toInt(), (prop.y - 62f).toInt()),
+                    dstSize = IntSize(124, 124),
+                    colorFilter = if (route != null && route != com.example.game.engine.RoomRouteKind.STANDARD) {
+                        ColorFilter.tint(primaryColor.copy(alpha = 0.42f), BlendMode.SrcAtop)
+                    } else null,
+                    filterQuality = FilterQuality.None
+                )
+                for (k in 0 until 12) {
+                    val pCycle = ((t * 0.95f + k * 0.083f) % 1f)
+                    val dist = (1f - pCycle) * 76f + 10f
+                    val ang = k * (PI.toFloat() * 2f / 12f) + t * 2.6f + pCycle * 2.2f
+                    val px = prop.x + cos(ang) * dist
+                    val py = prop.y + sin(ang) * (dist * 0.85f)
+                    val sz = if (k % 3 == 0) 6f else 4f
+                    val col = when (k % 3) {
+                        0 -> primaryColor
+                        1 -> secondaryColor
+                        else -> Color(0xFFFFFFFF)
+                    }.copy(alpha = sin(pCycle * PI.toFloat()).coerceIn(0.15f, 1f))
+                    drawRect(col, Offset(px - sz * 0.5f, py - sz * 0.5f), Size(sz, sz))
+                }
+                val signTitle = route?.shortTag ?: prop.label
+                val signSub = prop.subtitle.ifBlank { route?.floorSummary ?: "" }
+                drawPortalSign(prop.x, prop.y - 68f, signTitle, signSub, primaryColor.toArgbInt(), isBossPortal = false)
+            }
         }
         "anvil" -> {
             val lit = !prop.used && prop.remainingUses != 0

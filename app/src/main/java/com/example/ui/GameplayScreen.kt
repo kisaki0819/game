@@ -856,6 +856,8 @@ fun GameplayScreen(
                 nearbySkillBookDrop = hud.nearbySkillBookDrop,
                 nearbyWeaponDrop = hud.nearbyWeaponDrop,
                 nearbyPrompt = hud.nearbyPrompt,
+                nearbyPortal = hud.nearbyPortal,
+                nextFloor = hud.floor + 1,
                 bagFull = hud.weapons.size >= hud.maxBagSlots,
                 activeWeapon = hud.weapons.getOrNull(hud.activeWeaponIndex),
                 onInteractClick = {
@@ -994,6 +996,7 @@ fun GameplayScreen(
         if (hud.relicChoices.isNotEmpty()) {
             RelicPickModal(
                 floorNext = hud.floor + 1,
+                nextRoute = hud.pendingNextRoute,
                 relics = hud.relicChoices,
                 gold = hud.gold,
                 rerollCost = hud.relicRerollCost,
@@ -2365,6 +2368,7 @@ private fun SignatureAwakeningModal(
 @Composable
 private fun RelicPickModal(
     floorNext: Int,
+    nextRoute: RoomRouteKind = RoomRouteKind.STANDARD,
     relics: List<RoguelikeRelic>,
     gold: Int,
     rerollCost: Int,
@@ -2373,6 +2377,7 @@ private fun RelicPickModal(
     onSkip: () -> Unit,
     onPick: (RoguelikeRelic) -> Unit
 ) {
+    val routeAccent = Color(nextRoute.accentHex)
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -2388,10 +2393,38 @@ private fun RelicPickModal(
         ) {
             Column(
                 modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("选择一项增益  前往第 $floorNext 层", style = MaterialTheme.typography.titleLarge, color = AmberGold, fontWeight = FontWeight.Bold)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "选择一项增益  前往第 $floorNext 层 · ${nextRoute.label}",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = AmberGold,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Surface(
+                        color = routeAccent.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, routeAccent),
+                        shape = RoundedCornerShape(5.dp)
+                    ) {
+                        Text(
+                            text = nextRoute.shortTag,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = routeAccent,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = nextRoute.desc,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary
+                )
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     relics.forEachIndexed { idx, relic ->
                         PixelRpgFrame(

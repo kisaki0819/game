@@ -35,12 +35,78 @@ enum class RoomRouteKind(
     val label: String,
     val shortTag: String,
     val desc: String,
-    val accentHex: Int
+    val accentHex: Int,
+    val floorSummary: String = "",
+    val isUnknown: Boolean = false,
+    val isBossLair: Boolean = false
 ) {
-    STANDARD("常规前哨", "常规门", "标准波次与稳定补给", 0xFF00F0FF.toInt()),
-    ELITE_TRIAL("精英试炼", "精英门", "精英增援 · 魂晶×2 且高阶武器掉率提升", 0xFFFF2E63.toInt()),
-    WORKSHOP("星炉工坊", "工坊门", "必出星炉锻造台 + 地牢行商 + 宝箱", 0xFFFFB830.toInt()),
-    MYSTERY_SHRINE("异界奇遇", "奇遇门", "双重奇遇祭坛 · 高风险高回报", 0xFFC084FC.toInt())
+    STANDARD(
+        label = "常规前哨",
+        shortTag = "常规门",
+        desc = "标准波次常规怪群 · 均衡金币与随机掉落",
+        accentHex = 0xFF00F0FF.toInt(),
+        floorSummary = "标准怪群 | 均衡掉落"
+    ),
+    ELITE_TRIAL(
+        label = "精英试炼",
+        shortTag = "精英门",
+        desc = "下一层全员精英怪！魂晶×2 · 高阶武器与装备掉率大增，通关双宝箱",
+        accentHex = 0xFFFF2E63.toInt(),
+        floorSummary = "全员精英怪 | 魂晶×2"
+    ),
+    WORKSHOP(
+        label = "星炉工坊",
+        shortTag = "工坊门",
+        desc = "仅1波工坊守卫 · 进门赠+120金币，通关必出满次星炉(3次)+行商+宝箱",
+        accentHex = 0xFFFFB830.toInt(),
+        floorSummary = "1波守卫 | 3次星炉+行商"
+    ),
+    MYSTERY_SHRINE(
+        label = "异界奇遇",
+        shortTag = "奇遇门",
+        desc = "仅1波祭坛守卫 · 通关必出双重奇遇祭坛 + 额外魂晶秘藏",
+        accentHex = 0xFFC084FC.toInt(),
+        floorSummary = "1波守卫 | 双重奇遇祭坛"
+    ),
+    TREASURE_VAULT(
+        label = "黄金宝库",
+        shortTag = "宝库门",
+        desc = "仅1波宝库守卫 · 怪物额外掉金，通关出现3座豪华宝箱与金币雨",
+        accentHex = 0xFFFFD166.toInt(),
+        floorSummary = "1波守卫 | 3座豪华宝箱"
+    ),
+    OVERLORD_BOSS_LAIR(
+        label = "终极首领殿堂",
+        shortTag = "♛首领BOSS",
+        desc = "唯一通道 · 无杂兵直面终极首领 Boss 决战！击败必掉高阶神兵与海量魂晶",
+        accentHex = 0xFFFFD166.toInt(),
+        floorSummary = "唯一通道 | 终极首领战",
+        isBossLair = true
+    ),
+    UNKNOWN_FATE(
+        label = "未知传送门·宿命裂隙",
+        shortTag = "??? 宿命门",
+        desc = "通往未知随机房间（全精英试炼 / 星炉工坊 / 黄金宝库 / 双重奇遇 随机揭晓）",
+        accentHex = 0xFFA855F7.toInt(),
+        floorSummary = "??? 随机揭晓房间",
+        isUnknown = true
+    ),
+    UNKNOWN_FORTUNE(
+        label = "未知传送门·星辉盲盒",
+        shortTag = "??? 盲盒门",
+        desc = "偏高收益的未知房间（35%宝库 / 30%工坊 / 20%奇遇 / 15%精英伏击）",
+        accentHex = 0xFF2DD4BF.toInt(),
+        floorSummary = "??? 偏高收益随机房",
+        isUnknown = true
+    ),
+    UNKNOWN_ABYSS(
+        label = "未知传送门·深渊险境",
+        shortTag = "??? 险境门",
+        desc = "高风险高回报裂隙（60%全精英试炼并额外赠+45魂晶与双宝箱，40%宝库/奇遇）",
+        accentHex = 0xFFFB7185.toInt(),
+        floorSummary = "??? 高危高回报裂隙",
+        isUnknown = true
+    )
 }
 
 enum class FloorAffix(
@@ -527,7 +593,10 @@ data class InteractiveProp(
     var used: Boolean = false,
     var remainingUses: Int = -1,
     val maxUses: Int = -1,
-    val routeKind: RoomRouteKind? = null
+    val routeKind: RoomRouteKind? = null,
+    val subtitle: String = "",
+    val detailDesc: String = "",
+    val isBossPortal: Boolean = false
 )
 
 data class RunSummary(
@@ -584,6 +653,8 @@ data class HudSnapshot(
     val nearbyPrompt: String? = null,
     val nearbyWeaponDrop: GroundWeaponDrop? = null,
     val nearbySkillBookDrop: GroundSkillBookDrop? = null,
+    val nearbyPortal: InteractiveProp? = null,
+    val pendingNextRoute: RoomRouteKind = RoomRouteKind.STANDARD,
     val activeEvent: SpireRandomEvent? = null,
     val relicChoices: List<RoguelikeRelic> = emptyList(),
     val relicsOwned: List<RoguelikeRelic> = emptyList(),
