@@ -170,12 +170,15 @@ fun KeybindEditorModal(
                         )
                     }
 
-                    // Floating vs Fixed Joystick switch
+                    // Floating vs Fixed Dual-Stick switch
+                    val anyFloating = settings.floatingMoveJoystick || settings.floatingAimJoystick
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(if (settings.floatingMoveJoystick) "悬浮摇杆" else "固定摇杆", style = MaterialTheme.typography.labelMedium, color = AmberGold)
+                        Text(if (anyFloating) "悬浮摇杆" else "固定摇杆", style = MaterialTheme.typography.labelMedium, color = AmberGold)
                         Switch(
-                            checked = settings.floatingMoveJoystick,
-                            onCheckedChange = { checked -> onUpdateSettings { it.copy(floatingMoveJoystick = checked) } },
+                            checked = anyFloating,
+                            onCheckedChange = { checked ->
+                                onUpdateSettings { it.copy(floatingMoveJoystick = checked, floatingAimJoystick = checked) }
+                            },
                             colors = SwitchDefaults.colors(checkedThumbColor = SpireVoid, checkedTrackColor = AmberGold),
                             modifier = Modifier.testTag("keybind_floating_switch")
                         )

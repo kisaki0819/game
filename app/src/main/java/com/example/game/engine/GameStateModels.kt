@@ -432,6 +432,12 @@ data class GroundSkillBookDrop(
     val skill: SkillSpec
 )
 
+enum class BossTier {
+    NONE,
+    ELITE_BOSS,
+    OVERLORD_BOSS
+}
+
 data class EnemyEntity(
     val id: Int,
     val kind: EnemyKind,
@@ -450,6 +456,7 @@ data class EnemyEntity(
     val scoreValue: Int,
     val isBoss: Boolean = false,
     val isElite: Boolean = false,
+    val bossTier: BossTier = BossTier.NONE,
     var attackTimer: Float = 1.2f,
     var patternPhase: Int = 0,
     var bossPhase: Int = 1,
@@ -549,6 +556,7 @@ data class HudSnapshot(
     val dashCooldownRemaining: Float = 0f,
     val dashCooldownTotal: Float = 4.2f,
     val bossName: String? = null,
+    val bossTier: BossTier = BossTier.NONE,
     val bossHp: Int = 0,
     val bossMaxHp: Int = 1,
     val bossPhase: Int = 1,

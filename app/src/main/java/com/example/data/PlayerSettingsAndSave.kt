@@ -27,6 +27,7 @@ data class PlayerControlSettings(
     val controlScale: Float = 1.0f,
     val leftHandedMode: Boolean = false,
     val floatingMoveJoystick: Boolean = true,
+    val floatingAimJoystick: Boolean = true,
     val moveStickOffsetX: Float = 0f,
     val moveStickOffsetY: Float = 0f,
     val aimStickOffsetX: Float = 0f,
@@ -364,6 +365,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 controlScale = 1.0f,
                 leftHandedMode = false,
                 floatingMoveJoystick = true,
+                floatingAimJoystick = true,
                 moveStickOffsetX = 0f,
                 moveStickOffsetY = 0f,
                 aimStickOffsetX = 0f,
@@ -402,6 +404,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
             put("controlScale", s.controlScale.toDouble())
             put("leftHandedMode", s.leftHandedMode)
             put("floatingMoveJoystick", s.floatingMoveJoystick)
+            put("floatingAimJoystick", s.floatingAimJoystick)
             put("moveStickOffsetX", s.moveStickOffsetX.toDouble())
             put("moveStickOffsetY", s.moveStickOffsetY.toDouble())
             put("aimStickOffsetX", s.aimStickOffsetX.toDouble())
@@ -438,6 +441,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                 controlScale = o.optDouble("controlScale", 1.0).toFloat().coerceIn(0.75f, 1.35f),
                 leftHandedMode = o.optBoolean("leftHandedMode", false),
                 floatingMoveJoystick = o.optBoolean("floatingMoveJoystick", true),
+                floatingAimJoystick = o.optBoolean("floatingAimJoystick", true),
                 moveStickOffsetX = if (resetOffsets) 0f else o.optDouble("moveStickOffsetX", 0.0).toFloat(),
                 moveStickOffsetY = if (resetOffsets) 0f else o.optDouble("moveStickOffsetY", 0.0).toFloat(),
                 aimStickOffsetX = if (resetOffsets) 0f else o.optDouble("aimStickOffsetX", 0.0).toFloat(),
@@ -668,7 +672,7 @@ class LocalSettingsAndSaveStore(context: Context, private val userId: String) {
                         com.example.game.catalog.ShopEquipmentOffer(
                             offerId = so.optString("offerId", "shop_$i"),
                             item = item,
-                            priceShards = so.optLong("priceShards", item.rarity.shopPrice),
+                            priceShards = item.rarity.shopPrice,
                             sold = so.optBoolean("sold", false)
                         )
                     }.getOrNull()?.let { add(it) }

@@ -1263,23 +1263,63 @@ private fun DrawScope.drawSingleEnemy(engine: RoguelikeEngine, e: com.example.ga
     } else {
         PixelSpriteAtlas.enemyColorFilter(e.kind)
     }
+    val isOverlord = e.bossTier == com.example.game.engine.BossTier.OVERLORD_BOSS
     val drawSize = when {
-        e.isBoss -> (e.radius * 3.85f).toInt().coerceAtLeast(188)
+        isOverlord -> (e.radius * 4.55f).toInt().coerceAtLeast(246)
+        e.isBoss -> (e.radius * 3.70f).toInt().coerceAtLeast(168)
         e.isElite -> (e.radius * 4.2f).toInt().coerceAtLeast(122)
         else -> (e.radius * 3.1f).toInt().coerceIn(66, 88)
     }
-    val bob = sin(engine.elapsedTime * 7f + e.id * 1.3f) * (if (e.isBoss) 3.5f else 2.2f)
+    val bob = sin(engine.elapsedTime * (if (isOverlord) 4.8f else 7f) + e.id * 1.3f) * (if (isOverlord) 5.0f else if (e.isBoss) 3.5f else 2.2f)
     val facingLeft = engine.playerX < e.x
     val squashProgress = (e.hitSquashTimer / 0.12f).coerceIn(0f, 1f)
     val sx = (1f + squashProgress * 0.22f) * if (facingLeft) -1f else 1f
     val sy = 1f - squashProgress * 0.18f
 
     drawOval(
-        color = Color.Black.copy(alpha = 0.48f),
+        color = Color.Black.copy(alpha = if (isOverlord) 0.56f else 0.48f),
         topLeft = Offset(e.x - drawSize * 0.34f, e.y + drawSize * 0.28f),
         size = Size(drawSize * 0.68f, drawSize * 0.2f)
     )
-    if (e.isElite || e.isBoss) {
+    if (isOverlord) {
+        // Majestic rotating celestial-violet rune halo & orbiting motes beneath Sovereign Overlord Bosses
+        val t = engine.elapsedTime
+        val primaryAura = when (e.kind) {
+            com.example.game.render.EnemyKind.OVERLORD_SERAPH_AURELIA -> Color(0xFFFFD166)
+            com.example.game.render.EnemyKind.OVERLORD_ABYSS_SELENE -> Color(0xFFFF2E63)
+            else -> Color(0xFF38BDF8)
+        }
+        val secondaryAura = when (e.kind) {
+            com.example.game.render.EnemyKind.OVERLORD_SERAPH_AURELIA -> Color(0xFFFF7A45)
+            com.example.game.render.EnemyKind.OVERLORD_ABYSS_SELENE -> Color(0xFFC084FC)
+            else -> Color(0xFFFFD166)
+        }
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(primaryAura.copy(alpha = 0.42f), secondaryAura.copy(alpha = 0.18f), Color.Transparent),
+                center = Offset(e.x, e.y),
+                radius = drawSize * 0.72f
+            ),
+            radius = drawSize * 0.72f,
+            center = Offset(e.x, e.y)
+        )
+        drawCircle(
+            color = primaryAura.copy(alpha = 0.55f),
+            radius = drawSize * 0.52f,
+            center = Offset(e.x, e.y + drawSize * 0.16f),
+            style = Stroke(width = 3.2f)
+        )
+        for (i in 0 until 8) {
+            val ang = t * 1.15f + i * (PI.toFloat() * 0.25f)
+            val mx = e.x + cos(ang) * (drawSize * 0.52f)
+            val my = e.y + sin(ang) * (drawSize * 0.24f) + drawSize * 0.08f
+            drawRect(
+                color = if (i % 2 == 0) primaryAura else secondaryAura,
+                topLeft = Offset(mx - 4f, my - 4f),
+                size = Size(8f, 8f)
+            )
+        }
+    } else if (e.isElite || e.isBoss) {
         val auraColor = if (e.isBoss) Color(0xFFFF2E63) else Color(0xFFFFB830)
         drawCircle(
             brush = Brush.radialGradient(

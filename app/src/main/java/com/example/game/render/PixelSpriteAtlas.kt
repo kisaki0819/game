@@ -38,7 +38,22 @@ enum class EnemyKind {
     ELITE_VALKYRIE,
     BOSS_OVERLORD,
     BOSS_CRIMSON_EMPRESS,
-    BOSS_VOID_ARCHITECT
+    BOSS_VOID_ARCHITECT,
+    // Restored legacy fine-pixel Elite Bosses (from f7f94ca)
+    ELITE_LEGACY_VOID_KNIGHT,
+    ELITE_LEGACY_FROST_LORD,
+    ELITE_LEGACY_MECHA_TITAN,
+    ELITE_LEGACY_SHADOW_REAPER,
+    ELITE_LEGACY_ABYSS_LICH,
+    ELITE_LEGACY_IRON_JUGGERNAUT,
+    // Brand-new Elite Bosses
+    ELITE_VENOM_MATRIARCH,
+    ELITE_SOLAR_INQUISITOR,
+    ELITE_STORM_VALKYRIE,
+    // Sovereign Overlord Bosses (Campaign F8 & Endless F10/F20/F30...)
+    OVERLORD_SERAPH_AURELIA,
+    OVERLORD_ABYSS_SELENE,
+    OVERLORD_ASTRAL_CHRONOS
 }
 
 /**
@@ -216,6 +231,18 @@ object PixelSpriteAtlas {
             EnemyKind.BOSS_OVERLORD -> R.drawable.sprite_enemy_boss
             EnemyKind.BOSS_CRIMSON_EMPRESS -> R.drawable.sprite_boss_empress
             EnemyKind.BOSS_VOID_ARCHITECT -> R.drawable.sprite_boss_architect
+            EnemyKind.ELITE_LEGACY_VOID_KNIGHT -> R.drawable.sprite_elite_legacy_knight
+            EnemyKind.ELITE_LEGACY_FROST_LORD -> R.drawable.sprite_elite_legacy_frost
+            EnemyKind.ELITE_LEGACY_MECHA_TITAN -> R.drawable.sprite_elite_legacy_turret
+            EnemyKind.ELITE_LEGACY_SHADOW_REAPER -> R.drawable.sprite_elite_legacy_assassin
+            EnemyKind.ELITE_LEGACY_ABYSS_LICH -> R.drawable.sprite_elite_legacy_necromancer
+            EnemyKind.ELITE_LEGACY_IRON_JUGGERNAUT -> R.drawable.sprite_elite_legacy_juggernaut
+            EnemyKind.ELITE_VENOM_MATRIARCH -> R.drawable.sprite_elite_venom_matriarch
+            EnemyKind.ELITE_SOLAR_INQUISITOR -> R.drawable.sprite_elite_solar_inquisitor
+            EnemyKind.ELITE_STORM_VALKYRIE -> R.drawable.sprite_elite_storm_valkyrie
+            EnemyKind.OVERLORD_SERAPH_AURELIA -> R.drawable.sprite_overlord_aurelia
+            EnemyKind.OVERLORD_ABYSS_SELENE -> R.drawable.sprite_overlord_selene
+            EnemyKind.OVERLORD_ASTRAL_CHRONOS -> R.drawable.sprite_overlord_chronos
         }
         return loadDrawable(resId)
     }

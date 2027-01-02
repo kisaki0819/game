@@ -254,11 +254,12 @@ fun GameplayScreen(
         }
     }
 
-    LaunchedEffect(hud.bossName, hud.floor, hud.runSummary != null) {
+    LaunchedEffect(hud.bossName, hud.bossTier, hud.floor, hud.runSummary != null) {
         when {
             hud.runSummary != null -> bossBgmPlayer.stopBgm()
-            hud.bossName != null -> bossBgmPlayer.playMode(BgmMode.BOSS)
-            else -> bossBgmPlayer.playMode(BgmMode.BATTLE_TENSE, (hud.floor - 1).coerceAtLeast(0) % 3)
+            hud.bossTier == com.example.game.engine.BossTier.OVERLORD_BOSS -> bossBgmPlayer.playMode(BgmMode.BOSS, if (hud.floor == 8) 3 else ((hud.floor / 10).coerceAtLeast(0)) % 4)
+            hud.bossName != null -> bossBgmPlayer.playMode(BgmMode.BOSS, (hud.floor / 2).coerceAtLeast(0) % 3)
+            else -> bossBgmPlayer.playMode(BgmMode.BATTLE_TENSE, (hud.floor - 1).coerceAtLeast(0) % 4)
         }
     }
 
@@ -610,19 +611,21 @@ fun GameplayScreen(
                 }
 
                 if (hud.bossName != null) {
+                    val isOverlord = hud.bossTier == com.example.game.engine.BossTier.OVERLORD_BOSS
                     val phaseLabel = when (hud.bossPhase) {
                         3 -> "P3 终焉"
                         2 -> "P2 狂暴"
                         else -> "P1"
                     }
+                    val bossAccent = if (isOverlord) AmberGold else CrimsonMoon
                     PixelRpgFrame(
                         tier = RpgTier.SECTION,
-                        backgroundColor = Color(0xEC1B0A16),
-                        borderColor = if (hud.bossInvulnerable) AmberGold else CrimsonMoon,
-                        accentStripeColor = if (hud.bossInvulnerable) AmberGold else CrimsonMoon,
-                        cutSize = 5.dp,
+                        backgroundColor = if (isOverlord) Color(0xF01C0C2A) else Color(0xEC1B0A16),
+                        borderColor = if (hud.bossInvulnerable) AmberGold else bossAccent,
+                        accentStripeColor = if (hud.bossInvulnerable) AmberGold else if (isOverlord) Color(0xFFC084FC) else CrimsonMoon,
+                        cutSize = if (isOverlord) 6.dp else 5.dp,
                         showRivets = true,
-                        modifier = Modifier.widthIn(min = 264.dp, max = 384.dp)
+                        modifier = Modifier.widthIn(min = if (isOverlord) 304.dp else 268.dp, max = if (isOverlord) 432.dp else 388.dp)
                     ) {
                         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
                             Row(
@@ -632,9 +635,9 @@ fun GameplayScreen(
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = "☠ ${hud.bossName ?: ""}",
+                                        text = if (isOverlord) "♛ 终极首领 · ${hud.bossName ?: ""}" else "⚔ 精英首领 · ${hud.bossName ?: ""}",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = CrimsonMoon,
+                                        color = if (isOverlord) AmberGold else CrimsonMoon,
                                         fontWeight = FontWeight.Black
                                     )
                                     Surface(
@@ -654,11 +657,11 @@ fun GameplayScreen(
                             }
                             Spacer(Modifier.height(4.dp))
                             val bossRatio = (hud.bossHp.toFloat() / hud.bossMaxHp.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            val bossCol = if (hud.bossInvulnerable) AmberGold else CrimsonMoon
+                            val bossCol = if (hud.bossInvulnerable) AmberGold else if (isOverlord) Color(0xFFE879F9) else CrimsonMoon
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(9.dp)
+                                    .height(if (isOverlord) 11.dp else 9.dp)
                                     .clip(CutCornerShape(2.dp))
                                     .background(Color(0xFF230A18))
                             ) {
@@ -666,7 +669,12 @@ fun GameplayScreen(
                                     modifier = Modifier
                                         .fillMaxWidth(bossRatio)
                                         .fillMaxHeight()
-                                        .background(Brush.verticalGradient(listOf(bossCol, bossCol.copy(alpha = 0.65f))))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                if (isOverlord) listOf(AmberGold, Color(0xFFE879F9), CrimsonMoon)
+                                                else listOf(bossCol, bossCol.copy(alpha = 0.65f))
+                                            )
+                                        )
                                 )
                                 Box(
                                     modifier = Modifier
@@ -2479,22 +2487,23 @@ private fun PauseOverlayModal(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val anyFloating = controlSettings.floatingMoveJoystick || controlSettings.floatingAimJoystick
                     OutlinedButton(
-                        onClick = { onUpdateControlSettings { it.copy(floatingMoveJoystick = !it.floatingMoveJoystick) } },
-                        border = BorderStroke(1.dp, if (controlSettings.floatingMoveJoystick) AmberGold else SpireBorder),
+                        onClick = { onUpdateControlSettings { it.copy(floatingMoveJoystick = !anyFloating, floatingAimJoystick = !anyFloating) } },
+                        border = BorderStroke(1.dp, if (anyFloating) AmberGold else SpireBorder),
                         modifier = Modifier.weight(1f).height(48.dp).testTag("pause_floating_joystick_button")
                     ) {
                         Icon(
                             Icons.Default.TouchApp,
                             contentDescription = "摇杆模式",
-                            tint = if (controlSettings.floatingMoveJoystick) AmberGold else TextSecondary,
+                            tint = if (anyFloating) AmberGold else TextSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(3.dp))
                         Text(
-                            text = if (controlSettings.floatingMoveJoystick) "悬浮摇杆" else "固定摇杆",
+                            text = if (anyFloating) "悬浮摇杆" else "固定摇杆",
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (controlSettings.floatingMoveJoystick) AmberGold else TextSecondary
+                            color = if (anyFloating) AmberGold else TextSecondary
                         )
                     }
                     OutlinedButton(

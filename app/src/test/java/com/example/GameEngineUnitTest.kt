@@ -486,8 +486,9 @@ class GameEngineUnitTest {
 
     @Test
     fun `currency economy has meaningful upgrade costs and disciplined shard payouts`() {
-        assertTrue("Mystery gear box should be meaningfully priced (>= 600)", com.example.game.catalog.EquipmentCatalog.MYSTERY_BOX_PRICE >= 600L)
-        assertTrue("Mythic shop gear should be expensive (>= 3500)", com.example.game.catalog.EquipRarity.MYTHIC.shopPrice >= 3500L)
+        assertEquals("Mystery gear box should be 1/10th priced (180)", 180L, com.example.game.catalog.EquipmentCatalog.MYSTERY_BOX_PRICE)
+        assertEquals("Black market refresh should be 1/10th priced (60)", 60L, com.example.game.catalog.EquipmentCatalog.SHOP_REFRESH_PRICE)
+        assertEquals("Mythic shop gear should be 1/10th priced (36000)", 36_000L, com.example.game.catalog.EquipRarity.MYTHIC.shopPrice)
 
         val engine = RoguelikeEngine(
             hero = HeroCatalog.heroById("iceya"),
@@ -593,13 +594,15 @@ class GameEngineUnitTest {
 
     @Test
     fun `ultra rare mythic and legendary gear odds and high-stakes pricing hold`() {
-        assertTrue(
-            "Mythic shop price should be hundreds of thousands (>= 300,000)",
-            com.example.game.catalog.EquipRarity.MYTHIC.shopPrice >= 300_000L
+        assertEquals(
+            "Mythic shop price should be 1/10th (36,000)",
+            36_000L,
+            com.example.game.catalog.EquipRarity.MYTHIC.shopPrice
         )
-        assertTrue(
-            "Legendary shop price should be high (>= 35,000)",
-            com.example.game.catalog.EquipRarity.LEGENDARY.shopPrice >= 35_000L
+        assertEquals(
+            "Legendary shop price should be 1/10th (8,800)",
+            8_800L,
+            com.example.game.catalog.EquipRarity.LEGENDARY.shopPrice
         )
         val rng = Random(20261231)
         var mythicCount = 0
@@ -2395,6 +2398,95 @@ class GameEngineUnitTest {
         synEng.triggerSkill2()
         assertTrue("Lv.10 pet ultimate synergy must announce synergy floating text", synEng.floatingTexts.any { it.text.contains("协同奥义") })
         assertTrue("Lv.10 pet ultimate synergy must spawn projectiles", synEng.projectiles.isNotEmpty())
+    }
+
+    @Test
+    fun `v1313 floating aim joystick, 1-10 shop pricing, elite boss roster, overlord bosses, and rare loot audio hold`() {
+        // 1. Floating aim joystick defaults to enabled
+        val defaults = com.example.data.PlayerControlSettings()
+        assertTrue("floatingAimJoystick must default to true", defaults.floatingAimJoystick)
+        assertTrue("floatingMoveJoystick must default to true", defaults.floatingMoveJoystick)
+
+        // 2. Exact 1/10th black market shop pricing
+        assertEquals(180L, com.example.game.catalog.EquipmentCatalog.MYSTERY_BOX_PRICE)
+        assertEquals(60L, com.example.game.catalog.EquipmentCatalog.SHOP_REFRESH_PRICE)
+        assertEquals(320L, com.example.game.catalog.EquipRarity.RARE.shopPrice)
+        assertEquals(1_800L, com.example.game.catalog.EquipRarity.EPIC.shopPrice)
+        assertEquals(8_800L, com.example.game.catalog.EquipRarity.LEGENDARY.shopPrice)
+        assertEquals(36_000L, com.example.game.catalog.EquipRarity.MYTHIC.shopPrice)
+        val stock = com.example.game.catalog.EquipmentCatalog.generateBlackMarketStock(Random(1313))
+        assertTrue("Black market offer prices must match updated 1/10th rarity shopPrice", stock.all { it.priceShards == it.item.rarity.shopPrice })
+
+        val iceya = HeroCatalog.heroById("iceya")
+        val pet = HeroCatalog.petById("pet_wisp")
+        val base = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131300L)
+
+        // 3. Even non-overlord floors rotate through ELITE_BOSS roster (former 3 + 6 legacy + 3 new)
+        val eliteKinds = listOf(2, 4, 6, 8, 12, 14, 16, 18, 22, 24, 26, 28).map { f ->
+            val save = base.exportSaveState().copy(floor = f, wave = 2, totalWaves = 2, floorCleared = false)
+            val eng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131300L + f, savedState = save)
+            val b = eng.enemies.firstOrNull { it.isBoss }
+            assertNotNull("Floor $f must spawn an Elite Boss", b)
+            assertEquals("Floor $f bossTier must be ELITE_BOSS", com.example.game.engine.BossTier.ELITE_BOSS, b!!.bossTier)
+            // Step 120 frames to verify crash-free AI & multi-skill patterns
+            eng.hp = 99999
+            repeat(120) { eng.step(0.016f) }
+            b.kind
+        }
+        assertEquals("12 even non-overlord floors should cover 12 distinct Elite Bosses", 12, eliteKinds.distinct().size)
+
+        // 4. Campaign F8 spawns Overlord Aurelia; Endless F10/F20/F30 rotate all 3 Sovereign Overlord Bosses
+        val campF8Save = base.exportSaveState().copy(modeName = GameMode.CAMPAIGN.name, floor = 8, wave = 3, totalWaves = 3, floorCleared = false)
+        val campF8Eng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.CAMPAIGN, MetaBonuses(), seed = 131310L, savedState = campF8Save)
+        val campBoss = campF8Eng.enemies.firstOrNull { it.isBoss }
+        assertNotNull("Campaign F8 must spawn Sovereign Overlord Boss", campBoss)
+        assertEquals(com.example.game.engine.BossTier.OVERLORD_BOSS, campBoss!!.bossTier)
+        assertEquals(com.example.game.render.EnemyKind.OVERLORD_SERAPH_AURELIA, campBoss.kind)
+        assertEquals(com.example.game.engine.BossTier.OVERLORD_BOSS, campF8Eng.snapshotHud(60).bossTier)
+        campF8Eng.hp = 99999
+        repeat(180) { campF8Eng.step(0.016f) }
+
+        val overlordKinds = listOf(10, 20, 30).map { f ->
+            val ovSave = base.exportSaveState().copy(floor = f, wave = 3, totalWaves = 3, floorCleared = false)
+            val ovEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 131320L + f, savedState = ovSave)
+            val ov = ovEng.enemies.firstOrNull { it.isBoss }
+            assertNotNull("Endless F$f must spawn Sovereign Overlord Boss", ov)
+            assertEquals(com.example.game.engine.BossTier.OVERLORD_BOSS, ov!!.bossTier)
+            assertTrue("Overlord maxHp (${ov.maxHp}) must be massive (>= 3500)", ov.maxHp >= 3500)
+            // Force phase 2 & 3 transitions and simulate 180 frames cleanly
+            ovEng.hp = 99999
+            ov.hp = (ov.maxHp * 0.55f).toInt()
+            repeat(90) { ovEng.step(0.016f) }
+            ov.hp = (ov.maxHp * 0.20f).toInt()
+            repeat(90) { ovEng.step(0.016f) }
+            ov.kind
+        }
+        assertEquals("Endless F10/F20/F30 must cycle all 3 distinct Sovereign Overlord Bosses", 3, overlordKinds.distinct().size)
+
+        // 5. Rare loot audio callback hierarchy fires tiers 1 (weapon), 2 (equipment), and 3 (skill book)
+        val rareTiers = mutableListOf<Int>()
+        val listener = object : com.example.game.audio.CombatFeedbackListener {
+            override fun onAttack(isMelee: Boolean) {}
+            override fun onHit(isCrit: Boolean) {}
+            override fun onKill(isBoss: Boolean) {}
+            override fun onPlayerHurt(tookHpDamage: Boolean, shieldBroken: Boolean) {}
+            override fun onRareLootPickup(tier: Int) { rareTiers.add(tier) }
+        }
+        val lootEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(maxBagSlots = 6), seed = 131330L, feedback = listener)
+        val wDrop = com.example.game.engine.GroundWeaponDrop(9901, lootEng.playerX, lootEng.playerY, WeaponCatalog.rollWeaponDrop(2, 0f, Random(5)))
+        lootEng.groundDrops.add(wDrop)
+        lootEng.pickUpWeapon(wDrop)
+        assertTrue("Weapon pickup must fire rare tier 1 cue", 1 in rareTiers)
+
+        val eqItem = com.example.game.catalog.EquipmentCatalog.generateEquipment(com.example.game.catalog.EquipSlot.HELMET, com.example.game.catalog.EquipRarity.EPIC, Random(6))
+        lootEng.groundEquipmentDrops.add(com.example.game.engine.GroundEquipmentDrop(9902, lootEng.playerX, lootEng.playerY, eqItem))
+        lootEng.step(0.016f)
+        assertTrue("Equipment collection must fire rare tier 2 cue", 2 in rareTiers)
+
+        val skSpec = com.example.game.catalog.SkillCatalog.byId("sk_thunder_emperor")
+        lootEng.groundSkillBooks.add(com.example.game.engine.GroundSkillBookDrop(9903, lootEng.playerX, lootEng.playerY, skSpec))
+        lootEng.interactNearby()
+        assertTrue("Skill book pickup must fire rare tier 3 cue", 3 in rareTiers)
     }
 }
 

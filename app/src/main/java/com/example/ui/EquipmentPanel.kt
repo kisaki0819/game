@@ -243,57 +243,76 @@ fun EquipmentPanel(
 
                 // Col 2: Filter/Sort Bar + 2-Column Equipment Stash Grid
                 Column(modifier = Modifier.weight(1.06f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        val filterItems: List<Pair<EquipSlot?, String>> = listOf(null to "全部") + EquipSlot.entries.map { it to it.label }
-                        filterItems.forEach { (slot, label) ->
-                            val active = slotFilter == slot
-                            Surface(
-                                onClick = { slotFilter = slot },
-                                color = if (active) CyberCyan.copy(alpha = 0.25f) else SpireVoid.copy(alpha = 0.85f),
-                                border = BorderStroke(1.dp, if (active) CyberCyan else SpireBorder),
-                                shape = RoundedCornerShape(5.dp)
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 9.sp,
-                                    color = if (active) CyberCyan else TextSecondary,
-                                    fontWeight = if (active) FontWeight.Black else FontWeight.Medium,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
-                                )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val filterItems: List<Pair<EquipSlot?, String>> = listOf(null to "全部") + EquipSlot.entries.map { it to it.label }
+                            filterItems.forEach { (slot, label) ->
+                                val active = slotFilter == slot
+                                Surface(
+                                    onClick = { slotFilter = slot },
+                                    color = if (active) CyberCyan.copy(alpha = 0.25f) else SpireVoid.copy(alpha = 0.85f),
+                                    border = BorderStroke(1.dp, if (active) CyberCyan else SpireBorder),
+                                    shape = RoundedCornerShape(5.dp),
+                                    modifier = Modifier.weight(1f).height(26.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                        Text(
+                                            text = label,
+                                            fontSize = 10.sp,
+                                            color = if (active) CyberCyan else TextSecondary,
+                                            fontWeight = if (active) FontWeight.Black else FontWeight.Medium,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
                         }
-                        Spacer(Modifier.weight(1f))
-                        Surface(
-                            onClick = { sortByRarity = !sortByRarity },
-                            color = AmberGold.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.65f)),
-                            shape = RoundedCornerShape(5.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (sortByRarity) "按品质" else "按评分",
-                                fontSize = 9.sp,
-                                color = AmberGold,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
-                            )
-                        }
-                        Surface(
-                            onClick = { if (bulkRareCandidates.isNotEmpty()) showBulkConfirm = true },
-                            color = if (bulkRareCandidates.isNotEmpty()) CrimsonMoon.copy(alpha = 0.20f) else SpireVoid.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, if (bulkRareCandidates.isNotEmpty()) CrimsonMoon else SpireBorder),
-                            shape = RoundedCornerShape(5.dp)
-                        ) {
-                            Text(
-                                text = "分解精良(${bulkRareCandidates.size})",
-                                fontSize = 8.5.sp,
-                                color = if (bulkRareCandidates.isNotEmpty()) CrimsonMoon else TextSecondary.copy(alpha = 0.55f),
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 3.dp)
-                            )
+                            Surface(
+                                onClick = { sortByRarity = !sortByRarity },
+                                color = AmberGold.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, AmberGold.copy(alpha = 0.65f)),
+                                shape = RoundedCornerShape(5.dp),
+                                modifier = Modifier.weight(1f).height(26.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Text(
+                                        text = if (sortByRarity) "排序：按品质" else "排序：按评分",
+                                        fontSize = 9.5.sp,
+                                        color = AmberGold,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Surface(
+                                onClick = { if (bulkRareCandidates.isNotEmpty()) showBulkConfirm = true },
+                                color = if (bulkRareCandidates.isNotEmpty()) CrimsonMoon.copy(alpha = 0.20f) else SpireVoid.copy(alpha = 0.55f),
+                                border = BorderStroke(1.dp, if (bulkRareCandidates.isNotEmpty()) CrimsonMoon else SpireBorder),
+                                shape = RoundedCornerShape(5.dp),
+                                modifier = Modifier.weight(1.15f).height(26.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Text(
+                                        text = "一键分解精良 (${bulkRareCandidates.size}件)",
+                                        fontSize = 9.5.sp,
+                                        color = if (bulkRareCandidates.isNotEmpty()) CrimsonMoon else TextSecondary.copy(alpha = 0.55f),
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
                         }
                     }
 

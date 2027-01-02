@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.math.tanh
 import kotlin.random.Random
 
 interface CombatFeedbackListener {
@@ -31,6 +32,7 @@ interface CombatFeedbackListener {
     fun onDash() {}
     fun onChestOpen() {}
     fun onPickup(isEnergy: Boolean = false) {}
+    fun onRareLootPickup(tier: Int = 1) {}
     fun onUiClick(kind: String = "tap") {}
 }
 
@@ -70,6 +72,8 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     private var lastAttackMs = 0L
     private var lastHitMs = 0L
     private var lastHapticMs = 0L
+    @Volatile private var hitVariantIdx = 0
+    @Volatile private var critVariantIdx = 0
 
     private val vibrator: Vibrator? by lazy {
         runCatching {
@@ -83,11 +87,18 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
         }.getOrNull()
     }
 
-    // Combat PCM clips
+    // Combat PCM clips (multi-variant meaty non-metallic hit impacts)
     private val slashClip: ShortArray by lazy { synthSlash() }
     private val shotClip: ShortArray by lazy { synthShot() }
-    private val hitClip: ShortArray by lazy { synthHit(isCrit = false) }
-    private val critClip: ShortArray by lazy { synthHit(isCrit = true) }
+    private val hitClips: Array<ShortArray> by lazy {
+        arrayOf(synthHitVariant(isCrit = false, variant = 0), synthHitVariant(isCrit = false, variant = 1), synthHitVariant(isCrit = false, variant = 2))
+    }
+    private val critClips: Array<ShortArray> by lazy {
+        arrayOf(synthHitVariant(isCrit = true, variant = 0), synthHitVariant(isCrit = true, variant = 1))
+    }
+    private val rareWeaponPickupClip: ShortArray by lazy { synthRareLootCue(tier = 1) }
+    private val rareEquipPickupClip: ShortArray by lazy { synthRareLootCue(tier = 2) }
+    private val rareSkillBookPickupClip: ShortArray by lazy { synthRareLootCue(tier = 3) }
     private val killClip: ShortArray by lazy { synthKill(isBoss = false) }
     private val bossKillClip: ShortArray by lazy { synthKill(isBoss = true) }
     private val hurtClip: ShortArray by lazy { synthHurt(shieldBreak = false) }
@@ -140,11 +151,19 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
 
     override fun onHit(isCrit: Boolean) {
         val now = System.nanoTime() / 1_000_000L
-        if (!isCrit && now - lastHitMs < 65L) return
+        if (!isCrit && now - lastHitMs < 36L) return
+        if (isCrit && now - lastHitMs < 32L) return
         lastHitMs = now
-        val vol = effectiveVolume(if (isCrit) 0.72f else 0.46f)
-        if (vol > 0.005f) enqueueVoice(if (isCrit) critClip else hitClip, vol, isAttackVoice = false)
-        if (isCrit) vibrate(22L, 120) else vibrate(10L, 45)
+        val clip = if (isCrit) {
+            val idx = critVariantIdx++ % critClips.size
+            critClips[idx]
+        } else {
+            val idx = hitVariantIdx++ % hitClips.size
+            hitClips[idx]
+        }
+        val vol = effectiveVolume(if (isCrit) 0.78f else 0.56f)
+        if (vol > 0.005f) enqueueVoice(clip, vol, isAttackVoice = false)
+        if (isCrit) vibrate(22L, 128) else vibrate(10L, 48)
     }
 
     override fun onKill(isBoss: Boolean) {
@@ -228,8 +247,29 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     }
 
     override fun onPickup(isEnergy: Boolean) {
-        val vol = effectiveVolume(0.38f)
+        // Common coins/energy/heals intentionally kept gentle & soft so rare drops stand out
+        val vol = effectiveVolume(if (isEnergy) 0.15f else 0.13f)
         if (vol > 0.005f) enqueueVoice(if (isEnergy) energyPickupClip else coinPickupClip, vol, isAttackVoice = false)
+    }
+
+    override fun onRareLootPickup(tier: Int) {
+        val clip = when {
+            tier >= 3 -> rareSkillBookPickupClip
+            tier == 2 -> rareEquipPickupClip
+            else -> rareWeaponPickupClip
+        }
+        val baseVol = when {
+            tier >= 3 -> 0.98f
+            tier == 2 -> 0.90f
+            else -> 0.82f
+        }
+        val vol = effectiveVolume(baseVol)
+        if (vol > 0.005f) enqueueVoice(clip, vol, isAttackVoice = false)
+        when {
+            tier >= 3 -> vibrate(58L, 200)
+            tier == 2 -> vibrate(28L, 145)
+            else -> vibrate(16L, 85)
+        }
     }
 
     override fun onUiClick(kind: String) {
@@ -545,61 +585,105 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     }
 
     private fun synthSlash(): ShortArray {
-        val len = (sampleRate * 0.085f).toInt()
+        val len = (sampleRate * 0.105f).toInt()
         val rng = Random(101)
+        var lp = 0f
         return ShortArray(len) { i ->
             val t = i.toFloat() / sampleRate
-            val env = exp(-t * 32f)
-            val sweepFreq = 980f - t * 6200f
-            val tone = sin(2.0 * PI * sweepFreq.coerceAtLeast(180f) * t).toFloat()
-            val noise = (rng.nextFloat() * 2f - 1f) * 0.55f
-            ((tone * 0.5f + noise) * env * 22000f).toInt().coerceIn(-32767, 32767).toShort()
+            val env = sin((t / 0.105f).coerceIn(0f, 1f) * PI).toFloat() * exp(-t * 16f)
+            val raw = rng.nextFloat() * 2f - 1f
+            lp += (raw - lp) * (0.28f - t * 1.4f).coerceIn(0.08f, 0.30f)
+            val whoosh = lp * 0.92f
+            val body = sin(2.0 * PI * (310f * exp(-t * 14f) + 92f) * t).toFloat() * 0.42f
+            val sample = tanh(((whoosh + body) * env * 1.35f).toDouble()).toFloat()
+            (sample * 22500f).toInt().coerceIn(-32767, 32767).toShort()
         }
     }
 
     private fun synthShot(): ShortArray {
-        val len = (sampleRate * 0.055f).toInt()
+        val len = (sampleRate * 0.068f).toInt()
         val rng = Random(202)
+        var lp = 0f
         return ShortArray(len) { i ->
             val t = i.toFloat() / sampleRate
-            val env = exp(-t * 52f)
-            val freq = 720f * exp(-t * 24f) + 140f
+            val env = exp(-t * 42f)
+            val freq = 265f * exp(-t * 28f) + 68f
             val punch = sin(2.0 * PI * freq * t).toFloat()
-            val snap = (rng.nextFloat() * 2f - 1f) * exp(-t * 75f) * 0.6f
-            ((punch * 0.65f + snap) * env * 20000f).toInt().coerceIn(-32767, 32767).toShort()
+            val raw = rng.nextFloat() * 2f - 1f
+            lp += (raw - lp) * 0.32f
+            val pop = lp * exp(-t * 62f) * 0.55f
+            val sample = tanh(((punch * 0.80f + pop) * env * 1.3f).toDouble()).toFloat()
+            (sample * 21000f).toInt().coerceIn(-32767, 32767).toShort()
         }
     }
 
-    private fun synthHit(isCrit: Boolean): ShortArray {
-        val dur = if (isCrit) 0.125f else 0.075f
+    /**
+     * Tactile, meaty low-mid impact SFX (zero shrill metallic ringing):
+     * - Normal hits: tight sub-thump body + low-pass woody/fleshy slap crunch across 3 cycled pitches.
+     * - Crit hits: heavy chest-punch sub-boom + micro double-transient + controlled crunch crack.
+     */
+    private fun synthHitVariant(isCrit: Boolean, variant: Int): ShortArray {
+        val dur = if (isCrit) 0.145f else 0.088f
         val len = (sampleRate * dur).toInt()
-        val rng = Random(if (isCrit) 303 else 404)
+        val rng = Random((if (isCrit) 1300 else 1400) + variant * 97)
+        val pitchScale = when (variant) {
+            1 -> 1.07f
+            2 -> 0.94f
+            else -> 1.0f
+        }
+        var lp1 = 0f
+        var lp2 = 0f
+        val noiseCutoff = if (isCrit) 0.34f else 0.22f
         return ShortArray(len) { i ->
             val t = i.toFloat() / sampleRate
-            val env = exp(-t * if (isCrit) 21f else 36f)
-            val subPunch = sin(2.0 * PI * (120f * exp(-t * 22f) + 46f) * t).toFloat() * 0.55f
-            val bass = sin(2.0 * PI * (210f * exp(-t * 18f) + 72f) * t).toFloat()
-            val metal = if (isCrit) {
-                (sin(2.0 * PI * 1560f * t) + 0.55 * sin(2.0 * PI * 2340f * t)).toFloat() * exp(-t * 17f) * 0.52f
-            } else {
-                sin(2.0 * PI * 980f * t).toFloat() * exp(-t * 48f) * 0.22f
-            }
-            val crunch = (rng.nextFloat() * 2f - 1f) * exp(-t * 52f) * 0.65f
-            ((subPunch + bass * 0.75f + metal + crunch) * env * 23500f).toInt().coerceIn(-32767, 32767).toShort()
+            val env = exp(-t * if (isCrit) 17.5f else 31f)
+            // Deep punchy body pitch drop (sub + mid meat)
+            val subFreq = (if (isCrit) 178f else 148f) * pitchScale * exp(-t * if (isCrit) 20f else 28f) + (if (isCrit) 36f else 44f)
+            val subBody = sin(2.0 * PI * subFreq * t).toFloat() * (if (isCrit) 0.92f else 0.84f)
+            val midFreq = (if (isCrit) 380f else 305f) * pitchScale * exp(-t * 36f) + 90f
+            val midMeat = sin(2.0 * PI * midFreq * t).toFloat() * exp(-t * 38f) * (if (isCrit) 0.42f else 0.34f)
+            // Two-pole low-pass filtered crunch noise (no harsh hiss/ring)
+            val raw = rng.nextFloat() * 2f - 1f
+            lp1 += (raw - lp1) * noiseCutoff
+            lp2 += (lp1 - lp2) * noiseCutoff
+            val crunchEnv = exp(-t * if (isCrit) 32f else 48f)
+            val crunch = lp2 * crunchEnv * (if (isCrit) 1.35f else 1.10f)
+            // Crit micro double-impact punch & warm low-mid fifth crack (no tinny high sine!)
+            val critExtra = if (isCrit) {
+                val second = if (t > 0.018f) {
+                    val lt = t - 0.018f
+                    sin(2.0 * PI * (120f * exp(-lt * 22f) + 42f) * lt).toFloat() * exp(-lt * 28f) * 0.48f
+                } else 0f
+                val warmFifth = (sin(2.0 * PI * 370f * pitchScale * t) * 0.20 + sin(2.0 * PI * 555f * pitchScale * t) * 0.12).toFloat() *
+                    exp(-t * 44f)
+                second + warmFifth
+            } else 0f
+            val mixed = (subBody + midMeat + crunch + critExtra) * env
+            val driven = tanh((mixed * (if (isCrit) 1.55f else 1.35f)).toDouble()).toFloat()
+            (driven * (if (isCrit) 26500f else 23500f)).toInt().coerceIn(-32767, 32767).toShort()
         }
     }
 
     private fun synthKill(isBoss: Boolean): ShortArray {
-        val dur = if (isBoss) 0.28f else 0.13f
+        val dur = if (isBoss) 0.36f else 0.155f
         val len = (sampleRate * dur).toInt()
         val rng = Random(505)
+        var lp = 0f
         return ShortArray(len) { i ->
             val t = i.toFloat() / sampleRate
-            val env = exp(-t * if (isBoss) 9f else 20f)
-            val boom = sin(2.0 * PI * (130f * exp(-t * 8f) + 42f) * t).toFloat()
-            val chime = sin(2.0 * PI * (880f + t * 1200f) * t).toFloat() * exp(-t * 22f) * 0.35f
-            val burst = (rng.nextFloat() * 2f - 1f) * exp(-t * 28f) * 0.5f
-            ((boom * 0.75f + chime + burst) * env * 26000f).toInt().coerceIn(-32767, 32767).toShort()
+            val env = exp(-t * if (isBoss) 6.5f else 16f)
+            val boomFreq = (if (isBoss) 145f else 128f) * exp(-t * if (isBoss) 6.5f else 12f) + 36f
+            val boom = sin(2.0 * PI * boomFreq * t).toFloat()
+            val raw = rng.nextFloat() * 2f - 1f
+            lp += (raw - lp) * (if (isBoss) 0.22f else 0.26f)
+            val debris = lp * exp(-t * if (isBoss) 11f else 24f) * 0.85f
+            val harmonic = if (isBoss) {
+                (sin(2.0 * PI * 220f * t) * 0.26 + sin(2.0 * PI * 329.63f * t) * 0.20).toFloat() * exp(-t * 6.5f)
+            } else {
+                sin(2.0 * PI * 260f * t).toFloat() * exp(-t * 28f) * 0.25f
+            }
+            val driven = tanh(((boom * 0.85f + debris + harmonic) * env * 1.45f).toDouble()).toFloat()
+            (driven * 26500f).toInt().coerceIn(-32767, 32767).toShort()
         }
     }
 
@@ -773,12 +857,13 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     }
 
     private fun synthParryClang(): ShortArray {
-        val len = (sampleRate * 0.14f).toInt()
+        val len = (sampleRate * 0.16f).toInt()
         return ShortArray(len) { i ->
             val t = i.toFloat() / sampleRate
-            val env = exp(-t * 20f)
-            val ring = (sin(2.0 * PI * 1760.0 * t) * 0.55 + sin(2.0 * PI * 2637.0 * t) * 0.35 + sin(2.0 * PI * 3520.0 * t) * 0.2).toFloat()
-            (ring * env * 21000f).toInt().coerceIn(-32767, 32767).toShort()
+            val env = exp(-t * 16f)
+            val body = sin(2.0 * PI * (340f * exp(-t * 14f) + 180f) * t).toFloat() * 0.45f
+            val ring = (sin(2.0 * PI * 660.0 * t) * 0.52 + sin(2.0 * PI * 990.0 * t) * 0.34 + sin(2.0 * PI * 1320.0 * t) * 0.16).toFloat()
+            ((body + ring * 0.72f) * env * 20000f).toInt().coerceIn(-32767, 32767).toShort()
         }
     }
 
@@ -813,15 +898,61 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     }
 
     private fun synthPickupDing(isEnergy: Boolean): ShortArray {
-        val dur = if (isEnergy) 0.11f else 0.09f
+        val dur = if (isEnergy) 0.10f else 0.085f
         val len = (sampleRate * dur).toInt()
-        val f1 = if (isEnergy) 880f else 1174.66f
-        val f2 = if (isEnergy) 1318.5f else 1567.98f
+        val f1 = if (isEnergy) 440f else 523.25f
+        val f2 = if (isEnergy) 554.37f else 659.25f
         return ShortArray(len) { i ->
             val t = i.toFloat() / sampleRate
-            val f = if (t < dur * 0.45f) f1 else f2
-            val env = exp(-t * 24f)
-            (sin(2.0 * PI * f * t).toFloat() * env * 16000f).toInt().coerceIn(-32767, 32767).toShort()
+            val f = if (t < dur * 0.42f) f1 else f2
+            val attack = (t / 0.006f).coerceIn(0f, 1f)
+            val env = attack * exp(-t * 26f)
+            val warm = (sin(2.0 * PI * f * t) * 0.82 + sin(2.0 * PI * f * 2.0 * t) * 0.12).toFloat()
+            (warm * env * 12500f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    /**
+     * Prominent, rewarding orchestral/harp rare loot fanfares for Weapons (tier 1),
+     * Persistent Equipment (tier 2), and Skill Books (tier 3).
+     */
+    private fun synthRareLootCue(tier: Int): ShortArray {
+        val dur = when {
+            tier >= 3 -> 0.82f
+            tier == 2 -> 0.64f
+            else -> 0.48f
+        }
+        val len = (sampleRate * dur).toInt()
+        val notes = when {
+            tier >= 3 -> floatArrayOf(659.25f, 830.61f, 987.77f, 1318.51f, 1661.22f) // E5 G#5 B5 E6 G#6
+            tier == 2 -> floatArrayOf(587.33f, 739.99f, 880.00f, 1174.66f)          // D5 F#5 A5 D6
+            else -> floatArrayOf(523.25f, 659.25f, 783.99f)                         // C5 E5 G5
+        }
+        val step = if (tier >= 3) 0.068f else 0.060f
+        return ShortArray(len) { i ->
+            val t = i.toFloat() / sampleRate
+            var acc = 0f
+            for (n in notes.indices) {
+                val st = n * step
+                if (t >= st) {
+                    val lt = t - st
+                    val atk = (lt / 0.008f).coerceIn(0f, 1f)
+                    val decay = if (tier >= 3) 4.2f else if (tier == 2) 5.4f else 6.8f
+                    val f = notes[n]
+                    val tone = (sin(2.0 * PI * f * lt) * 0.66 +
+                        sin(2.0 * PI * f * 2.0 * lt) * 0.24 +
+                        sin(2.0 * PI * f * 3.0 * lt) * 0.08).toFloat()
+                    acc += tone * atk * exp(-lt * decay)
+                }
+            }
+            // Add warm resonant base fifth pad for Equipment & Skill Books
+            if (tier >= 2) {
+                val baseF = if (tier >= 3) 329.63f else 293.66f
+                acc += (sin(2.0 * PI * baseF * t) * 0.35 + sin(2.0 * PI * baseF * 1.5 * t) * 0.22).toFloat() *
+                    (t / 0.03f).coerceIn(0f, 1f) * exp(-t * 3.6f)
+            }
+            val driven = tanh((acc * 0.95f).toDouble()).toFloat()
+            (driven * 26000f).toInt().coerceIn(-32767, 32767).toShort()
         }
     }
 

@@ -48,10 +48,10 @@ enum class EquipRarity(
     val rerollBaseCost: Long,
     val shopPrice: Long
 ) {
-    RARE("精良", RarityRare, 1, 1.0f, 0.15f, 60L, 220L, 3_200L),
-    EPIC("史诗", RarityEpic, 2, 1.38f, 0.30f, 180L, 420L, 18_000L),
-    LEGENDARY("传说", RarityLegendary, 3, 1.85f, 0.48f, 900L, 950L, 88_000L),
-    MYTHIC("神话", RarityMythic, 4, 2.45f, 0.65f, 4_500L, 2_400L, 360_000L)
+    RARE("精良", RarityRare, 1, 1.0f, 0.15f, 60L, 220L, 320L),
+    EPIC("史诗", RarityEpic, 2, 1.38f, 0.30f, 180L, 420L, 1_800L),
+    LEGENDARY("传说", RarityLegendary, 3, 1.85f, 0.48f, 900L, 950L, 8_800L),
+    MYTHIC("神话", RarityMythic, 4, 2.45f, 0.65f, 4_500L, 2_400L, 36_000L)
 }
 
 enum class EquipAffixType(
@@ -155,8 +155,8 @@ data class EquipmentStatTotals(
 )
 
 object EquipmentCatalog {
-    const val MYSTERY_BOX_PRICE = 1_800L
-    const val SHOP_REFRESH_PRICE = 600L
+    const val MYSTERY_BOX_PRICE = 180L
+    const val SHOP_REFRESH_PRICE = 60L
     const val MAX_STASH_SIZE = 48
 
     // Authentic ultra-rare chase odds: Mythic = few per 10,000; Legendary = < 1%
@@ -189,15 +189,18 @@ object EquipmentCatalog {
         isElite: Boolean,
         isBoss: Boolean,
         luckBonus: Float,
-        rng: Random
+        rng: Random,
+        isOverlord: Boolean = false
     ): EquipmentItem? {
         val baseChance = when {
+            isOverlord -> 0.40f
             isBoss -> 0.15f
             isElite -> 0.035f
             else -> 0.006f
         }
         val effectiveChance = (baseChance * (1f + floor * 0.02f + luckBonus * 0.45f)).coerceAtMost(
             when {
+                isOverlord -> 0.55f
                 isBoss -> 0.25f
                 isElite -> 0.065f
                 else -> 0.012f
@@ -207,16 +210,19 @@ object EquipmentCatalog {
 
         val r = rng.nextFloat()
         val mythicChance = when {
+            isOverlord -> 0.0020f
             isBoss -> 0.0009f
             isElite -> 0.0006f
             else -> 0.0004f
         }
         val legendaryChance = when {
+            isOverlord -> 0.0200f
             isBoss -> 0.0090f
             isElite -> 0.0065f
             else -> 0.0040f
         }
         val epicChance = when {
+            isOverlord -> 0.32f
             isBoss -> 0.22f
             isElite -> 0.16f
             else -> 0.12f

@@ -357,6 +357,209 @@ fun VirtualJoystick(
 }
 
 /**
+ * Floating attack/aim joystick mirroring FloatingMoveJoystickZone:
+ * Touching ANY open point inside the combat half spawns the attack joystick centered
+ * right under the thumb while preserving Brawl Stars semantics:
+ * - Quick tap -> auto-aim nearest enemy (`onAutoAimTap`)
+ * - Drag -> manual aim & live trajectory preview (`onManualAimChanged`)
+ * - Release in center cancel zone (release-to-fire weapons) -> cancel shot
+ */
+@Composable
+fun FloatingAimJoystickZone(
+    accentColor: Color,
+    outerSize: Dp = 96.dp,
+    leftHanded: Boolean = false,
+    restOffsetX: Float = 0f,
+    restOffsetY: Float = 0f,
+    releaseToFireMode: Boolean = false,
+    enabled: Boolean = true,
+    testTagName: String,
+    onAutoAimTap: () -> Unit,
+    onManualAimChanged: (nx: Float, ny: Float, mag: Float, active: Boolean, inCancelZone: Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val radiusPx = with(density) { (outerSize / 2f).toPx() }
+    val knobMaxTravel = radiusPx * 0.64f
+    val cancelRadiusPx = radiusPx * 0.34f
+    val restOffXPx = with(density) { restOffsetX.dp.toPx() }
+    val restOffYPx = with(density) { restOffsetY.dp.toPx() }
+
+    var active by remember { mutableStateOf(false) }
+    var touchOrigin by remember { mutableStateOf<Offset?>(null) }
+    var knobOffset by remember { mutableStateOf(Offset.Zero) }
+    var inCancel by remember { mutableStateOf(false) }
+    val latestOnAutoAimTap by rememberUpdatedState(onAutoAimTap)
+    val latestOnManualAimChanged by rememberUpdatedState(onManualAimChanged)
+    val latestReleaseMode by rememberUpdatedState(releaseToFireMode)
+    val atkIcon = remember { PixelSpriteAtlas.hudIcon("btn_attack") }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            latestOnManualAimChanged(0f, 0f, 0f, false, true)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .testTag(testTagName)
+            .pointerInput(outerSize, enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = true)
+                    val downTimeMs = System.nanoTime() / 1_000_000L
+                    val origin = down.position
+                    var hasDragged = false
+                    var maxFingerTravel = 0f
+                    var lastNx = 0f
+                    var lastNy = 0f
+                    var lastNormMag = 0f
+                    var endedByCancel = false
+                    var completedNormally = false
+
+                    touchOrigin = origin
+                    knobOffset = Offset.Zero
+                    active = true
+                    inCancel = false
+
+                    fun update(pos: Offset) {
+                        val dx = pos.x - origin.x
+                        val dy = pos.y - origin.y
+                        val dist = hypot(dx, dy)
+                        if (dist > maxFingerTravel) maxFingerTravel = dist
+                        if (dist > radiusPx * 0.14f) {
+                            hasDragged = true
+                        }
+                        val clampedDist = dist.coerceAtMost(knobMaxTravel)
+                        val nx = if (dist > 0.001f) dx / dist else 0f
+                        val ny = if (dist > 0.001f) dy / dist else 0f
+                        knobOffset = Offset(nx * clampedDist, ny * clampedDist)
+                        if (hasDragged) {
+                            lastNx = nx
+                            lastNy = ny
+                            lastNormMag = (clampedDist / knobMaxTravel).coerceIn(0f, 1f)
+                            val cancelNow = latestReleaseMode && dist < cancelRadiusPx
+                            inCancel = cancelNow
+                            endedByCancel = cancelNow
+                            latestOnManualAimChanged(lastNx, lastNy, lastNormMag, true, cancelNow)
+                        }
+                    }
+
+                    val pointerId = down.id
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                            if (!change.pressed) {
+                                completedNormally = !change.isConsumed && event.type == PointerEventType.Release
+                                break
+                            }
+                            update(change.position)
+                            change.consume()
+                        }
+                    } finally {
+                        val elapsedMs = System.nanoTime() / 1_000_000L - downTimeMs
+                        val wasInCancel = endedByCancel || inCancel
+                        val isQuickTap = completedNormally && !wasInCancel &&
+                            (!hasDragged || (elapsedMs <= 220L && maxFingerTravel < radiusPx * 0.30f))
+                        active = false
+                        touchOrigin = null
+                        knobOffset = Offset.Zero
+                        inCancel = false
+                        if (!completedNormally) {
+                            latestOnManualAimChanged(0f, 0f, 0f, false, true)
+                        } else if (isQuickTap) {
+                            latestOnManualAimChanged(0f, 0f, 0f, false, true)
+                            latestOnAutoAimTap()
+                        } else if (hasDragged) {
+                            latestOnManualAimChanged(lastNx, lastNy, lastNormMag, false, wasInCancel)
+                        } else {
+                            latestOnManualAimChanged(0f, 0f, 0f, false, true)
+                        }
+                    }
+                }
+            }
+    ) {
+        val ringColor = if (inCancel) Color(0xFFFF4D6D) else accentColor
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val maxCenterX = (size.width - radiusPx).coerceAtLeast(radiusPx)
+            val maxCenterY = (size.height - radiusPx).coerceAtLeast(radiusPx)
+            val restCenterX = if (leftHanded) {
+                (radiusPx + restOffXPx).coerceIn(radiusPx, maxCenterX)
+            } else {
+                (size.width - radiusPx + restOffXPx).coerceIn(radiusPx, maxCenterX)
+            }
+            val restCenterY = (size.height - radiusPx + restOffYPx).coerceIn(radiusPx, maxCenterY)
+            val c = touchOrigin ?: Offset(restCenterX, restCenterY)
+
+            drawCircle(
+                color = Color(0xFF0E0B1C).copy(alpha = if (active) 0.56f else 0.24f),
+                radius = radiusPx,
+                center = c
+            )
+            val tickAlpha = if (active) 0.65f else 0.28f
+            drawLine(ringColor.copy(alpha = tickAlpha), Offset(c.x - radiusPx, c.y), Offset(c.x - radiusPx + 10f, c.y), strokeWidth = 2f)
+            drawLine(ringColor.copy(alpha = tickAlpha), Offset(c.x + radiusPx - 10f, c.y), Offset(c.x + radiusPx, c.y), strokeWidth = 2f)
+            drawLine(ringColor.copy(alpha = tickAlpha), Offset(c.x, c.y - radiusPx), Offset(c.x, c.y - radiusPx + 10f), strokeWidth = 2f)
+            drawLine(ringColor.copy(alpha = tickAlpha), Offset(c.x, c.y + radiusPx - 10f), Offset(c.x, c.y + radiusPx), strokeWidth = 2f)
+            drawCircle(
+                color = ringColor.copy(alpha = if (active) 0.92f else 0.34f),
+                radius = radiusPx - 2f,
+                center = c,
+                style = Stroke(width = if (active) 3.4f else 1.7f)
+            )
+            if (releaseToFireMode && active) {
+                drawCircle(
+                    color = if (inCancel) Color(0xFFFF4D6D).copy(alpha = 0.65f) else Color(0xFFFFFFFF).copy(alpha = 0.28f),
+                    radius = cancelRadiusPx,
+                    center = c,
+                    style = Stroke(width = if (inCancel) 2.6f else 1.5f)
+                )
+            } else {
+                drawCircle(
+                    color = accentColor.copy(alpha = if (active) 0.30f else 0.14f),
+                    radius = radiusPx * 0.50f,
+                    center = c,
+                    style = Stroke(width = 1.6f)
+                )
+            }
+            val knobCenter = c + knobOffset
+            val knobR = radiusPx * 0.48f
+            drawCircle(
+                color = Color(0xFF07050E).copy(alpha = 0.90f),
+                radius = knobR + 2.5f,
+                center = knobCenter
+            )
+            drawCircle(
+                color = Color(0xFF281020).copy(alpha = if (active) 0.96f else 0.84f),
+                radius = knobR,
+                center = knobCenter
+            )
+            drawCircle(
+                color = ringColor.copy(alpha = if (active) 0.98f else 0.78f),
+                radius = knobR,
+                center = knobCenter,
+                style = Stroke(width = 2.6f)
+            )
+            if (inCancel) {
+                val xr = knobR * 0.38f
+                drawLine(Color(0xFFFF4D6D), Offset(knobCenter.x - xr, knobCenter.y - xr), Offset(knobCenter.x + xr, knobCenter.y + xr), strokeWidth = 4f)
+                drawLine(Color(0xFFFF4D6D), Offset(knobCenter.x + xr, knobCenter.y - xr), Offset(knobCenter.x - xr, knobCenter.y + xr), strokeWidth = 4f)
+            } else {
+                val iconPx = (knobR * 1.32f).toInt().coerceAtLeast(18)
+                drawImage(
+                    image = atkIcon,
+                    dstOffset = IntOffset((knobCenter.x - iconPx / 2f).toInt(), (knobCenter.y - iconPx / 2f).toInt()),
+                    dstSize = IntSize(iconPx, iconPx),
+                    filterQuality = FilterQuality.None,
+                    alpha = if (active) 1f else 0.92f
+                )
+            }
+        }
+    }
+}
+
+/**
  * Brawl Stars-style Attack & Aim Thumbstick:
  * - Quick Tap (< 220ms & small drag): triggers instant auto-aim shot (`onAutoAimTap`).
  * - Drag beyond deadzone: shows live weapon trajectory preview on the Canvas and sends
@@ -607,25 +810,44 @@ fun BoxScope.CustomizableCombatControls(
         )
     }
 
-    // Brawl Stars Aim + Attack Joystick (shifted inward & snug bottom so it NEVER overlaps right weapon rail!)
-    BrawlAimJoystick(
-        label = "攻击",
-        accentColor = CrimsonMoon,
-        outerSize = aimStickSize,
-        releaseToFireMode = releaseToFireMode,
-        enabled = enabled,
-        testTagName = "right_aim_joystick",
-        onAutoAimTap = onAutoAimTap,
-        onManualAimChanged = onManualAimChanged,
-        modifier = Modifier
-            .align(combatAnchor)
-            .offset {
-                dpOffset(
-                    sideSign * (CombatControlLayoutMetrics.AIM_BASE_X_DP * scale) + settings.aimStickOffsetX,
-                    (CombatControlLayoutMetrics.AIM_BASE_Y_DP * scale) + settings.aimStickOffsetY
-                )
-            }
-    )
+    // Floating or Fixed Attack/Aim Joystick (placed before Skill/Dash buttons so button clicks always win!)
+    if (settings.floatingAimJoystick) {
+        FloatingAimJoystickZone(
+            accentColor = CrimsonMoon,
+            outerSize = aimStickSize,
+            leftHanded = settings.leftHandedMode,
+            restOffsetX = sideSign * (CombatControlLayoutMetrics.AIM_BASE_X_DP * scale) + settings.aimStickOffsetX,
+            restOffsetY = (CombatControlLayoutMetrics.AIM_BASE_Y_DP * scale) + settings.aimStickOffsetY,
+            releaseToFireMode = releaseToFireMode,
+            enabled = enabled,
+            testTagName = "right_aim_joystick",
+            onAutoAimTap = onAutoAimTap,
+            onManualAimChanged = onManualAimChanged,
+            modifier = Modifier
+                .align(combatAnchor)
+                .fillMaxWidth(0.54f)
+                .fillMaxHeight(0.72f)
+        )
+    } else {
+        BrawlAimJoystick(
+            label = "攻击",
+            accentColor = CrimsonMoon,
+            outerSize = aimStickSize,
+            releaseToFireMode = releaseToFireMode,
+            enabled = enabled,
+            testTagName = "right_aim_joystick",
+            onAutoAimTap = onAutoAimTap,
+            onManualAimChanged = onManualAimChanged,
+            modifier = Modifier
+                .align(combatAnchor)
+                .offset {
+                    dpOffset(
+                        sideSign * (CombatControlLayoutMetrics.AIM_BASE_X_DP * scale) + settings.aimStickOffsetX,
+                        (CombatControlLayoutMetrics.AIM_BASE_Y_DP * scale) + settings.aimStickOffsetY
+                    )
+                }
+        )
+    }
 
     // Active Hero Skill 1 Pixel-Art Octagon Button
     SkillRingButton(

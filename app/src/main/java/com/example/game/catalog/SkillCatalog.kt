@@ -370,15 +370,18 @@ object SkillCatalog {
         isBoss: Boolean,
         luckBonus: Float,
         rng: Random,
-        currentHeroId: String = ""
+        currentHeroId: String = "",
+        isOverlord: Boolean = false
     ): SkillSpec? {
-        val scale = 1f + (floor - 1).coerceAtLeast(0) * 0.04f + luckBonus * 0.5f
+        val overlordMult = if (isOverlord) 2.5f else 1.0f
+        val scale = (1f + (floor - 1).coerceAtLeast(0) * 0.04f + luckBonus * 0.5f) * overlordMult
         val highChance = (when {
             isBoss -> 0.0050f
             isElite -> 0.0010f
             else -> 0.00012f
         } * scale).coerceAtMost(
             when {
+                isOverlord -> 0.0320f
                 isBoss -> 0.0110f
                 isElite -> 0.0022f
                 else -> 0.00025f
@@ -395,6 +398,7 @@ object SkillCatalog {
             else -> 0.00050f
         } * scale).coerceAtMost(
             when {
+                isOverlord -> 0.0950f
                 isBoss -> 0.0380f
                 isElite -> 0.0085f
                 else -> 0.0010f

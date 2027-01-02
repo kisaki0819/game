@@ -2148,6 +2148,30 @@ fun SettingsPanel(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("悬浮攻击摇杆（推荐）", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            Text(
+                                text = if (controlSettings.floatingAimJoystick) {
+                                    "已开启：点击右半屏任意空白处即可浮现攻击摇杆，轻点自动索敌"
+                                } else {
+                                    "已关闭：攻击摇杆固定在右下角默认位置"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = controlSettings.floatingAimJoystick,
+                            onCheckedChange = { checked -> onUpdateControlSettings { it.copy(floatingAimJoystick = checked) } },
+                            colors = SwitchDefaults.colors(checkedThumbColor = SpireVoid, checkedTrackColor = CrimsonMoon),
+                            modifier = Modifier.testTag("settings_floating_aim_joystick_switch")
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Column {
                             Text("左手镜像模式", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
                             Text("对调移动摇杆与攻击技能区位置", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
