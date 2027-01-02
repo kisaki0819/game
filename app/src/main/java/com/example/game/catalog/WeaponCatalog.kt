@@ -8,6 +8,7 @@ import com.example.ui.theme.RarityEpic
 import com.example.ui.theme.RarityLegendary
 import com.example.ui.theme.RarityMythic
 import com.example.ui.theme.RarityRare
+import com.example.game.engine.BulletVisualKind
 import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -148,7 +149,8 @@ data class WeaponTemplate(
         particleDensity = baseRarity.ordinal + 1
     ),
     val supremePassive: SupremeWeaponPassive? = null,
-    val supremePassiveDesc: String = ""
+    val supremePassiveDesc: String = "",
+    val bulletVisual: BulletVisualKind = BulletVisualKind.PLASMA_BOLT
 )
 
 data class SignatureAwakeningOption(
@@ -295,7 +297,8 @@ private data class FamilyNodeDef(
     val accentHex: Int = 0xFFFFFFFF.toInt(),
     val signatureHeroId: String = "",
     val signatureTraitDesc: String = "",
-    val supremePassive: SupremeWeaponPassive? = null
+    val supremePassive: SupremeWeaponPassive? = null,
+    val bulletVisual: BulletVisualKind = BulletVisualKind.PLASMA_BOLT
 )
 
 object WeaponCatalog {
@@ -356,7 +359,8 @@ object WeaponCatalog {
                 particleDensity = rarity.ordinal + 1
             ),
             supremePassive = def.supremePassive,
-            supremePassiveDesc = def.supremePassive?.let { "【${it.title}】${it.shortDesc}" }.orEmpty()
+            supremePassiveDesc = def.supremePassive?.let { "【${it.title}】${it.shortDesc}" }.orEmpty(),
+            bulletVisual = def.bulletVisual
         )
         val builtTemplates = buildList {
             c.forEach { add(toTemplate(it, WeaponRarity.COMMON)) }
@@ -401,216 +405,216 @@ object WeaponCatalog {
     private val bladeFamily = buildFamily(
         type = WeaponType.BLADE,
         c = listOf(
-            FamilyNodeDef("wpn_pulse_katana", "苍蓝脉冲刃", 22, 0.30f, 0, 1, 8f, 640f, 340f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFF99F6FF.toInt(), "iceya", ICEYA_TRAIT),
-            FamilyNodeDef("wpn_blade_c1", "霜钢短太刀", 21, 0.28f, 0, 1, 10f, 630f, 325f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE, -14f, 0xFFE0F2FE.toInt()),
-            FamilyNodeDef("wpn_blade_c2", "赤铁斩刀", 25, 0.33f, 0, 1, 12f, 620f, 330f, 0xFFFB7185.toInt(), R.drawable.sprite_wpn_flameblade, WeaponTrajectory.MELEE_CLEAVE, 18f, 0xFFFDA4AF.toInt()),
-            FamilyNodeDef("wpn_blade_c3", "翠岚长剑", 23, 0.31f, 0, 1, 10f, 640f, 350f, 0xFF34D399.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE, 88f, 0xFFA7F3D0.toInt()),
-            FamilyNodeDef("wpn_blade_c4", "铁骨大太刀", 27, 0.37f, 0, 1, 14f, 580f, 355f, 0xFF94A3B8.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE, -180f, 0xFFE2E8F0.toInt())
+            FamilyNodeDef("wpn_pulse_katana", "苍蓝脉冲刃", 22, 0.30f, 0, 1, 8f, 640f, 340f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFF99F6FF.toInt(), "iceya", ICEYA_TRAIT, bulletVisual = BulletVisualKind.FROST_PETAL_WAVE),
+            FamilyNodeDef("wpn_blade_c1", "霜钢短太刀", 21, 0.28f, 0, 1, 10f, 630f, 325f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_blade_c1, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFE0F2FE.toInt(), bulletVisual = BulletVisualKind.SWORD_WAVE),
+            FamilyNodeDef("wpn_blade_c2", "赤铁斩刀", 25, 0.33f, 0, 1, 12f, 620f, 330f, 0xFFFB7185.toInt(), R.drawable.sprite_wpn_blade_c2, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFDA4AF.toInt(), bulletVisual = BulletVisualKind.FLAME_CRESCENT),
+            FamilyNodeDef("wpn_blade_c3", "翠岚长剑", 23, 0.31f, 0, 1, 10f, 640f, 350f, 0xFF34D399.toInt(), R.drawable.sprite_wpn_blade_c3, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFA7F3D0.toInt(), bulletVisual = BulletVisualKind.SWORD_WAVE),
+            FamilyNodeDef("wpn_blade_c4", "铁骨大太刀", 27, 0.37f, 0, 1, 14f, 580f, 355f, 0xFF94A3B8.toInt(), R.drawable.sprite_wpn_blade_c4, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFE2E8F0.toInt(), bulletVisual = BulletVisualKind.REAPER_SCYTHE_DISC)
         ),
         r = listOf(
-            FamilyNodeDef("wpn_blade_r0", "冰脉居合刃", 25, 0.29f, 2, 1, 10f, 670f, 360f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE, 12f, 0xFFBAE6FD.toInt(), "iceya", ICEYA_TRAIT),
-            FamilyNodeDef("wpn_thermal_blade", "炽焰太刀", 27, 0.30f, 3, 1, 12f, 660f, 360f, 0xFFFF7A45.toInt(), R.drawable.sprite_wpn_flameblade, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFD166.toInt()),
-            FamilyNodeDef("wpn_blade_r2", "青锋风灵剑", 24, 0.26f, 2, 1, 12f, 700f, 375f, 0xFF2EE59D.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE, 118f, 0xFFA7F3D0.toInt()),
-            FamilyNodeDef("wpn_blade_r3", "暮铁断岳刃", 31, 0.35f, 3, 1, 16f, 620f, 370f, 0xFFF59E0B.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE, 36f, 0xFFFDE68A.toInt())
+            FamilyNodeDef("wpn_blade_r0", "冰脉居合刃", 25, 0.29f, 2, 1, 10f, 670f, 360f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_blade_r0, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFBAE6FD.toInt(), "iceya", ICEYA_TRAIT, bulletVisual = BulletVisualKind.FROST_PETAL_WAVE),
+            FamilyNodeDef("wpn_thermal_blade", "炽焰太刀", 27, 0.30f, 3, 1, 12f, 660f, 360f, 0xFFFF7A45.toInt(), R.drawable.sprite_wpn_flameblade, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFD166.toInt(), bulletVisual = BulletVisualKind.FLAME_CRESCENT),
+            FamilyNodeDef("wpn_blade_r2", "青锋风灵剑", 24, 0.26f, 2, 1, 12f, 700f, 375f, 0xFF2EE59D.toInt(), R.drawable.sprite_wpn_blade_r2, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFA7F3D0.toInt(), bulletVisual = BulletVisualKind.FROST_PETAL_WAVE),
+            FamilyNodeDef("wpn_blade_r3", "暮铁断岳刃", 31, 0.35f, 3, 1, 16f, 620f, 370f, 0xFFF59E0B.toInt(), R.drawable.sprite_wpn_blade_r3, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFDE68A.toInt(), bulletVisual = BulletVisualKind.SHOCKWAVE_FIST_HAMMER)
         ),
         e = listOf(
-            FamilyNodeDef("wpn_blade_e0", "霜炎双律刃", 29, 0.27f, 3, 2, 18f, 710f, 390f, 0xFF22D3EE.toInt(), R.drawable.sprite_wpn_flameblade, WeaponTrajectory.MELEE_CLEAVE, -45f, 0xFFFF9F43.toInt(), "iceya", ICEYA_TRAIT),
-            FamilyNodeDef("wpn_blood_greatsword", "血月大剑", 35, 0.44f, 4, 2, 24f, 600f, 365f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFB4C8.toInt()),
-            FamilyNodeDef("wpn_blade_e2", "翠星流光斩", 28, 0.26f, 4, 2, 16f, 740f, 405f, 0xFF10B981.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE, 142f, 0xFF67E8F9.toInt())
+            FamilyNodeDef("wpn_blade_e0", "霜炎双律刃", 29, 0.27f, 3, 2, 18f, 710f, 390f, 0xFF22D3EE.toInt(), R.drawable.sprite_wpn_blade_e0, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFF9F43.toInt(), "iceya", ICEYA_TRAIT, bulletVisual = BulletVisualKind.CROSS_SLASH_X),
+            FamilyNodeDef("wpn_blood_greatsword", "血月大剑", 35, 0.44f, 4, 2, 24f, 600f, 365f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFB4C8.toInt(), bulletVisual = BulletVisualKind.FLAME_CRESCENT),
+            FamilyNodeDef("wpn_blade_e2", "翠星流光斩", 28, 0.26f, 4, 2, 16f, 740f, 405f, 0xFF10B981.toInt(), R.drawable.sprite_wpn_blade_e2, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFF67E8F9.toInt(), bulletVisual = BulletVisualKind.FROST_PETAL_WAVE)
         ),
         l = listOf(
-            FamilyNodeDef("wpn_blade_l0", "极霜断空刀", 34, 0.25f, 4, 2, 18f, 760f, 425f, 0xFF0EA5E9.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE, -28f, 0xFFE0F7FF.toInt(), "iceya", ICEYA_TRAIT),
-            FamilyNodeDef("wpn_blade_l1", "绯皇破阵剑", 40, 0.36f, 5, 2, 24f, 690f, 415f, 0xFFF43F5E.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE, -18f, 0xFFFFE066.toInt()),
-            FamilyNodeDef("wpn_blade_l2", "时计裂影刃", 32, 0.24f, 5, 2, 14f, 790f, 435f, 0xFFA855F7.toInt(), R.drawable.sprite_wpn_flameblade, WeaponTrajectory.MELEE_CLEAVE, -125f, 0xFFE9D5FF.toInt())
+            FamilyNodeDef("wpn_blade_l0", "极霜断空刀", 34, 0.25f, 4, 2, 18f, 760f, 425f, 0xFF0EA5E9.toInt(), R.drawable.sprite_wpn_blade_l0, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFE0F7FF.toInt(), "iceya", ICEYA_TRAIT, bulletVisual = BulletVisualKind.FROST_PETAL_WAVE),
+            FamilyNodeDef("wpn_blade_l1", "绯皇破阵剑", 40, 0.36f, 5, 2, 24f, 690f, 415f, 0xFFF43F5E.toInt(), R.drawable.sprite_wpn_blade_l1, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFE066.toInt(), bulletVisual = BulletVisualKind.CROSS_SLASH_X),
+            FamilyNodeDef("wpn_blade_l2", "时计裂影刃", 32, 0.24f, 5, 2, 14f, 790f, 435f, 0xFFA855F7.toInt(), R.drawable.sprite_wpn_blade_l2, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFE9D5FF.toInt(), bulletVisual = BulletVisualKind.CROSS_SLASH_X)
         ),
         m = listOf(
-            FamilyNodeDef("wpn_mythic_twin_icey", "双生幻刃", 38, 0.22f, 4, 2, 16f, 820f, 460f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_flameblade, WeaponTrajectory.MELEE_CLEAVE, 165f, 0xFFFFFFFF.toInt(), "iceya", ICEYA_TRAIT),
-            FamilyNodeDef("wpn_blade_m1", "血穹斩神剑", 44, 0.28f, 5, 2, 22f, 760f, 450f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE, -32f, 0xFFFFD166.toInt()),
-            FamilyNodeDef("wpn_blade_m2", "星澜时砂刃", 36, 0.21f, 5, 3, 22f, 840f, 470f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE, -70f, 0xFF67E8F9.toInt())
+            FamilyNodeDef("wpn_mythic_twin_icey", "双生幻刃", 38, 0.22f, 4, 2, 16f, 820f, 460f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_mythic_twin_icey, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFFFFF.toInt(), "iceya", ICEYA_TRAIT, bulletVisual = BulletVisualKind.CROSS_SLASH_X),
+            FamilyNodeDef("wpn_blade_m1", "血穹斩神剑", 44, 0.28f, 5, 2, 22f, 760f, 450f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_blade_m1, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFD166.toInt(), bulletVisual = BulletVisualKind.FLAME_CRESCENT),
+            FamilyNodeDef("wpn_blade_m2", "星澜时砂刃", 36, 0.21f, 5, 3, 22f, 840f, 470f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_blade_m2, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFF67E8F9.toInt(), bulletVisual = BulletVisualKind.CELESTIAL_GLYPH_RING)
         ),
         s = listOf(
-            FamilyNodeDef("wpn_blade_s0", "太初·断界苍星刃", 46, 0.20f, 5, 3, 20f, 880f, 500f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_katana, WeaponTrajectory.MELEE_CLEAVE, 22f, 0xFFFFE066.toInt(), "iceya", ICEYA_TRAIT, SupremeWeaponPassive.DIMENSIONAL_RIFT_SLASH),
-            FamilyNodeDef("wpn_blade_s1", "太初·时序天羽剑", 49, 0.22f, 6, 3, 24f, 860f, 510f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE, -62f, 0xFFFFE066.toInt(), supremePassive = SupremeWeaponPassive.CHRONO_MIRAGE_BLADE)
+            FamilyNodeDef("wpn_blade_s0", "太初·断界苍星刃", 46, 0.20f, 5, 3, 20f, 880f, 500f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_blade_s0, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFE066.toInt(), "iceya", ICEYA_TRAIT, SupremeWeaponPassive.DIMENSIONAL_RIFT_SLASH, BulletVisualKind.SUPREME_PRISM_BLADE),
+            FamilyNodeDef("wpn_blade_s1", "太初·时序天羽剑", 49, 0.22f, 6, 3, 24f, 860f, 510f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_blade_s1, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFE066.toInt(), supremePassive = SupremeWeaponPassive.CHRONO_MIRAGE_BLADE, bulletVisual = BulletVisualKind.CROSS_SLASH_X)
         )
     )
 
     private val pistolFamily = buildFamily(
         type = WeaponType.PISTOL,
         c = listOf(
-            FamilyNodeDef("wpn_crimson_pistols", "绯红双枪", 10, 0.28f, 4, 2, 14f, 740f, 500f, 0xFFFF4D6D.toInt(), R.drawable.sprite_wpn_pistol, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFFFFD166.toInt(), "lumina", LUMINA_TRAIT),
-            FamilyNodeDef("wpn_pistol_c1", "银弹左轮", 17, 0.34f, 4, 1, 6f, 780f, 520f, 0xFF94A3B8.toInt(), R.drawable.sprite_wpn_pistol, WeaponTrajectory.STRAIGHT_RAPID, -155f, 0xFFE2E8F0.toInt()),
-            FamilyNodeDef("wpn_pistol_c2", "脉冲冲锋铳", 9, 0.17f, 3, 1, 16f, 760f, 480f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_smg, WeaponTrajectory.STRAIGHT_RAPID, -40f, 0xFFBAE6FD.toInt()),
-            FamilyNodeDef("wpn_pistol_c3", "青叶飞镖袋", 11, 0.28f, 3, 2, 20f, 760f, 510f, 0xFF34D399.toInt(), R.drawable.sprite_wpn_shuriken, WeaponTrajectory.HOMING_SEEKER, 82f, 0xFFA7F3D0.toInt()),
-            FamilyNodeDef("wpn_thunder_kunai", "雷樱苦无扇", 10, 0.30f, 3, 3, 24f, 800f, 520f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_kunai, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFF5D0FE.toInt(), "kuroha", KUROHA_TRAIT)
+            FamilyNodeDef("wpn_crimson_pistols", "绯红双枪", 10, 0.28f, 4, 2, 14f, 740f, 500f, 0xFFFF4D6D.toInt(), R.drawable.sprite_wpn_pistol, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFFFFD166.toInt(), "lumina", LUMINA_TRAIT, bulletVisual = BulletVisualKind.TWIN_HELIX_DART),
+            FamilyNodeDef("wpn_pistol_c1", "银弹左轮", 17, 0.34f, 4, 1, 6f, 780f, 520f, 0xFF94A3B8.toInt(), R.drawable.sprite_wpn_pistol_c1, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFFE2E8F0.toInt(), bulletVisual = BulletVisualKind.REVOLVER_SLUG),
+            FamilyNodeDef("wpn_pistol_c2", "脉冲冲锋铳", 9, 0.17f, 3, 1, 16f, 760f, 480f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_pistol_c2, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFFBAE6FD.toInt(), bulletVisual = BulletVisualKind.NEEDLE_BURST),
+            FamilyNodeDef("wpn_pistol_c3", "青叶飞镖袋", 11, 0.28f, 3, 2, 20f, 760f, 510f, 0xFF34D399.toInt(), R.drawable.sprite_wpn_pistol_c3, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFFA7F3D0.toInt(), bulletVisual = BulletVisualKind.KUNAI_BLADE),
+            FamilyNodeDef("wpn_thunder_kunai", "雷樱苦无扇", 10, 0.30f, 3, 3, 24f, 800f, 520f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_kunai, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFF5D0FE.toInt(), "kuroha", KUROHA_TRAIT, bulletVisual = BulletVisualKind.KUNAI_BLADE)
         ),
         r = listOf(
-            FamilyNodeDef("wpn_pistol_r0", "赤焰连发枪", 12, 0.25f, 4, 2, 12f, 780f, 525f, 0xFFFF7A45.toInt(), R.drawable.sprite_wpn_pistol, WeaponTrajectory.STRAIGHT_RAPID, 22f, 0xFFFDE68A.toInt(), "lumina", LUMINA_TRAIT),
-            FamilyNodeDef("wpn_void_smg", "虚空冲锋枪", 10, 0.145f, 3, 1, 16f, 820f, 510f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_smg, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFFE9D5FF.toInt()),
-            FamilyNodeDef("wpn_shadow_shuriken", "影刃手里剑", 13, 0.28f, 5, 2, 22f, 760f, 540f, 0xFF22D3EE.toInt(), R.drawable.sprite_wpn_shuriken, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFFCFFAFE.toInt()),
-            FamilyNodeDef("wpn_pistol_r3", "紫电忍羽苦无", 12, 0.28f, 4, 3, 24f, 830f, 540f, 0xFFA855F7.toInt(), R.drawable.sprite_wpn_kunai, WeaponTrajectory.SPREAD_FAN, -26f, 0xFF67E8F9.toInt(), "kuroha", KUROHA_TRAIT)
+            FamilyNodeDef("wpn_pistol_r0", "赤焰连发枪", 12, 0.25f, 4, 2, 12f, 780f, 525f, 0xFFFF7A45.toInt(), R.drawable.sprite_wpn_pistol_r0, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFFFDE68A.toInt(), "lumina", LUMINA_TRAIT, bulletVisual = BulletVisualKind.TWIN_HELIX_DART),
+            FamilyNodeDef("wpn_void_smg", "虚空冲锋枪", 10, 0.145f, 3, 1, 16f, 820f, 510f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_smg, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFFE9D5FF.toInt(), bulletVisual = BulletVisualKind.NEEDLE_BURST),
+            FamilyNodeDef("wpn_shadow_shuriken", "影刃手里剑", 13, 0.28f, 5, 2, 22f, 760f, 540f, 0xFF22D3EE.toInt(), R.drawable.sprite_wpn_shuriken, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFFCFFAFE.toInt(), bulletVisual = BulletVisualKind.SHURIKEN_STAR),
+            FamilyNodeDef("wpn_pistol_r3", "紫电忍羽苦无", 12, 0.28f, 4, 3, 24f, 830f, 540f, 0xFFA855F7.toInt(), R.drawable.sprite_wpn_pistol_r3, WeaponTrajectory.SPREAD_FAN, 0f, 0xFF67E8F9.toInt(), "kuroha", KUROHA_TRAIT, bulletVisual = BulletVisualKind.KUNAI_BLADE)
         ),
         e = listOf(
-            FamilyNodeDef("wpn_pistol_e0", "烈星双联铳", 14, 0.23f, 5, 2, 12f, 830f, 560f, 0xFFF43F5E.toInt(), R.drawable.sprite_wpn_pistol, WeaponTrajectory.STRAIGHT_RAPID, -14f, 0xFF00F0FF.toInt(), "lumina", LUMINA_TRAIT),
-            FamilyNodeDef("wpn_starlight_crossbow", "星辉连弩", 16, 0.28f, 5, 2, 10f, 880f, 620f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_crossbow, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFFFCE7F3.toInt()),
-            FamilyNodeDef("wpn_pistol_e2", "雷樱幻影扇", 14, 0.26f, 4, 3, 26f, 860f, 570f, 0xFFD946EF.toInt(), R.drawable.sprite_wpn_kunai, WeaponTrajectory.SPREAD_FAN, 36f, 0xFFFDE68A.toInt(), "kuroha", KUROHA_TRAIT)
+            FamilyNodeDef("wpn_pistol_e0", "烈星双联铳", 14, 0.23f, 5, 2, 12f, 830f, 560f, 0xFFF43F5E.toInt(), R.drawable.sprite_wpn_pistol_e0, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFF00F0FF.toInt(), "lumina", LUMINA_TRAIT, bulletVisual = BulletVisualKind.TWIN_HELIX_DART),
+            FamilyNodeDef("wpn_starlight_crossbow", "星辉连弩", 16, 0.28f, 5, 2, 10f, 880f, 620f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_crossbow, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFFFCE7F3.toInt(), bulletVisual = BulletVisualKind.BROADHEAD_BOLT),
+            FamilyNodeDef("wpn_pistol_e2", "雷樱幻影扇", 14, 0.26f, 4, 3, 26f, 860f, 570f, 0xFFD946EF.toInt(), R.drawable.sprite_wpn_pistol_e2, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFFDE68A.toInt(), "kuroha", KUROHA_TRAIT, bulletVisual = BulletVisualKind.SAKURA_FAN_NEEDLE)
         ),
         l = listOf(
-            FamilyNodeDef("wpn_pistol_l0", "炽阳双子炮", 17, 0.21f, 5, 3, 16f, 880f, 595f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_pistol, WeaponTrajectory.STRAIGHT_RAPID, 44f, 0xFFFF4D6D.toInt(), "lumina", LUMINA_TRAIT),
-            FamilyNodeDef("wpn_pistol_l1", "星涡追猎弩", 18, 0.25f, 6, 3, 18f, 900f, 640f, 0xFF818CF8.toInt(), R.drawable.sprite_wpn_crossbow, WeaponTrajectory.HOMING_SEEKER, -52f, 0xFF67E8F9.toInt()),
-            FamilyNodeDef("wpn_pistol_l2", "千鸟雷纹刃", 16, 0.24f, 5, 4, 28f, 900f, 595f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_kunai, WeaponTrajectory.SPREAD_FAN, -88f, 0xFF38BDF8.toInt(), "kuroha", KUROHA_TRAIT)
+            FamilyNodeDef("wpn_pistol_l0", "炽阳双子炮", 17, 0.21f, 5, 3, 16f, 880f, 595f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_pistol_l0, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFFFF4D6D.toInt(), "lumina", LUMINA_TRAIT, bulletVisual = BulletVisualKind.REVOLVER_SLUG),
+            FamilyNodeDef("wpn_pistol_l1", "星涡追猎弩", 18, 0.25f, 6, 3, 18f, 900f, 640f, 0xFF818CF8.toInt(), R.drawable.sprite_wpn_pistol_l1, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFF67E8F9.toInt(), bulletVisual = BulletVisualKind.BROADHEAD_BOLT),
+            FamilyNodeDef("wpn_pistol_l2", "千鸟雷纹刃", 16, 0.24f, 5, 4, 28f, 900f, 595f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_pistol_l2, WeaponTrajectory.SPREAD_FAN, 0f, 0xFF38BDF8.toInt(), "kuroha", KUROHA_TRAIT, bulletVisual = BulletVisualKind.SHURIKEN_STAR)
         ),
         m = listOf(
-            FamilyNodeDef("wpn_pistol_m0", "穹顶暴风双铳", 20, 0.19f, 6, 3, 16f, 940f, 630f, 0xFFFF4D6D.toInt(), R.drawable.sprite_wpn_smg, WeaponTrajectory.STRAIGHT_RAPID, 128f, 0xFFFFE066.toInt(), "lumina", LUMINA_TRAIT),
-            FamilyNodeDef("wpn_pistol_m1", "幻影星界连弩", 21, 0.22f, 6, 3, 20f, 960f, 660f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_crossbow, WeaponTrajectory.HOMING_SEEKER, -112f, 0xFFE879F9.toInt()),
-            FamilyNodeDef("wpn_pistol_m2", "鸣神十文字扇", 18, 0.22f, 5, 4, 30f, 940f, 620f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_kunai, WeaponTrajectory.SPREAD_FAN, 64f, 0xFFFFE066.toInt(), "kuroha", KUROHA_TRAIT)
+            FamilyNodeDef("wpn_pistol_m0", "穹顶暴风双铳", 20, 0.19f, 6, 3, 16f, 940f, 630f, 0xFFFF4D6D.toInt(), R.drawable.sprite_wpn_pistol_m0, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFFFFE066.toInt(), "lumina", LUMINA_TRAIT, bulletVisual = BulletVisualKind.NEEDLE_BURST),
+            FamilyNodeDef("wpn_pistol_m1", "幻影星界连弩", 21, 0.22f, 6, 3, 20f, 960f, 660f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_pistol_m1, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFFE879F9.toInt(), bulletVisual = BulletVisualKind.CRYSTAL_ARROW),
+            FamilyNodeDef("wpn_pistol_m2", "鸣神十文字扇", 18, 0.22f, 5, 4, 30f, 940f, 620f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_pistol_m2, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFFFE066.toInt(), "kuroha", KUROHA_TRAIT, bulletVisual = BulletVisualKind.SAKURA_FAN_NEEDLE)
         ),
         s = listOf(
-            FamilyNodeDef("wpn_pistol_s0", "太初·星穹终律双枪", 24, 0.17f, 6, 4, 18f, 980f, 660f, 0xFFFF5E8A.toInt(), R.drawable.sprite_wpn_pistol, WeaponTrajectory.STRAIGHT_RAPID, 18f, 0xFFFFE066.toInt(), "lumina", LUMINA_TRAIT, SupremeWeaponPassive.INFINITE_NOVA_VOLLEY),
-            FamilyNodeDef("wpn_pistol_s1", "太初·鸣神雷樱神扇", 22, 0.20f, 5, 5, 34f, 980f, 645f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_kunai, WeaponTrajectory.SPREAD_FAN, -35f, 0xFFFFE066.toInt(), "kuroha", KUROHA_TRAIT, SupremeWeaponPassive.THUNDER_SAKURA_STORM)
+            FamilyNodeDef("wpn_pistol_s0", "太初·星穹终律双枪", 24, 0.17f, 6, 4, 18f, 980f, 660f, 0xFFFF5E8A.toInt(), R.drawable.sprite_wpn_pistol_s0, WeaponTrajectory.STRAIGHT_RAPID, 0f, 0xFFFFE066.toInt(), "lumina", LUMINA_TRAIT, SupremeWeaponPassive.INFINITE_NOVA_VOLLEY, BulletVisualKind.TWIN_HELIX_DART),
+            FamilyNodeDef("wpn_pistol_s1", "太初·鸣神雷樱神扇", 22, 0.20f, 5, 5, 34f, 980f, 645f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_pistol_s1, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFFFE066.toInt(), "kuroha", KUROHA_TRAIT, SupremeWeaponPassive.THUNDER_SAKURA_STORM, BulletVisualKind.SAKURA_FAN_NEEDLE)
         )
     )
 
     private val shotgunFamily = buildFamily(
         type = WeaponType.SHOTGUN,
         c = listOf(
-            FamilyNodeDef("wpn_shotgun_c0", "木纹短猎弓", 9, 0.56f, 6, 3, 28f, 620f, 440f, 0xFFF59E0B.toInt(), R.drawable.sprite_wpn_bow, WeaponTrajectory.SPREAD_FAN, -120f, 0xFFFDE68A.toInt()),
-            FamilyNodeDef("wpn_shotgun_c1", "锈铁霰弹筒", 8, 0.60f, 7, 4, 34f, 580f, 400f, 0xFFFB923C.toInt(), R.drawable.sprite_wpn_shotgun, WeaponTrajectory.SPREAD_FAN, -16f, 0xFFFFEDD5.toInt()),
-            FamilyNodeDef("wpn_shotgun_c2", "双环铁轮刃", 14, 0.48f, 5, 2, 22f, 580f, 470f, 0xFF94A3B8.toInt(), R.drawable.sprite_wpn_chakram, WeaponTrajectory.CURVED_WAVE, -150f, 0xFFCBD5E1.toInt()),
-            FamilyNodeDef("wpn_shotgun_c3", "火药小投筒", 28, 0.72f, 8, 1, 0f, 520f, 500f, 0xFFEF4444.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW, -24f, 0xFFFCA5A5.toInt()),
-            FamilyNodeDef("wpn_shotgun_c4", "青藤猎弩", 10, 0.50f, 6, 3, 24f, 660f, 460f, 0xFF34D399.toInt(), R.drawable.sprite_wpn_crossbow, WeaponTrajectory.SPREAD_FAN, 96f, 0xFFA7F3D0.toInt())
+            FamilyNodeDef("wpn_shotgun_c0", "木纹短猎弓", 9, 0.56f, 6, 3, 28f, 620f, 440f, 0xFFF59E0B.toInt(), R.drawable.sprite_wpn_shotgun_c0, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFFDE68A.toInt(), bulletVisual = BulletVisualKind.BROADHEAD_BOLT),
+            FamilyNodeDef("wpn_shotgun_c1", "锈铁霰弹筒", 8, 0.60f, 7, 4, 34f, 580f, 400f, 0xFFFB923C.toInt(), R.drawable.sprite_wpn_shotgun_c1, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFFFEDD5.toInt(), bulletVisual = BulletVisualKind.BUCKSHOT_PELLET),
+            FamilyNodeDef("wpn_shotgun_c2", "双环铁轮刃", 14, 0.48f, 5, 2, 22f, 580f, 470f, 0xFF94A3B8.toInt(), R.drawable.sprite_wpn_shotgun_c2, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFCBD5E1.toInt(), bulletVisual = BulletVisualKind.NEON_CHAKRAM),
+            FamilyNodeDef("wpn_shotgun_c3", "火药小投筒", 28, 0.72f, 8, 1, 0f, 520f, 500f, 0xFFEF4444.toInt(), R.drawable.sprite_wpn_shotgun_c3, WeaponTrajectory.LOB_THROW, 0f, 0xFFFCA5A5.toInt(), bulletVisual = BulletVisualKind.MORTAR_SHELL),
+            FamilyNodeDef("wpn_shotgun_c4", "青藤猎弩", 10, 0.50f, 6, 3, 24f, 660f, 460f, 0xFF34D399.toInt(), R.drawable.sprite_wpn_shotgun_c4, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFA7F3D0.toInt(), bulletVisual = BulletVisualKind.BROADHEAD_BOLT)
         ),
         r = listOf(
-            FamilyNodeDef("wpn_frost_shotgun", "霜蓝晶弓", 9, 0.52f, 8, 5, 34f, 680f, 460f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_bow, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFE0F2FE.toInt()),
-            FamilyNodeDef("wpn_blast_shotgun", "爆裂迫击炮", 32, 0.62f, 9, 1, 0f, 560f, 540f, 0xFFFF9F43.toInt(), R.drawable.sprite_wpn_shotgun, WeaponTrajectory.LOB_THROW, 0f, 0xFFFDE68A.toInt()),
-            FamilyNodeDef("wpn_shotgun_r2", "流火回旋轮", 17, 0.44f, 6, 2, 24f, 620f, 500f, 0xFFF97316.toInt(), R.drawable.sprite_wpn_chakram, WeaponTrajectory.CURVED_WAVE, -110f, 0xFFFDBA74.toInt()),
-            FamilyNodeDef("wpn_shotgun_r3", "雷云轰击筒", 34, 0.64f, 10, 1, 0f, 580f, 560f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW, 165f, 0xFFBAE6FD.toInt())
+            FamilyNodeDef("wpn_frost_shotgun", "霜蓝晶弓", 9, 0.52f, 8, 5, 34f, 680f, 460f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_bow, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFE0F2FE.toInt(), bulletVisual = BulletVisualKind.CRYSTAL_ARROW),
+            FamilyNodeDef("wpn_blast_shotgun", "爆裂迫击炮", 32, 0.62f, 9, 1, 0f, 560f, 540f, 0xFFFF9F43.toInt(), R.drawable.sprite_wpn_shotgun, WeaponTrajectory.LOB_THROW, 0f, 0xFFFDE68A.toInt(), bulletVisual = BulletVisualKind.MORTAR_SHELL),
+            FamilyNodeDef("wpn_shotgun_r2", "流火回旋轮", 17, 0.44f, 6, 2, 24f, 620f, 500f, 0xFFF97316.toInt(), R.drawable.sprite_wpn_shotgun_r2, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFFDBA74.toInt(), bulletVisual = BulletVisualKind.SOLAR_SAW_WHEEL),
+            FamilyNodeDef("wpn_shotgun_r3", "雷云轰击筒", 34, 0.64f, 10, 1, 0f, 580f, 560f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_shotgun_r3, WeaponTrajectory.LOB_THROW, 0f, 0xFFBAE6FD.toInt(), bulletVisual = BulletVisualKind.MORTAR_SHELL)
         ),
         e = listOf(
-            FamilyNodeDef("wpn_neon_chakram", "霓虹回旋轮", 18, 0.40f, 7, 2, 24f, 640f, 520f, 0xFF2EE59D.toInt(), R.drawable.sprite_wpn_chakram, WeaponTrajectory.CURVED_WAVE, 0f, 0xFF67E8F9.toInt()),
-            FamilyNodeDef("wpn_shotgun_e1", "炽冰双弦弓", 12, 0.42f, 8, 5, 32f, 740f, 530f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_bow, WeaponTrajectory.SPREAD_FAN, -22f, 0xFFFF7A45.toInt()),
-            FamilyNodeDef("wpn_shotgun_e2", "星火集束炮", 38, 0.58f, 10, 2, 14f, 620f, 580f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW, -72f, 0xFFF5D0FE.toInt())
+            FamilyNodeDef("wpn_neon_chakram", "霓虹回旋轮", 18, 0.40f, 7, 2, 24f, 640f, 520f, 0xFF2EE59D.toInt(), R.drawable.sprite_wpn_chakram, WeaponTrajectory.CURVED_WAVE, 0f, 0xFF67E8F9.toInt(), bulletVisual = BulletVisualKind.NEON_CHAKRAM),
+            FamilyNodeDef("wpn_shotgun_e1", "炽冰双弦弓", 12, 0.42f, 8, 5, 32f, 740f, 530f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_shotgun_e1, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFFF7A45.toInt(), bulletVisual = BulletVisualKind.CRYSTAL_ARROW),
+            FamilyNodeDef("wpn_shotgun_e2", "星火集束炮", 38, 0.58f, 10, 2, 14f, 620f, 580f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_shotgun_e2, WeaponTrajectory.LOB_THROW, 0f, 0xFFF5D0FE.toInt(), bulletVisual = BulletVisualKind.METEOR_COMET)
         ),
         l = listOf(
-            FamilyNodeDef("wpn_shotgun_l0", "极光暴风弓", 14, 0.36f, 8, 6, 36f, 790f, 550f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_bow, WeaponTrajectory.SPREAD_FAN, 32f, 0xFFE0F7FF.toInt()),
-            FamilyNodeDef("wpn_shotgun_l1", "日冕碎星轮", 22, 0.36f, 7, 3, 28f, 690f, 560f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_chakram, WeaponTrajectory.CURVED_WAVE, -155f, 0xFFFF7A45.toInt()),
-            FamilyNodeDef("wpn_shotgun_l2", "苍雷天陨炮", 44, 0.52f, 11, 2, 16f, 660f, 610f, 0xFF818CF8.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW, -135f, 0xFF67E8F9.toInt())
+            FamilyNodeDef("wpn_shotgun_l0", "极光暴风弓", 14, 0.36f, 8, 6, 36f, 790f, 550f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_shotgun_l0, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFE0F7FF.toInt(), bulletVisual = BulletVisualKind.CRYSTAL_ARROW),
+            FamilyNodeDef("wpn_shotgun_l1", "日冕碎星轮", 22, 0.36f, 7, 3, 28f, 690f, 560f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_shotgun_l1, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFFF7A45.toInt(), bulletVisual = BulletVisualKind.SOLAR_SAW_WHEEL),
+            FamilyNodeDef("wpn_shotgun_l2", "苍雷天陨炮", 44, 0.52f, 11, 2, 16f, 660f, 610f, 0xFF818CF8.toInt(), R.drawable.sprite_wpn_shotgun_l2, WeaponTrajectory.LOB_THROW, 0f, 0xFF67E8F9.toInt(), bulletVisual = BulletVisualKind.METEOR_COMET)
         ),
         m = listOf(
-            FamilyNodeDef("wpn_mythic_frost_storm", "极寒弹幕风暴", 16, 0.26f, 8, 6, 34f, 840f, 560f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_crossbow, WeaponTrajectory.SPREAD_FAN, -88f, 0xFFFFFFFF.toInt()),
-            FamilyNodeDef("wpn_shotgun_m1", "星环双曜轮", 26, 0.30f, 8, 3, 30f, 740f, 590f, 0xFFF59E0B.toInt(), R.drawable.sprite_wpn_chakram, WeaponTrajectory.CURVED_WAVE, -130f, 0xFF00F0FF.toInt()),
-            FamilyNodeDef("wpn_shotgun_m2", "灭星彗雨炮", 48, 0.46f, 12, 2, 18f, 700f, 640f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW, -42f, 0xFFFFE066.toInt())
+            FamilyNodeDef("wpn_mythic_frost_storm", "极寒弹幕风暴", 16, 0.26f, 8, 6, 34f, 840f, 560f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_mythic_frost_storm, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFFFFFFF.toInt(), bulletVisual = BulletVisualKind.BUCKSHOT_PELLET),
+            FamilyNodeDef("wpn_shotgun_m1", "星环双曜轮", 26, 0.30f, 8, 3, 30f, 740f, 590f, 0xFFF59E0B.toInt(), R.drawable.sprite_wpn_shotgun_m1, WeaponTrajectory.CURVED_WAVE, 0f, 0xFF00F0FF.toInt(), bulletVisual = BulletVisualKind.CELESTIAL_GLYPH_RING),
+            FamilyNodeDef("wpn_shotgun_m2", "灭星彗雨炮", 48, 0.46f, 12, 2, 18f, 700f, 640f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_shotgun_m2, WeaponTrajectory.LOB_THROW, 0f, 0xFFFFE066.toInt(), bulletVisual = BulletVisualKind.METEOR_COMET)
         ),
         s = listOf(
-            FamilyNodeDef("wpn_shotgun_s0", "太初·寰宇破晓星弓", 19, 0.24f, 9, 7, 38f, 880f, 600f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_bow, WeaponTrajectory.SPREAD_FAN, 58f, 0xFFFFE066.toInt(), supremePassive = SupremeWeaponPassive.DAWN_NOVA_BARRAGE),
-            FamilyNodeDef("wpn_shotgun_s1", "太初·群星陨灭日轮", 32, 0.28f, 9, 4, 32f, 780f, 630f, 0xFFFF9F43.toInt(), R.drawable.sprite_wpn_chakram, WeaponTrajectory.CURVED_WAVE, -140f, 0xFFFFE066.toInt(), supremePassive = SupremeWeaponPassive.CELESTIAL_COMET_FALL)
+            FamilyNodeDef("wpn_shotgun_s0", "太初·寰宇破晓星弓", 19, 0.24f, 9, 7, 38f, 880f, 600f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_shotgun_s0, WeaponTrajectory.SPREAD_FAN, 0f, 0xFFFFE066.toInt(), supremePassive = SupremeWeaponPassive.DAWN_NOVA_BARRAGE, bulletVisual = BulletVisualKind.CRYSTAL_ARROW),
+            FamilyNodeDef("wpn_shotgun_s1", "太初·群星陨灭日轮", 32, 0.28f, 9, 4, 32f, 780f, 630f, 0xFFFF9F43.toInt(), R.drawable.sprite_wpn_shotgun_s1, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFFFE066.toInt(), supremePassive = SupremeWeaponPassive.CELESTIAL_COMET_FALL, bulletVisual = BulletVisualKind.SOLAR_SAW_WHEEL)
         )
     )
 
     private val staffFamily = buildFamily(
         type = WeaponType.STAFF,
         c = listOf(
-            FamilyNodeDef("wpn_astral_staff", "星陨法杖", 15, 0.42f, 6, 2, 22f, 560f, 560f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFE9D5FF.toInt(), "nova", NOVA_TRAIT),
-            FamilyNodeDef("wpn_staff_c1", "微光橡木杖", 16, 0.46f, 6, 1, 10f, 580f, 540f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.HOMING_SEEKER, -75f, 0xFFCFFAFE.toInt()),
-            FamilyNodeDef("wpn_staff_c2", "见习符文书", 14, 0.40f, 6, 2, 26f, 560f, 530f, 0xFF34D399.toInt(), R.drawable.sprite_wpn_grimoire, WeaponTrajectory.HOMING_SEEKER, 92f, 0xFFA7F3D0.toInt()),
-            FamilyNodeDef("wpn_staff_c3", "海潮短戟", 18, 0.44f, 6, 2, 16f, 620f, 550f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_trident, WeaponTrajectory.CURVED_WAVE, -15f, 0xFFBAE6FD.toInt()),
-            FamilyNodeDef("wpn_staff_c4", "火种提灯杖", 19, 0.48f, 7, 2, 20f, 560f, 545f, 0xFFFF7A45.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.LOB_THROW, 130f, 0xFFFDE68A.toInt())
+            FamilyNodeDef("wpn_astral_staff", "星陨法杖", 15, 0.42f, 6, 2, 22f, 560f, 560f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFE9D5FF.toInt(), "nova", NOVA_TRAIT, bulletVisual = BulletVisualKind.ARCANE_STAR),
+            FamilyNodeDef("wpn_staff_c1", "微光橡木杖", 16, 0.46f, 6, 1, 10f, 580f, 540f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_staff_c1, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFFCFFAFE.toInt(), bulletVisual = BulletVisualKind.CRYSTAL_ORB),
+            FamilyNodeDef("wpn_staff_c2", "见习符文书", 14, 0.40f, 6, 2, 26f, 560f, 530f, 0xFF34D399.toInt(), R.drawable.sprite_wpn_staff_c2, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFFA7F3D0.toInt(), bulletVisual = BulletVisualKind.RUNE_SIGIL_HEX),
+            FamilyNodeDef("wpn_staff_c3", "海潮短戟", 18, 0.44f, 6, 2, 16f, 620f, 550f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_staff_c3, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFBAE6FD.toInt(), bulletVisual = BulletVisualKind.LIGHTNING_SPEAR),
+            FamilyNodeDef("wpn_staff_c4", "火种提灯杖", 19, 0.48f, 7, 2, 20f, 560f, 545f, 0xFFFF7A45.toInt(), R.drawable.sprite_wpn_staff_c4, WeaponTrajectory.LOB_THROW, 0f, 0xFFFDE68A.toInt(), bulletVisual = BulletVisualKind.SPIRIT_LANTERN_FLAME)
         ),
         r = listOf(
-            FamilyNodeDef("wpn_staff_r0", "星夜双纹杖", 18, 0.40f, 7, 2, 22f, 600f, 580f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.CURVED_WAVE, 18f, 0xFF00F0FF.toInt(), "nova", NOVA_TRAIT),
-            FamilyNodeDef("wpn_thunder_scepter", "雷霆三叉戟", 19, 0.38f, 7, 2, 14f, 680f, 580f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_trident, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFBAE6FD.toInt()),
-            FamilyNodeDef("wpn_staff_r2", "翡翠唤星典", 16, 0.36f, 7, 3, 28f, 600f, 575f, 0xFF2EE59D.toInt(), R.drawable.sprite_wpn_grimoire, WeaponTrajectory.HOMING_SEEKER, 118f, 0xFFA7F3D0.toInt()),
-            FamilyNodeDef("wpn_staff_r3", "赤晶陨石杖", 22, 0.42f, 8, 2, 20f, 610f, 590f, 0xFFF97316.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.LOB_THROW, 148f, 0xFFFED7AA.toInt())
+            FamilyNodeDef("wpn_staff_r0", "星夜双纹杖", 18, 0.40f, 7, 2, 22f, 600f, 580f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_staff_r0, WeaponTrajectory.CURVED_WAVE, 0f, 0xFF00F0FF.toInt(), "nova", NOVA_TRAIT, bulletVisual = BulletVisualKind.ARCANE_STAR),
+            FamilyNodeDef("wpn_thunder_scepter", "雷霆三叉戟", 19, 0.38f, 7, 2, 14f, 680f, 580f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_trident, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFBAE6FD.toInt(), bulletVisual = BulletVisualKind.LIGHTNING_SPEAR),
+            FamilyNodeDef("wpn_staff_r2", "翡翠唤星典", 16, 0.36f, 7, 3, 28f, 600f, 575f, 0xFF2EE59D.toInt(), R.drawable.sprite_wpn_staff_r2, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFFA7F3D0.toInt(), bulletVisual = BulletVisualKind.RUNE_SIGIL_HEX),
+            FamilyNodeDef("wpn_staff_r3", "赤晶陨石杖", 22, 0.42f, 8, 2, 20f, 610f, 590f, 0xFFF97316.toInt(), R.drawable.sprite_wpn_staff_r3, WeaponTrajectory.LOB_THROW, 0f, 0xFFFED7AA.toInt(), bulletVisual = BulletVisualKind.METEOR_COMET)
         ),
         e = listOf(
-            FamilyNodeDef("wpn_staff_e0", "紫穹星轨杖", 22, 0.35f, 8, 3, 26f, 650f, 610f, 0xFFA855F7.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.CURVED_WAVE, -22f, 0xFFF5D0FE.toInt(), "nova", NOVA_TRAIT),
-            FamilyNodeDef("wpn_staff_e1", "风暴唤雷戟", 23, 0.34f, 8, 3, 20f, 720f, 620f, 0xFF0EA5E9.toInt(), R.drawable.sprite_wpn_trident, WeaponTrajectory.CURVED_WAVE, 28f, 0xFF67E8F9.toInt()),
-            FamilyNodeDef("wpn_staff_e2", "霓虹秘法典", 19, 0.32f, 9, 3, 30f, 660f, 615f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_grimoire, WeaponTrajectory.HOMING_SEEKER, 42f, 0xFFFCE7F3.toInt())
+            FamilyNodeDef("wpn_staff_e0", "紫穹星轨杖", 22, 0.35f, 8, 3, 26f, 650f, 610f, 0xFFA855F7.toInt(), R.drawable.sprite_wpn_staff_e0, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFF5D0FE.toInt(), "nova", NOVA_TRAIT, bulletVisual = BulletVisualKind.CELESTIAL_GLYPH_RING),
+            FamilyNodeDef("wpn_staff_e1", "风暴唤雷戟", 23, 0.34f, 8, 3, 20f, 720f, 620f, 0xFF0EA5E9.toInt(), R.drawable.sprite_wpn_staff_e1, WeaponTrajectory.CURVED_WAVE, 0f, 0xFF67E8F9.toInt(), bulletVisual = BulletVisualKind.LIGHTNING_SPEAR),
+            FamilyNodeDef("wpn_staff_e2", "霓虹秘法典", 19, 0.32f, 9, 3, 30f, 660f, 615f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_staff_e2, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFFFCE7F3.toInt(), bulletVisual = BulletVisualKind.RUNE_SIGIL_HEX)
         ),
         l = listOf(
-            FamilyNodeDef("wpn_staff_l0", "银河咏星杖", 26, 0.32f, 9, 3, 30f, 690f, 635f, 0xFF9333EA.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.HOMING_SEEKER, 35f, 0xFF00F0FF.toInt(), "nova", NOVA_TRAIT),
-            FamilyNodeDef("wpn_staff_l1", "沧溟怒雷戟", 28, 0.31f, 9, 3, 24f, 760f, 645f, 0xFF22D3EE.toInt(), R.drawable.sprite_wpn_trident, WeaponTrajectory.CURVED_WAVE, -26f, 0xFFFFE066.toInt()),
-            FamilyNodeDef("wpn_staff_l2", "虚无禁咒书", 24, 0.30f, 10, 4, 34f, 690f, 635f, 0xFFD946EF.toInt(), R.drawable.sprite_wpn_grimoire, WeaponTrajectory.HOMING_SEEKER, -48f, 0xFFC084FC.toInt())
+            FamilyNodeDef("wpn_staff_l0", "银河咏星杖", 26, 0.32f, 9, 3, 30f, 690f, 635f, 0xFF9333EA.toInt(), R.drawable.sprite_wpn_staff_l0, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFF00F0FF.toInt(), "nova", NOVA_TRAIT, bulletVisual = BulletVisualKind.CELESTIAL_GLYPH_RING),
+            FamilyNodeDef("wpn_staff_l1", "沧溟怒雷戟", 28, 0.31f, 9, 3, 24f, 760f, 645f, 0xFF22D3EE.toInt(), R.drawable.sprite_wpn_staff_l1, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFFFE066.toInt(), bulletVisual = BulletVisualKind.LIGHTNING_SPEAR),
+            FamilyNodeDef("wpn_staff_l2", "虚无禁咒书", 24, 0.30f, 10, 4, 34f, 690f, 635f, 0xFFD946EF.toInt(), R.drawable.sprite_wpn_staff_l2, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFFC084FC.toInt(), bulletVisual = BulletVisualKind.VOID_SINGULARITY_CORE)
         ),
         m = listOf(
-            FamilyNodeDef("wpn_mythic_spire_tome", "尖塔灭世星书", 30, 0.28f, 10, 4, 38f, 720f, 650f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_grimoire, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFFFFE066.toInt(), "nova", NOVA_TRAIT),
-            FamilyNodeDef("wpn_staff_m1", "星海权杖", 32, 0.27f, 10, 4, 30f, 780f, 665f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_trident, WeaponTrajectory.CURVED_WAVE, 52f, 0xFFFFFFFF.toInt()),
-            FamilyNodeDef("wpn_staff_m2", "奇点渊狱书", 31, 0.29f, 11, 4, 36f, 740f, 655f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.HOMING_SEEKER, -64f, 0xFF67E8F9.toInt())
+            FamilyNodeDef("wpn_mythic_spire_tome", "尖塔灭世星书", 30, 0.28f, 10, 4, 38f, 720f, 650f, 0xFFB366FF.toInt(), R.drawable.sprite_wpn_grimoire, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFFFFE066.toInt(), "nova", NOVA_TRAIT, bulletVisual = BulletVisualKind.RUNE_SIGIL_HEX),
+            FamilyNodeDef("wpn_staff_m1", "星海权杖", 32, 0.27f, 10, 4, 30f, 780f, 665f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_staff_m1, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFFFFFFF.toInt(), bulletVisual = BulletVisualKind.CELESTIAL_GLYPH_RING),
+            FamilyNodeDef("wpn_staff_m2", "奇点渊狱书", 31, 0.29f, 11, 4, 36f, 740f, 655f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_staff_m2, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFF67E8F9.toInt(), bulletVisual = BulletVisualKind.VOID_SINGULARITY_CORE)
         ),
         s = listOf(
-            FamilyNodeDef("wpn_staff_s0", "太初·阿卡西创世典", 36, 0.25f, 10, 5, 38f, 800f, 690f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_grimoire, WeaponTrajectory.HOMING_SEEKER, 30f, 0xFFFFE066.toInt(), "nova", NOVA_TRAIT, SupremeWeaponPassive.AKASHIC_PRISM_NOVA),
-            FamilyNodeDef("wpn_staff_s1", "太初·永劫奇点神杖", 39, 0.27f, 11, 4, 34f, 820f, 700f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_staff, WeaponTrajectory.CURVED_WAVE, -82f, 0xFFFFE066.toInt(), supremePassive = SupremeWeaponPassive.VOID_SINGULARITY_ORB)
+            FamilyNodeDef("wpn_staff_s0", "太初·阿卡西创世典", 36, 0.25f, 10, 5, 38f, 800f, 690f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_staff_s0, WeaponTrajectory.HOMING_SEEKER, 0f, 0xFFFFE066.toInt(), "nova", NOVA_TRAIT, SupremeWeaponPassive.AKASHIC_PRISM_NOVA, BulletVisualKind.CELESTIAL_GLYPH_RING),
+            FamilyNodeDef("wpn_staff_s1", "太初·永劫奇点神杖", 39, 0.27f, 11, 4, 34f, 820f, 700f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_staff_s1, WeaponTrajectory.CURVED_WAVE, 0f, 0xFFFFE066.toInt(), supremePassive = SupremeWeaponPassive.VOID_SINGULARITY_ORB, bulletVisual = BulletVisualKind.VOID_SINGULARITY_CORE)
         )
     )
 
     private val laserFamily = buildFamily(
         type = WeaponType.LASER,
         c = listOf(
-            FamilyNodeDef("wpn_seraph_harp_lance", "圣咏光矛琴", 26, 0.44f, 6, 1, 0f, 1140f, 760f, 0xFFFFD166.toInt(), R.drawable.sprite_wpn_harp_lance, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFFFF5CC.toInt(), "seraphina", SERAPHINA_TRAIT),
-            FamilyNodeDef("wpn_laser_c1", "黄铜光学枪", 28, 0.54f, 8, 1, 0f, 1080f, 720f, 0xFFF59E0B.toInt(), R.drawable.sprite_wpn_railgun, WeaponTrajectory.CHARGE_BEAM, -135f, 0xFFFDE68A.toInt()),
-            FamilyNodeDef("wpn_laser_c2", "旧式磁轨步枪", 30, 0.58f, 9, 1, 0f, 1120f, 740f, 0xFF94A3B8.toInt(), R.drawable.sprite_wpn_sniper, WeaponTrajectory.CHARGE_BEAM, -165f, 0xFFE2E8F0.toInt()),
-            FamilyNodeDef("wpn_laser_c3", "炽红脉冲炮", 26, 0.56f, 9, 1, 0f, 600f, 580f, 0xFFFB7185.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW, -30f, 0xFFFDA4AF.toInt()),
-            FamilyNodeDef("wpn_laser_c4", "青晶聚焦矛", 29, 0.52f, 8, 1, 0f, 1140f, 760f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_harp_lance, WeaponTrajectory.CHARGE_BEAM, 140f, 0xFFCFFAFE.toInt())
+            FamilyNodeDef("wpn_seraph_harp_lance", "圣咏光矛琴", 26, 0.44f, 6, 1, 0f, 1140f, 760f, 0xFFFFD166.toInt(), R.drawable.sprite_wpn_harp_lance, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFFFF5CC.toInt(), "seraphina", SERAPHINA_TRAIT, bulletVisual = BulletVisualKind.HARP_NOTE_LANCE),
+            FamilyNodeDef("wpn_laser_c1", "黄铜光学枪", 28, 0.54f, 8, 1, 0f, 1080f, 720f, 0xFFF59E0B.toInt(), R.drawable.sprite_wpn_laser_c1, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFFDE68A.toInt(), bulletVisual = BulletVisualKind.PRISM_DIAMOND_BEAM),
+            FamilyNodeDef("wpn_laser_c2", "旧式磁轨步枪", 30, 0.58f, 9, 1, 0f, 1120f, 740f, 0xFF94A3B8.toInt(), R.drawable.sprite_wpn_laser_c2, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFE2E8F0.toInt(), bulletVisual = BulletVisualKind.RAIL_LANCE),
+            FamilyNodeDef("wpn_laser_c3", "炽红脉冲炮", 26, 0.56f, 9, 1, 0f, 600f, 580f, 0xFFFB7185.toInt(), R.drawable.sprite_wpn_laser_c3, WeaponTrajectory.LOB_THROW, 0f, 0xFFFDA4AF.toInt(), bulletVisual = BulletVisualKind.MORTAR_SHELL),
+            FamilyNodeDef("wpn_laser_c4", "青晶聚焦矛", 29, 0.52f, 8, 1, 0f, 1140f, 760f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_laser_c4, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFCFFAFE.toInt(), bulletVisual = BulletVisualKind.PRISM_DIAMOND_BEAM)
         ),
         r = listOf(
-            FamilyNodeDef("wpn_laser_r0", "晨曦咏唱矛", 33, 0.44f, 8, 1, 0f, 1180f, 780f, 0xFFFFD166.toInt(), R.drawable.sprite_wpn_harp_lance, WeaponTrajectory.CHARGE_BEAM, 14f, 0xFF67E8F9.toInt(), "seraphina", SERAPHINA_TRAIT),
-            FamilyNodeDef("wpn_laser_r1", "霓虹离子炮", 38, 0.54f, 10, 1, 0f, 1160f, 770f, 0xFF22D3EE.toInt(), R.drawable.sprite_wpn_railgun, WeaponTrajectory.CHARGE_BEAM, 18f, 0xFFE0F7FF.toInt()),
-            FamilyNodeDef("wpn_laser_r2", "苍鹰穿甲狙", 46, 0.64f, 11, 1, 0f, 1280f, 840f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_sniper, WeaponTrajectory.CHARGE_BEAM, 155f, 0xFFBAE6FD.toInt()),
-            FamilyNodeDef("wpn_laser_r3", "焰星炮击筒", 40, 0.60f, 11, 1, 0f, 600f, 600f, 0xFFF97316.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW, 26f, 0xFFFDE68A.toInt())
+            FamilyNodeDef("wpn_laser_r0", "晨曦咏唱矛", 33, 0.44f, 8, 1, 0f, 1180f, 780f, 0xFFFFD166.toInt(), R.drawable.sprite_wpn_laser_r0, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFF67E8F9.toInt(), "seraphina", SERAPHINA_TRAIT, bulletVisual = BulletVisualKind.HARP_NOTE_LANCE),
+            FamilyNodeDef("wpn_laser_r1", "霓虹离子炮", 38, 0.54f, 10, 1, 0f, 1160f, 770f, 0xFF22D3EE.toInt(), R.drawable.sprite_wpn_laser_r1, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFE0F7FF.toInt(), bulletVisual = BulletVisualKind.RAIL_LANCE),
+            FamilyNodeDef("wpn_laser_r2", "苍鹰穿甲狙", 46, 0.64f, 11, 1, 0f, 1280f, 840f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_laser_r2, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFBAE6FD.toInt(), bulletVisual = BulletVisualKind.SNIPER_AP_NEEDLE),
+            FamilyNodeDef("wpn_laser_r3", "焰星炮击筒", 40, 0.60f, 11, 1, 0f, 600f, 600f, 0xFFF97316.toInt(), R.drawable.sprite_wpn_laser_r3, WeaponTrajectory.LOB_THROW, 0f, 0xFFFDE68A.toInt(), bulletVisual = BulletVisualKind.METEOR_COMET)
         ),
         e = listOf(
-            FamilyNodeDef("wpn_laser_e0", "圣辉共振矛", 42, 0.42f, 9, 1, 0f, 1220f, 810f, 0xFFFFC857.toInt(), R.drawable.sprite_wpn_harp_lance, WeaponTrajectory.CHARGE_BEAM, -22f, 0xFFFFFFFF.toInt(), "seraphina", SERAPHINA_TRAIT),
-            FamilyNodeDef("wpn_prism_railgun", "棱镜轨道炮", 48, 0.54f, 12, 1, 0f, 1180f, 780f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_railgun, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFE879F9.toInt()),
-            FamilyNodeDef("wpn_laser_e2", "猎星震荡炮", 48, 0.58f, 12, 1, 0f, 640f, 620f, 0xFFA855F7.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW, -108f, 0xFFF5D0FE.toInt())
+            FamilyNodeDef("wpn_laser_e0", "圣辉共振矛", 42, 0.42f, 9, 1, 0f, 1220f, 810f, 0xFFFFC857.toInt(), R.drawable.sprite_wpn_laser_e0, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFFFFFFF.toInt(), "seraphina", SERAPHINA_TRAIT, bulletVisual = BulletVisualKind.HARP_NOTE_LANCE),
+            FamilyNodeDef("wpn_prism_railgun", "棱镜轨道炮", 48, 0.54f, 12, 1, 0f, 1180f, 780f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_railgun, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFE879F9.toInt(), bulletVisual = BulletVisualKind.PRISM_DIAMOND_BEAM),
+            FamilyNodeDef("wpn_laser_e2", "猎星震荡炮", 48, 0.58f, 12, 1, 0f, 640f, 620f, 0xFFA855F7.toInt(), R.drawable.sprite_wpn_laser_e2, WeaponTrajectory.LOB_THROW, 0f, 0xFFF5D0FE.toInt(), bulletVisual = BulletVisualKind.VOID_SINGULARITY_CORE)
         ),
         l = listOf(
-            FamilyNodeDef("wpn_laser_l0", "天堂裁光矛", 52, 0.40f, 10, 2, 8f, 1260f, 840f, 0xFFFFD166.toInt(), R.drawable.sprite_wpn_harp_lance, WeaponTrajectory.CHARGE_BEAM, 28f, 0xFF67E8F9.toInt(), "seraphina", SERAPHINA_TRAIT),
-            FamilyNodeDef("wpn_phantom_sniper", "幽影狙击枪", 68, 0.62f, 14, 1, 0f, 1360f, 900f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_sniper, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFF00F0FF.toInt()),
-            FamilyNodeDef("wpn_valkyrie_lance", "女武神天降炮", 56, 0.58f, 13, 1, 0f, 650f, 650f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW, 0f, 0xFFFF7A45.toInt())
+            FamilyNodeDef("wpn_laser_l0", "天堂裁光矛", 52, 0.40f, 10, 2, 8f, 1260f, 840f, 0xFFFFD166.toInt(), R.drawable.sprite_wpn_laser_l0, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFF67E8F9.toInt(), "seraphina", SERAPHINA_TRAIT, bulletVisual = BulletVisualKind.HARP_NOTE_LANCE),
+            FamilyNodeDef("wpn_phantom_sniper", "幽影狙击枪", 68, 0.62f, 14, 1, 0f, 1360f, 900f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_sniper, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFF00F0FF.toInt(), bulletVisual = BulletVisualKind.SNIPER_AP_NEEDLE),
+            FamilyNodeDef("wpn_valkyrie_lance", "女武神天降炮", 56, 0.58f, 13, 1, 0f, 650f, 650f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW, 0f, 0xFFFF7A45.toInt(), bulletVisual = BulletVisualKind.METEOR_COMET)
         ),
         m = listOf(
-            FamilyNodeDef("wpn_mythic_hyperion_beam", "终焉超频圣光炮", 60, 0.36f, 14, 2, 10f, 1240f, 860f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_sniper, WeaponTrajectory.CHARGE_BEAM, 12f, 0xFFFFFFFF.toInt(), "seraphina", SERAPHINA_TRAIT),
-            FamilyNodeDef("wpn_laser_m1", "星芒双极轨炮", 64, 0.40f, 14, 2, 12f, 1320f, 880f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_railgun, WeaponTrajectory.CHARGE_BEAM, 66f, 0xFFFFE066.toInt()),
-            FamilyNodeDef("wpn_laser_m2", "炽天使轨道星炮", 62, 0.42f, 14, 2, 14f, 700f, 680f, 0xFFFF5E8A.toInt(), R.drawable.sprite_wpn_cannon, WeaponTrajectory.LOB_THROW, -55f, 0xFFFFD166.toInt())
+            FamilyNodeDef("wpn_mythic_hyperion_beam", "终焉超频圣光炮", 60, 0.36f, 14, 2, 10f, 1240f, 860f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_mythic_hyperion_beam, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFFFFFFF.toInt(), "seraphina", SERAPHINA_TRAIT, bulletVisual = BulletVisualKind.SUPREME_SOLAR_FLARE),
+            FamilyNodeDef("wpn_laser_m1", "星芒双极轨炮", 64, 0.40f, 14, 2, 12f, 1320f, 880f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_laser_m1, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFFFE066.toInt(), bulletVisual = BulletVisualKind.PRISM_DIAMOND_BEAM),
+            FamilyNodeDef("wpn_laser_m2", "炽天使轨道星炮", 62, 0.42f, 14, 2, 14f, 700f, 680f, 0xFFFF5E8A.toInt(), R.drawable.sprite_wpn_laser_m2, WeaponTrajectory.LOB_THROW, 0f, 0xFFFFD166.toInt(), bulletVisual = BulletVisualKind.METEOR_COMET)
         ),
         s = listOf(
-            FamilyNodeDef("wpn_laser_s0", "太初·苍穹裁决神矛", 74, 0.34f, 14, 2, 10f, 1380f, 920f, 0xFFFFE066.toInt(), R.drawable.sprite_wpn_harp_lance, WeaponTrajectory.CHARGE_BEAM, 20f, 0xFF67E8F9.toInt(), "seraphina", SERAPHINA_TRAIT, SupremeWeaponPassive.HEAVENLY_JUDGMENT_RAY),
-            FamilyNodeDef("wpn_laser_s1", "太初·超频耀斑主炮", 78, 0.36f, 15, 3, 12f, 1340f, 920f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_railgun, WeaponTrajectory.CHARGE_BEAM, -110f, 0xFFFFE066.toInt(), supremePassive = SupremeWeaponPassive.HYPERION_STARFIRE)
+            FamilyNodeDef("wpn_laser_s0", "太初·苍穹裁决神矛", 74, 0.34f, 14, 2, 10f, 1380f, 920f, 0xFFFFE066.toInt(), R.drawable.sprite_wpn_laser_s0, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFF67E8F9.toInt(), "seraphina", SERAPHINA_TRAIT, SupremeWeaponPassive.HEAVENLY_JUDGMENT_RAY, BulletVisualKind.HARP_NOTE_LANCE),
+            FamilyNodeDef("wpn_laser_s1", "太初·超频耀斑主炮", 78, 0.36f, 15, 3, 12f, 1340f, 920f, 0xFF00F0FF.toInt(), R.drawable.sprite_wpn_laser_s1, WeaponTrajectory.CHARGE_BEAM, 0f, 0xFFFFE066.toInt(), supremePassive = SupremeWeaponPassive.HYPERION_STARFIRE, bulletVisual = BulletVisualKind.SUPREME_SOLAR_FLARE)
         )
     )
 
     private val scytheFamily = buildFamily(
         type = WeaponType.SCYTHE,
         c = listOf(
-            FamilyNodeDef("wpn_shadow_scythe", "暗影巨镰", 30, 0.44f, 0, 1, 0f, 520f, 290f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFB4C8.toInt(), "lilith", LILITH_TRAIT),
-            FamilyNodeDef("wpn_scythe_c1", "锈铁矿工锤", 32, 0.62f, 3, 1, 0f, 480f, 420f, 0xFF94A3B8.toInt(), R.drawable.sprite_wpn_hammer, WeaponTrajectory.TERRAIN_SHAPER, -150f, 0xFFCBD5E1.toInt()),
-            FamilyNodeDef("wpn_scythe_c2", "骨刃断头镰", 31, 0.48f, 0, 1, 10f, 510f, 300f, 0xFFE2E8F0.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, 175f, 0xFFFCA5A5.toInt()),
-            FamilyNodeDef("wpn_scythe_c3", "翠毒长镰", 28, 0.45f, 2, 1, 8f, 540f, 315f, 0xFF2EE59D.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, 132f, 0xFFA7F3D0.toInt()),
-            FamilyNodeDef("wpn_scythe_c4", "熔渣战锤", 35, 0.64f, 4, 1, 0f, 500f, 435f, 0xFFFF7A45.toInt(), R.drawable.sprite_wpn_hammer, WeaponTrajectory.TERRAIN_SHAPER, -172f, 0xFFFDBA74.toInt())
+            FamilyNodeDef("wpn_shadow_scythe", "暗影巨镰", 30, 0.44f, 0, 1, 0f, 520f, 290f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFB4C8.toInt(), "lilith", LILITH_TRAIT, bulletVisual = BulletVisualKind.REAPER_SCYTHE_DISC),
+            FamilyNodeDef("wpn_scythe_c1", "锈铁矿工锤", 32, 0.62f, 3, 1, 0f, 480f, 420f, 0xFF94A3B8.toInt(), R.drawable.sprite_wpn_scythe_c1, WeaponTrajectory.TERRAIN_SHAPER, 0f, 0xFFCBD5E1.toInt(), bulletVisual = BulletVisualKind.SHOCKWAVE_FIST_HAMMER),
+            FamilyNodeDef("wpn_scythe_c2", "骨刃断头镰", 31, 0.48f, 0, 1, 10f, 510f, 300f, 0xFFE2E8F0.toInt(), R.drawable.sprite_wpn_scythe_c2, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFCA5A5.toInt(), bulletVisual = BulletVisualKind.REAPER_SCYTHE_DISC),
+            FamilyNodeDef("wpn_scythe_c3", "翠毒长镰", 28, 0.45f, 2, 1, 8f, 540f, 315f, 0xFF2EE59D.toInt(), R.drawable.sprite_wpn_scythe_c3, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFA7F3D0.toInt(), bulletVisual = BulletVisualKind.REAPER_SCYTHE_DISC),
+            FamilyNodeDef("wpn_scythe_c4", "熔渣战锤", 35, 0.64f, 4, 1, 0f, 500f, 435f, 0xFFFF7A45.toInt(), R.drawable.sprite_wpn_scythe_c4, WeaponTrajectory.TERRAIN_SHAPER, 0f, 0xFFFDBA74.toInt(), bulletVisual = BulletVisualKind.SHOCKWAVE_FIST_HAMMER)
         ),
         r = listOf(
-            FamilyNodeDef("wpn_scythe_r0", "猩红裂魂镰", 34, 0.42f, 2, 1, 8f, 550f, 320f, 0xFFF43F5E.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, -16f, 0xFFFFD166.toInt(), "lilith", LILITH_TRAIT),
-            FamilyNodeDef("wpn_scythe_r1", "晶石破城锤", 38, 0.60f, 6, 1, 0f, 520f, 455f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_hammer, WeaponTrajectory.TERRAIN_SHAPER, -24f, 0xFFE0F2FE.toInt()),
-            FamilyNodeDef("wpn_scythe_r2", "蚀夜白骨镰", 36, 0.43f, 3, 1, 14f, 560f, 330f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, -82f, 0xFFE9D5FF.toInt()),
-            FamilyNodeDef("wpn_scythe_r3", "炽核巨震锤", 42, 0.62f, 8, 1, 0f, 520f, 465f, 0xFFF97316.toInt(), R.drawable.sprite_wpn_hammer, WeaponTrajectory.TERRAIN_SHAPER, -160f, 0xFFFDE68A.toInt())
+            FamilyNodeDef("wpn_scythe_r0", "猩红裂魂镰", 34, 0.42f, 2, 1, 8f, 550f, 320f, 0xFFF43F5E.toInt(), R.drawable.sprite_wpn_scythe_r0, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFD166.toInt(), "lilith", LILITH_TRAIT, bulletVisual = BulletVisualKind.REAPER_SCYTHE_DISC),
+            FamilyNodeDef("wpn_scythe_r1", "晶石破城锤", 38, 0.60f, 6, 1, 0f, 520f, 455f, 0xFF67E8F9.toInt(), R.drawable.sprite_wpn_scythe_r1, WeaponTrajectory.TERRAIN_SHAPER, 0f, 0xFFE0F2FE.toInt(), bulletVisual = BulletVisualKind.CRYSTAL_ORB),
+            FamilyNodeDef("wpn_scythe_r2", "蚀夜白骨镰", 36, 0.43f, 3, 1, 14f, 560f, 330f, 0xFFC084FC.toInt(), R.drawable.sprite_wpn_scythe_r2, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFE9D5FF.toInt(), bulletVisual = BulletVisualKind.REAPER_SCYTHE_DISC),
+            FamilyNodeDef("wpn_scythe_r3", "炽核巨震锤", 42, 0.62f, 8, 1, 0f, 520f, 465f, 0xFFF97316.toInt(), R.drawable.sprite_wpn_scythe_r3, WeaponTrajectory.TERRAIN_SHAPER, 0f, 0xFFFDE68A.toInt(), bulletVisual = BulletVisualKind.SHOCKWAVE_FIST_HAMMER)
         ),
         e = listOf(
-            FamilyNodeDef("wpn_scythe_e0", "血潮月蚀镰", 40, 0.40f, 4, 2, 20f, 590f, 355f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, 22f, 0xFFE879F9.toInt(), "lilith", LILITH_TRAIT),
-            FamilyNodeDef("wpn_thunder_hammer", "裂地构筑锤", 44, 0.60f, 9, 1, 0f, 520f, 480f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_hammer, WeaponTrajectory.TERRAIN_SHAPER, 0f, 0xFFBAE6FD.toInt()),
-            FamilyNodeDef("wpn_scythe_e2", "幽翠噬魂镰", 38, 0.39f, 5, 2, 24f, 610f, 370f, 0xFF10B981.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, 152f, 0xFF67E8F9.toInt())
+            FamilyNodeDef("wpn_scythe_e0", "血潮月蚀镰", 40, 0.40f, 4, 2, 20f, 590f, 355f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_scythe_e0, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFE879F9.toInt(), "lilith", LILITH_TRAIT, bulletVisual = BulletVisualKind.REAPER_SCYTHE_DISC),
+            FamilyNodeDef("wpn_thunder_hammer", "裂地构筑锤", 44, 0.60f, 9, 1, 0f, 520f, 480f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_hammer, WeaponTrajectory.TERRAIN_SHAPER, 0f, 0xFFBAE6FD.toInt(), bulletVisual = BulletVisualKind.CRYSTAL_ORB),
+            FamilyNodeDef("wpn_scythe_e2", "幽翠噬魂镰", 38, 0.39f, 5, 2, 24f, 610f, 370f, 0xFF10B981.toInt(), R.drawable.sprite_wpn_scythe_e2, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFF67E8F9.toInt(), bulletVisual = BulletVisualKind.SPIRIT_LANTERN_FLAME)
         ),
         l = listOf(
-            FamilyNodeDef("wpn_scythe_l0", "冥月血宴镰", 47, 0.37f, 5, 2, 26f, 640f, 390f, 0xFFFF1E56.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, -28f, 0xFFFFE066.toInt(), "lilith", LILITH_TRAIT),
-            FamilyNodeDef("wpn_scythe_l1", "星崩重构锤", 52, 0.54f, 10, 1, 0f, 560f, 515f, 0xFF818CF8.toInt(), R.drawable.sprite_wpn_hammer, WeaponTrajectory.TERRAIN_SHAPER, 42f, 0xFF00F0FF.toInt()),
-            FamilyNodeDef("wpn_scythe_l2", "紫渊审判镰", 46, 0.36f, 6, 3, 28f, 660f, 405f, 0xFFA855F7.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, -68f, 0xFFFF4D6D.toInt())
+            FamilyNodeDef("wpn_scythe_l0", "冥月血宴镰", 47, 0.37f, 5, 2, 26f, 640f, 390f, 0xFFFF1E56.toInt(), R.drawable.sprite_wpn_scythe_l0, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFE066.toInt(), "lilith", LILITH_TRAIT, bulletVisual = BulletVisualKind.REAPER_SCYTHE_DISC),
+            FamilyNodeDef("wpn_scythe_l1", "星崩重构锤", 52, 0.54f, 10, 1, 0f, 560f, 515f, 0xFF818CF8.toInt(), R.drawable.sprite_wpn_scythe_l1, WeaponTrajectory.TERRAIN_SHAPER, 0f, 0xFF00F0FF.toInt(), bulletVisual = BulletVisualKind.CRYSTAL_ORB),
+            FamilyNodeDef("wpn_scythe_l2", "紫渊审判镰", 46, 0.36f, 6, 3, 28f, 660f, 405f, 0xFFA855F7.toInt(), R.drawable.sprite_wpn_scythe_l2, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFF4D6D.toInt(), bulletVisual = BulletVisualKind.CROSS_SLASH_X)
         ),
         m = listOf(
-            FamilyNodeDef("wpn_mythic_crimson_reaper", "猩红血月收割者", 54, 0.34f, 6, 3, 32f, 700f, 440f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_greatsword, WeaponTrajectory.MELEE_CLEAVE, 12f, 0xFFFFE066.toInt(), "lilith", LILITH_TRAIT),
-            FamilyNodeDef("wpn_scythe_m1", "震界泰坦神锤", 60, 0.48f, 11, 2, 18f, 600f, 540f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_hammer, WeaponTrajectory.TERRAIN_SHAPER, -142f, 0xFF38BDF8.toInt()),
-            FamilyNodeDef("wpn_scythe_m2", "夜幕蚀心大镰", 53, 0.33f, 7, 3, 34f, 720f, 455f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, -54f, 0xFF67E8F9.toInt())
+            FamilyNodeDef("wpn_mythic_crimson_reaper", "猩红血月收割者", 54, 0.34f, 6, 3, 32f, 700f, 440f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_mythic_crimson_reaper, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFE066.toInt(), "lilith", LILITH_TRAIT, bulletVisual = BulletVisualKind.SUPREME_PRISM_BLADE),
+            FamilyNodeDef("wpn_scythe_m1", "震界泰坦神锤", 60, 0.48f, 11, 2, 18f, 600f, 540f, 0xFFFFB830.toInt(), R.drawable.sprite_wpn_scythe_m1, WeaponTrajectory.TERRAIN_SHAPER, 0f, 0xFF38BDF8.toInt(), bulletVisual = BulletVisualKind.SHOCKWAVE_FIST_HAMMER),
+            FamilyNodeDef("wpn_scythe_m2", "夜幕蚀心大镰", 53, 0.33f, 7, 3, 34f, 720f, 455f, 0xFFE879F9.toInt(), R.drawable.sprite_wpn_scythe_m2, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFF67E8F9.toInt(), bulletVisual = BulletVisualKind.REAPER_SCYTHE_DISC)
         ),
         s = listOf(
-            FamilyNodeDef("wpn_scythe_s0", "太初·永夜灭世血镰", 66, 0.31f, 7, 4, 34f, 760f, 485f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_scythe, WeaponTrajectory.MELEE_CLEAVE, -18f, 0xFFFFE066.toInt(), "lilith", LILITH_TRAIT, SupremeWeaponPassive.ABYSSAL_ECLIPSE_REAP),
-            FamilyNodeDef("wpn_scythe_s1", "太初·震界泰坦圣锤", 72, 0.42f, 11, 2, 22f, 660f, 560f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_hammer, WeaponTrajectory.TERRAIN_SHAPER, -38f, 0xFFFFE066.toInt(), supremePassive = SupremeWeaponPassive.TITAN_WORLD_BREAKER)
+            FamilyNodeDef("wpn_scythe_s0", "太初·永夜灭世血镰", 66, 0.31f, 7, 4, 34f, 760f, 485f, 0xFFFF2E63.toInt(), R.drawable.sprite_wpn_scythe_s0, WeaponTrajectory.MELEE_CLEAVE, 0f, 0xFFFFE066.toInt(), "lilith", LILITH_TRAIT, SupremeWeaponPassive.ABYSSAL_ECLIPSE_REAP, BulletVisualKind.SUPREME_PRISM_BLADE),
+            FamilyNodeDef("wpn_scythe_s1", "太初·震界泰坦圣锤", 72, 0.42f, 11, 2, 22f, 660f, 560f, 0xFF38BDF8.toInt(), R.drawable.sprite_wpn_scythe_s1, WeaponTrajectory.TERRAIN_SHAPER, 0f, 0xFFFFE066.toInt(), supremePassive = SupremeWeaponPassive.TITAN_WORLD_BREAKER, bulletVisual = BulletVisualKind.SHOCKWAVE_FIST_HAMMER)
         )
     )
 

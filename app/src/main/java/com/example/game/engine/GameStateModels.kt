@@ -298,18 +298,41 @@ enum class ProjectileMotionKind {
 }
 
 enum class BulletVisualKind {
-    // Player projectiles (11 distinct pixel models)
+    // Player projectiles (34 distinct pixel models)
     PLASMA_BOLT,
-    SWORD_WAVE,
+    REVOLVER_SLUG,
+    NEEDLE_BURST,
+    TWIN_HELIX_DART,
+    KUNAI_BLADE,
     SHURIKEN_STAR,
+    SAKURA_FAN_NEEDLE,
+    SWORD_WAVE,
+    CROSS_SLASH_X,
+    FLAME_CRESCENT,
+    FROST_PETAL_WAVE,
+    REAPER_SCYTHE_DISC,
+    SUPREME_PRISM_BLADE,
     CRYSTAL_ARROW,
-    ARCANE_STAR,
-    LIGHTNING_SPEAR,
+    BROADHEAD_BOLT,
+    BUCKSHOT_PELLET,
     NEON_CHAKRAM,
+    SOLAR_SAW_WHEEL,
     MORTAR_SHELL,
-    CRYSTAL_ORB,
+    METEOR_COMET,
+    ARCANE_STAR,
+    RUNE_SIGIL_HEX,
+    LIGHTNING_SPEAR,
+    SPIRIT_LANTERN_FLAME,
+    VOID_SINGULARITY_CORE,
+    CELESTIAL_GLYPH_RING,
     RAIL_LANCE,
+    HARP_NOTE_LANCE,
+    PRISM_DIAMOND_BEAM,
+    SNIPER_AP_NEEDLE,
+    CRYSTAL_ORB,
+    SHOCKWAVE_FIST_HAMMER,
     HOMING_MISSILE,
+    SUPREME_SOLAR_FLARE,
     // Enemy & Boss projectiles (8 distinct pixel models)
     ENEMY_SLIME_GLOB,
     ENEMY_VENOM_NEEDLE,
@@ -320,6 +343,42 @@ enum class BulletVisualKind {
     BOSS_CRIMSON_BLADE,
     BOSS_VOID_STAR
 }
+
+data class AimRaySpec(
+    val angleRad: Float,
+    val length: Float,
+    val wavePhase: Float = 0f,
+    val waveAmplitude: Float = 0f,
+    val isBoomerang: Boolean = false,
+    val isHoming: Boolean = false,
+    val isChanceGhost: Boolean = false,
+    val isBonusSecondary: Boolean = false,
+    val bounces: Int = 0
+)
+
+data class AimLobTargetSpec(
+    val targetX: Float,
+    val targetY: Float,
+    val blastRadius: Float,
+    val isTerrainShaper: Boolean,
+    val isChanceGhost: Boolean = false
+)
+
+data class AimTrajectoryPlan(
+    val trajectory: com.example.game.catalog.WeaponTrajectory,
+    val mainCount: Int,
+    val guaranteedCount: Int,
+    val hasChanceGhostShot: Boolean,
+    val effectiveRange: Float,
+    val effectiveSpreadRad: Float,
+    val meleeArcRadius: Float,
+    val meleeIs360: Boolean,
+    val mainRays: List<AimRaySpec>,
+    val secondaryRays: List<AimRaySpec>,
+    val chanceGhostRays: List<AimRaySpec>,
+    val lobTargets: List<AimLobTargetSpec>,
+    val chanceGhostLobTargets: List<AimLobTargetSpec>
+)
 
 enum class SkillFxTheme {
     ICE_BLADE,
@@ -401,7 +460,8 @@ data class Projectile(
     val burstSpeed: Float = 0f,
     var bouncesRemaining: Int = 0,
     val overcritTier: Int = 0,
-    val signatureTag: SignatureSpecialTag = SignatureSpecialTag.NONE
+    val signatureTag: SignatureSpecialTag = SignatureSpecialTag.NONE,
+    val accentColorHex: Int = 0xFFFFFFFF.toInt()
 )
 
 enum class BossTelegraphKind {
@@ -436,7 +496,8 @@ data class SlashArc(
     val radius: Float,
     val colorHex: Int,
     var life: Float,
-    val maxLife: Float
+    val maxLife: Float,
+    val styleTag: Int = 0
 )
 
 data class HitImpactFx(

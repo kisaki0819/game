@@ -343,7 +343,7 @@ class BossBgmPlayer(context: Context) {
                     }
                 }
 
-                val activeTrack = track ?: continue
+                val activeTrack = track
                 if (runCatching { activeTrack.playState != AudioTrack.PLAYSTATE_PLAYING }.getOrDefault(true)) {
                     val ok = runCatching { activeTrack.play() }.isSuccess
                     if (!ok) {

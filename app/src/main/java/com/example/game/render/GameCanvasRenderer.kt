@@ -556,105 +556,201 @@ private fun DrawScope.drawBossTelegraphs(engine: RoguelikeEngine) {
 }
 
 /**
- * Brawl Stars-style live manual aiming trajectory telegraph drawn cleanly on the dungeon floor
- * whenever the player drags the attack stick! Adapts dynamically to all 8 weapon trajectory kinds.
+ * Live manual aiming trajectory preview driven 100% by `engine.computeAimTrajectoryPlan(...)`
+ * so the indicator ALWAYS matches actual projectile count, spread, range, bounces, awakenings,
+ * secondary missiles, and multi-target lob/terrain drops!
  */
 private fun DrawScope.drawAimTrajectoryPreview(engine: RoguelikeEngine) {
     if (!engine.isManualAiming) return
     val wpn = engine.activeWeapon
-    val traj = wpn.template.trajectory
+    val plan = engine.computeAimTrajectoryPlan(
+        aimAngle = engine.playerAimAngle,
+        distRatio = if (engine.aimStickDistance > 0.15f) engine.aimStickDistance else 0.72f,
+        chargeAmt = engine.chargeRatio
+    )
+    val traj = plan.trajectory
     val px = engine.playerX
     val py = engine.playerY
     val angle = engine.playerAimAngle
-    val range = wpn.template.range
     val cancelTint = engine.aimInCancelZone && traj.releaseToFire
     val baseColor = if (cancelTint) Color(0xFFFF4D6D) else Color(wpn.template.colorHex)
     val guideWhite = if (cancelTint) Color(0xFFFF99AA) else Color.White
+    val ghostAmber = Color(0xFFFFE066)
+    val minX = engine.wallThickness
+    val maxX = engine.worldWidth - engine.wallThickness
+    val minY = engine.wallThickness
+    val maxY = engine.worldHeight - engine.wallThickness
+
+    fun drawRicochetBouncePreview(startX: Float, startY: Float, rayAng: Float, maxLen: Float, color: Color, alpha: Float, width: Float) {
+        val dx = cos(rayAng)
+        val dy = sin(rayAng)
+        var tHit = maxLen
+        var hitVertical = false
+        if (dx > 0.0001f) {
+            val tx = (maxX - startX) / dx
+            if (tx in 20f..tHit) { tHit = tx; hitVertical = true }
+        } else if (dx < -0.0001f) {
+            val tx = (minX - startX) / dx
+            if (tx in 20f..tHit) { tHit = tx; hitVertical = true }
+        }
+        if (dy > 0.0001f) {
+            val ty = (maxY - startY) / dy
+            if (ty in 20f..tHit) { tHit = ty; hitVertical = false }
+        } else if (dy < -0.0001f) {
+            val ty = (minY - startY) / dy
+            if (ty in 20f..tHit) { tHit = ty; hitVertical = false }
+        }
+        val hx = startX + dx * tHit
+        val hy = startY + dy * tHit
+        drawLine(color = color.copy(alpha = alpha), start = Offset(startX + dx * 24f, startY + dy * 24f), end = Offset(hx, hy), strokeWidth = width, cap = StrokeCap.Round)
+        val remain = maxLen - tHit
+        if (remain > 28f) {
+            val rdx = if (hitVertical) -dx else dx
+            val rdy = if (hitVertical) dy else -dy
+            val rx = (hx + rdx * remain).coerceIn(minX, maxX)
+            val ry = (hy + rdy * remain).coerceIn(minY, maxY)
+            drawCircle(color = ghostAmber.copy(alpha = 0.85f), radius = 5f, center = Offset(hx, hy))
+            val segs = 6
+            for (k in 1..segs) {
+                val f = k.toFloat() / segs.toFloat()
+                drawCircle(color = color.copy(alpha = alpha * 0.72f), radius = 2.6f, center = Offset(hx + (rx - hx) * f, hy + (ry - hy) * f))
+            }
+        } else {
+            drawCircle(color = color.copy(alpha = 0.85f), radius = 6f, center = Offset(hx, hy))
+        }
+    }
+
+    fun drawCurvedRay(ray: com.example.game.engine.AimRaySpec, tint: Color, isDashedGhost: Boolean) {
+        val previewLen = (ray.length * 0.80f).coerceAtLeast(180f)
+        val perpX = -sin(ray.angleRad)
+        val perpY = cos(ray.angleRad)
+        val steps = if (isDashedGhost) 10 else 16
+        for (i in 1..steps) {
+            val t = i.toFloat() / steps.toFloat()
+            if (ray.isBoomerang) {
+                val bend = sin(t * PI.toFloat()) * (ray.waveAmplitude * 0.65f).coerceIn(48f, 92f)
+                val ox = px + cos(ray.angleRad) * (previewLen * t) + perpX * bend
+                val oy = py + sin(ray.angleRad) * (previewLen * t) + perpY * bend
+                drawCircle(color = tint.copy(alpha = if (isDashedGhost) 0.42f else 0.75f), radius = if (isDashedGhost) 3.4f else 4.2f, center = Offset(ox, oy))
+                if (!isDashedGhost && i % 2 == 0) {
+                    val rx = px + cos(ray.angleRad) * (previewLen * t) - perpX * (bend * 0.48f)
+                    val ry = py + sin(ray.angleRad) * (previewLen * t) - perpY * (bend * 0.48f)
+                    drawCircle(color = guideWhite.copy(alpha = 0.42f), radius = 2.8f, center = Offset(rx, ry))
+                }
+            } else {
+                val wave = sin(t * 10f + ray.wavePhase) * (ray.waveAmplitude * 0.14f).coerceIn(18f, 36f)
+                val wx = px + cos(ray.angleRad) * (previewLen * t) + perpX * wave
+                val wy = py + sin(ray.angleRad) * (previewLen * t) + perpY * wave
+                drawCircle(color = tint.copy(alpha = if (isDashedGhost) 0.40f else 0.75f), radius = if (isDashedGhost) 3.0f else 3.8f, center = Offset(wx, wy))
+            }
+        }
+    }
+
+    fun drawHomingRay(ray: com.example.game.engine.AimRaySpec, tint: Color, isDashedGhost: Boolean) {
+        val previewLen = (ray.length * 0.72f).coerceAtLeast(180f)
+        var lockedX = px + cos(ray.angleRad) * previewLen
+        var lockedY = py + sin(ray.angleRad) * previewLen
+        var bestScore = Float.MAX_VALUE
+        for (e in engine.enemies) {
+            val d = hypot(e.x - px, e.y - py)
+            if (d < ray.length * 1.15f) {
+                val a = atan2(e.y - py, e.x - px)
+                var diff = a - ray.angleRad
+                while (diff > PI) diff -= (2 * PI).toFloat()
+                while (diff < -PI) diff += (2 * PI).toFloat()
+                if (abs(diff) < 0.78f && d < bestScore) {
+                    bestScore = d
+                    lockedX = e.x
+                    lockedY = e.y
+                }
+            }
+        }
+        val ctrlX = px + cos(ray.angleRad) * (previewLen * 0.45f)
+        val ctrlY = py + sin(ray.angleRad) * (previewLen * 0.45f)
+        val steps = if (isDashedGhost) 7 else 10
+        for (i in 1..steps) {
+            val t = i.toFloat() / steps.toFloat()
+            val inv = 1f - t
+            val bx = inv * inv * px + 2 * inv * t * ctrlX + t * t * lockedX
+            val by = inv * inv * py + 2 * inv * t * ctrlY + t * t * lockedY
+            drawCircle(color = tint.copy(alpha = if (isDashedGhost) 0.42f else 0.75f), radius = if (isDashedGhost) 2.9f else 3.6f, center = Offset(bx, by))
+        }
+        if (!isDashedGhost) {
+            drawCircle(color = baseColor.copy(alpha = 0.78f), radius = 18f, center = Offset(lockedX, lockedY), style = Stroke(width = 2.6f))
+        }
+    }
 
     when (traj) {
         WeaponTrajectory.MELEE_CLEAVE -> {
-            val arcR = if (wpn.template.type == com.example.game.catalog.WeaponType.SCYTHE) 132f else 110f
+            val arcR = plan.meleeArcRadius
             val deg = Math.toDegrees(angle.toDouble()).toFloat()
-            drawArc(
-                color = baseColor.copy(alpha = 0.24f),
-                startAngle = deg - 65f,
-                sweepAngle = 130f,
-                useCenter = true,
-                topLeft = Offset(px - arcR, py - arcR),
-                size = Size(arcR * 2f, arcR * 2f)
-            )
-            drawArc(
-                color = guideWhite.copy(alpha = 0.82f),
-                startAngle = deg - 65f,
-                sweepAngle = 130f,
-                useCenter = false,
-                topLeft = Offset(px - arcR, py - arcR),
-                size = Size(arcR * 2f, arcR * 2f),
-                style = Stroke(width = 4f, cap = StrokeCap.Round)
-            )
-        }
-        WeaponTrajectory.SPREAD_FAN -> {
-            val spreadDeg = wpn.template.spreadDeg.coerceAtLeast(22f)
-            val deg = Math.toDegrees(angle.toDouble()).toFloat()
-            val previewR = range * 0.72f
-            drawArc(
-                color = baseColor.copy(alpha = 0.16f),
-                startAngle = deg - spreadDeg * 0.55f,
-                sweepAngle = spreadDeg * 1.1f,
-                useCenter = true,
-                topLeft = Offset(px - previewR, py - previewR),
-                size = Size(previewR * 2f, previewR * 2f)
-            )
-            val rays = wpn.effectiveProjectileCount.coerceIn(3, 7)
-            val spreadRad = Math.toRadians(spreadDeg.toDouble()).toFloat()
-            for (i in 0 until rays) {
-                val frac = i.toFloat() / (rays - 1) - 0.5f
-                val a = angle + frac * spreadRad
-                drawLine(
-                    color = guideWhite.copy(alpha = 0.55f),
-                    start = Offset(px + cos(a) * 28f, py + sin(a) * 28f),
-                    end = Offset(px + cos(a) * previewR, py + sin(a) * previewR),
-                    strokeWidth = 2.5f,
-                    cap = StrokeCap.Round
+            if (plan.meleeIs360) {
+                drawCircle(color = baseColor.copy(alpha = 0.16f), radius = arcR, center = Offset(px, py))
+                drawCircle(color = guideWhite.copy(alpha = 0.75f), radius = arcR, center = Offset(px, py), style = Stroke(width = 3.5f))
+                for (ray in plan.mainRays) drawCurvedRay(ray, guideWhite, isDashedGhost = false)
+            } else {
+                drawArc(
+                    color = baseColor.copy(alpha = 0.24f),
+                    startAngle = deg - 65f,
+                    sweepAngle = 130f,
+                    useCenter = true,
+                    topLeft = Offset(px - arcR, py - arcR),
+                    size = Size(arcR * 2f, arcR * 2f)
                 )
+                drawArc(
+                    color = guideWhite.copy(alpha = 0.82f),
+                    startAngle = deg - 65f,
+                    sweepAngle = 130f,
+                    useCenter = false,
+                    topLeft = Offset(px - arcR, py - arcR),
+                    size = Size(arcR * 2f, arcR * 2f),
+                    style = Stroke(width = 4f, cap = StrokeCap.Round)
+                )
+                for (ray in plan.mainRays) {
+                    val ex = px + cos(ray.angleRad) * (ray.length * 0.72f)
+                    val ey = py + sin(ray.angleRad) * (ray.length * 0.72f)
+                    drawLine(color = baseColor.copy(alpha = 0.30f), start = Offset(px, py), end = Offset(ex, ey), strokeWidth = 14f, cap = StrokeCap.Round)
+                    drawLine(color = guideWhite.copy(alpha = 0.85f), start = Offset(px + cos(ray.angleRad) * 24f, py + sin(ray.angleRad) * 24f), end = Offset(ex, ey), strokeWidth = 3f, cap = StrokeCap.Round)
+                }
             }
         }
         WeaponTrajectory.LOB_THROW, WeaponTrajectory.TERRAIN_SHAPER -> {
-            val dist = (range * engine.aimStickDistance.coerceIn(0.28f, 1.0f)).coerceIn(120f, range)
-            val tx = (px + cos(angle) * dist).coerceIn(engine.wallThickness + 24f, engine.worldWidth - engine.wallThickness - 24f)
-            val ty = (py + sin(angle) * dist).coerceIn(engine.wallThickness + 24f, engine.worldHeight - engine.wallThickness - 24f)
-            val blastR = if (traj == WeaponTrajectory.LOB_THROW) 110f else 104f
-            // Dotted parabolic arc over walls!
-            val steps = 12
-            for (i in 1 until steps) {
-                val t = i.toFloat() / steps.toFloat()
-                val ax = px + (tx - px) * t
-                val ay = py + (ty - py) * t - sin(t * PI.toFloat()) * 78f
-                drawCircle(color = guideWhite.copy(alpha = 0.72f), radius = 4f, center = Offset(ax, ay))
+            for (target in plan.lobTargets) {
+                val tx = target.targetX
+                val ty = target.targetY
+                val blastR = target.blastRadius
+                val steps = 11
+                for (i in 1 until steps) {
+                    val t = i.toFloat() / steps.toFloat()
+                    val ax = px + (tx - px) * t
+                    val ay = py + (ty - py) * t - sin(t * PI.toFloat()) * 78f
+                    drawCircle(color = guideWhite.copy(alpha = 0.70f), radius = 3.8f, center = Offset(ax, ay))
+                }
+                drawCircle(color = baseColor.copy(alpha = 0.20f), radius = blastR, center = Offset(tx, ty))
+                drawCircle(color = guideWhite.copy(alpha = 0.84f), radius = blastR, center = Offset(tx, ty), style = Stroke(width = 3.2f))
+                drawCircle(color = baseColor.copy(alpha = 0.85f), radius = 8.5f, center = Offset(tx, ty))
+                if (target.isTerrainShaper) {
+                    drawRect(
+                        color = Color(0xFF2EE59D).copy(alpha = 0.55f),
+                        topLeft = Offset(tx - 38f, ty - 20f),
+                        size = Size(76f, 40f),
+                        style = Stroke(width = 2.5f)
+                    )
+                }
             }
-            // Landing target blast zone
-            drawCircle(color = baseColor.copy(alpha = 0.22f), radius = blastR, center = Offset(tx, ty))
-            drawCircle(color = guideWhite.copy(alpha = 0.85f), radius = blastR, center = Offset(tx, ty), style = Stroke(width = 3.5f))
-            drawCircle(color = baseColor.copy(alpha = 0.85f), radius = 10f, center = Offset(tx, ty))
-            if (traj == WeaponTrajectory.TERRAIN_SHAPER) {
-                // Show crystal barrier footprint preview
-                drawRect(
-                    color = Color(0xFF2EE59D).copy(alpha = 0.55f),
-                    topLeft = Offset(tx - 38f, ty - 20f),
-                    size = Size(76f, 40f),
-                    style = Stroke(width = 2.5f)
-                )
+            for (gt in plan.chanceGhostLobTargets) {
+                drawCircle(color = ghostAmber.copy(alpha = 0.34f), radius = gt.blastRadius, center = Offset(gt.targetX, gt.targetY), style = Stroke(width = 2f))
             }
         }
         WeaponTrajectory.CHARGE_BEAM -> {
             val ch = engine.chargeRatio.coerceIn(0f, 1f)
-            val beamLen = range * (0.68f + ch * 0.34f)
-            val ex = px + cos(angle) * beamLen
-            val ey = py + sin(angle) * beamLen
-            val outerW = (28f - ch * 14f).coerceAtLeast(10f)
-            drawLine(color = baseColor.copy(alpha = 0.20f + ch * 0.28f), start = Offset(px, py), end = Offset(ex, ey), strokeWidth = outerW, cap = StrokeCap.Round)
-            drawLine(color = guideWhite.copy(alpha = 0.55f + ch * 0.45f), start = Offset(px, py), end = Offset(ex, ey), strokeWidth = 3f + ch * 5f, cap = StrokeCap.Round)
-            // Charge progress ring right around player feet!
+            val outerW = (24f - ch * 11f).coerceAtLeast(10f)
+            for (ray in plan.mainRays) {
+                val ex = px + cos(ray.angleRad) * (ray.length * 0.80f)
+                val ey = py + sin(ray.angleRad) * (ray.length * 0.80f)
+                drawLine(color = baseColor.copy(alpha = 0.20f + ch * 0.28f), start = Offset(px, py), end = Offset(ex, ey), strokeWidth = outerW, cap = StrokeCap.Round)
+                drawLine(color = guideWhite.copy(alpha = 0.55f + ch * 0.45f), start = Offset(px, py), end = Offset(ex, ey), strokeWidth = 3f + ch * 4.5f, cap = StrokeCap.Round)
+            }
             drawArc(
                 color = if (ch >= 0.92f) Color(0xFFFFD166) else baseColor,
                 startAngle = -90f,
@@ -666,75 +762,75 @@ private fun DrawScope.drawAimTrajectoryPreview(engine: RoguelikeEngine) {
             )
         }
         WeaponTrajectory.CURVED_WAVE -> {
-            val isBoomerang = wpn.template.id == "wpn_neon_chakram"
-            val previewLen = range * 0.78f
-            val perpX = -sin(angle)
-            val perpY = cos(angle)
-            val steps = 16
-            for (i in 1..steps) {
-                val t = i.toFloat() / steps.toFloat()
-                if (isBoomerang) {
-                    val bend = sin(t * PI.toFloat()) * 78f
-                    val ox = px + cos(angle) * (previewLen * t) + perpX * bend
-                    val oy = py + sin(angle) * (previewLen * t) + perpY * bend
-                    val rx = px + cos(angle) * (previewLen * t) - perpX * (bend * 0.55f)
-                    val ry = py + sin(angle) * (previewLen * t) - perpY * (bend * 0.55f)
-                    drawCircle(color = baseColor.copy(alpha = 0.72f), radius = 4.5f, center = Offset(ox, oy))
-                    drawCircle(color = guideWhite.copy(alpha = 0.45f), radius = 3.2f, center = Offset(rx, ry))
-                } else {
-                    val wave1 = sin(t * 10f) * 28f
-                    val wave2 = sin(t * 10f + PI.toFloat()) * 28f
-                    val x1 = px + cos(angle) * (previewLen * t) + perpX * wave1
-                    val y1 = py + sin(angle) * (previewLen * t) + perpY * wave1
-                    val x2 = px + cos(angle) * (previewLen * t) + perpX * wave2
-                    val y2 = py + sin(angle) * (previewLen * t) + perpY * wave2
-                    drawCircle(color = baseColor.copy(alpha = 0.75f), radius = 4f, center = Offset(x1, y1))
-                    drawCircle(color = guideWhite.copy(alpha = 0.55f), radius = 3.5f, center = Offset(x2, y2))
-                }
+            for (ray in plan.mainRays) {
+                drawCurvedRay(ray, if (ray.isBoomerang) baseColor else guideWhite, isDashedGhost = false)
             }
         }
-        WeaponTrajectory.HOMING_SEEKER -> {
-            val previewLen = range * 0.68f
-            val ex = px + cos(angle) * previewLen
-            val ey = py + sin(angle) * previewLen
-            drawLine(color = baseColor.copy(alpha = 0.22f), start = Offset(px, py), end = Offset(ex, ey), strokeWidth = 26f, cap = StrokeCap.Round)
-            // Highlight nearest lock-on enemy within cone!
-            var lockedX = ex
-            var lockedY = ey
-            var bestScore = Float.MAX_VALUE
-            for (e in engine.enemies) {
-                val d = hypot(e.x - px, e.y - py)
-                if (d < range * 1.1f) {
-                    val a = atan2(e.y - py, e.x - px)
-                    var diff = a - angle
-                    while (diff > PI) diff -= (2 * PI).toFloat()
-                    while (diff < -PI) diff += (2 * PI).toFloat()
-                    if (abs(diff) < 0.75f && d < bestScore) {
-                        bestScore = d
-                        lockedX = e.x
-                        lockedY = e.y
+        WeaponTrajectory.STRAIGHT_RAPID, WeaponTrajectory.SPREAD_FAN, WeaponTrajectory.HOMING_SEEKER -> {
+            val previewR = (plan.effectiveRange * 0.72f).coerceAtLeast(180f)
+            if (plan.mainRays.size >= 2) {
+                val minDeg = Math.toDegrees(plan.mainRays.first().angleRad.toDouble()).toFloat()
+                val maxDeg = Math.toDegrees(plan.mainRays.last().angleRad.toDouble()).toFloat()
+                val sweep = (maxDeg - minDeg).coerceAtLeast(8f)
+                drawArc(
+                    color = baseColor.copy(alpha = 0.14f),
+                    startAngle = minDeg - 2f,
+                    sweepAngle = sweep + 4f,
+                    useCenter = true,
+                    topLeft = Offset(px - previewR, py - previewR),
+                    size = Size(previewR * 2f, previewR * 2f)
+                )
+            }
+            for (ray in plan.mainRays) {
+                when {
+                    ray.isHoming -> drawHomingRay(ray, guideWhite, isDashedGhost = false)
+                    ray.bounces > 0 -> drawRicochetBouncePreview(px, py, ray.angleRad, ray.length * 0.85f, guideWhite, 0.72f, 2.8f)
+                    else -> {
+                        val len = ray.length * 0.72f
+                        val ex = px + cos(ray.angleRad) * len
+                        val ey = py + sin(ray.angleRad) * len
+                        if (plan.mainRays.size == 1) {
+                            drawLine(color = baseColor.copy(alpha = 0.22f), start = Offset(px + cos(ray.angleRad) * 24f, py + sin(ray.angleRad) * 24f), end = Offset(ex, ey), strokeWidth = 20f, cap = StrokeCap.Round)
+                        }
+                        drawLine(color = guideWhite.copy(alpha = 0.68f), start = Offset(px + cos(ray.angleRad) * 24f, py + sin(ray.angleRad) * 24f), end = Offset(ex, ey), strokeWidth = 2.8f, cap = StrokeCap.Round)
+                        drawCircle(color = guideWhite.copy(alpha = 0.86f), radius = 5.5f, center = Offset(ex, ey))
                     }
                 }
             }
-            val steps = 10
-            val ctrlX = px + cos(angle) * (previewLen * 0.45f)
-            val ctrlY = py + sin(angle) * (previewLen * 0.45f)
-            for (i in 1..steps) {
-                val t = i.toFloat() / steps.toFloat()
-                val inv = 1f - t
-                val bx = inv * inv * px + 2 * inv * t * ctrlX + t * t * lockedX
-                val by = inv * inv * py + 2 * inv * t * ctrlY + t * t * lockedY
-                drawCircle(color = guideWhite.copy(alpha = 0.75f), radius = 3.8f, center = Offset(bx, by))
-            }
-            drawCircle(color = baseColor.copy(alpha = 0.85f), radius = 22f, center = Offset(lockedX, lockedY), style = Stroke(width = 3f))
         }
-        WeaponTrajectory.STRAIGHT_RAPID -> {
-            val previewLen = range * 0.72f
-            val ex = px + cos(angle) * previewLen
-            val ey = py + sin(angle) * previewLen
-            drawLine(color = baseColor.copy(alpha = 0.22f), start = Offset(px + cos(angle) * 24f, py + sin(angle) * 24f), end = Offset(ex, ey), strokeWidth = 22f, cap = StrokeCap.Round)
-            drawLine(color = guideWhite.copy(alpha = 0.72f), start = Offset(px + cos(angle) * 24f, py + sin(angle) * 24f), end = Offset(ex, ey), strokeWidth = 3f, cap = StrokeCap.Round)
-            drawCircle(color = guideWhite.copy(alpha = 0.88f), radius = 7f, center = Offset(ex, ey))
+    }
+
+    // Secondary guaranteed bonus projectiles (awakening waves, Lumina finisher, periodic homing missiles, Supreme rift waves)
+    for (sRay in plan.secondaryRays) {
+        when {
+            sRay.isHoming -> drawHomingRay(sRay, ghostAmber, isDashedGhost = true)
+            sRay.isBoomerang || sRay.waveAmplitude > 0f -> drawCurvedRay(sRay, ghostAmber, isDashedGhost = true)
+            else -> {
+                val len = sRay.length * 0.68f
+                val ex = px + cos(sRay.angleRad) * len
+                val ey = py + sin(sRay.angleRad) * len
+                for (k in 1..8) {
+                    val f = k / 8f
+                    drawCircle(color = ghostAmber.copy(alpha = 0.58f), radius = 3.2f, center = Offset(px + (ex - px) * f, py + (ey - py) * f))
+                }
+            }
+        }
+    }
+
+    // Fractional multishot chance indicator (subtle translucent amber dashed preview)
+    for (gRay in plan.chanceGhostRays) {
+        when {
+            gRay.isHoming -> drawHomingRay(gRay, ghostAmber, isDashedGhost = true)
+            gRay.isBoomerang || gRay.waveAmplitude > 0f -> drawCurvedRay(gRay, ghostAmber, isDashedGhost = true)
+            else -> {
+                val len = gRay.length * 0.72f
+                val ex = px + cos(gRay.angleRad) * len
+                val ey = py + sin(gRay.angleRad) * len
+                for (k in 1..9) {
+                    val f = k / 9f
+                    drawCircle(color = ghostAmber.copy(alpha = 0.42f), radius = 2.6f, center = Offset(px + (ex - px) * f, py + (ey - py) * f))
+                }
+            }
         }
     }
 }
@@ -968,8 +1064,8 @@ private fun DrawScope.drawSingleProp(engine: RoguelikeEngine, prop: com.example.
                     }.copy(alpha = sin(pCycle * PI.toFloat()).coerceIn(0.2f, 1f))
                     drawRect(col, Offset(px - sz * 0.5f, py - sz * 0.5f), Size(sz, sz))
                 }
-                val signSub = prop.subtitle.ifBlank { route?.floorSummary ?: "??? 随机揭晓房间" }
-                drawPortalSign(prop.x, prop.y - 72f, route?.shortTag ?: prop.label, signSub, primaryColor.toArgbInt(), isBossPortal = false)
+                val signSub = prop.subtitle.ifBlank { route.floorSummary }
+                drawPortalSign(prop.x, prop.y - 72f, route.shortTag, signSub, primaryColor.toArgbInt(), isBossPortal = false)
             } else {
                 val portalBmp = PixelSpriteAtlas.portalSprite(portalFrame)
                 drawCircle(
@@ -2193,31 +2289,50 @@ private fun DrawScope.drawSlashArcs(engine: RoguelikeEngine) {
         val rad = s.radius * expand
         val deg = Math.toDegrees(s.angle.toDouble()).toFloat()
         val c = Color(s.colorHex)
+        val sweep = when (s.styleTag) {
+            3 -> 164f
+            4 -> 156f
+            else -> 136f
+        }
+        val outerColor = if (s.styleTag == 4) Color(0xFFFFE066) else if (s.styleTag == 2) Color(0xFFFF9F43) else c
         // Outer glow rim
         drawArc(
-            color = c.copy(alpha = alpha * 0.42f),
-            startAngle = deg - 74f,
-            sweepAngle = 148f,
+            color = outerColor.copy(alpha = alpha * 0.45f),
+            startAngle = deg - (sweep * 0.54f),
+            sweepAngle = sweep * 1.08f,
             useCenter = false,
             topLeft = Offset(s.x - rad * 1.06f, s.y - rad * 1.06f),
             size = Size(rad * 2.12f, rad * 2.12f),
-            style = Stroke(width = 28f * alpha, cap = StrokeCap.Round)
+            style = Stroke(width = (if (s.styleTag == 4) 34f else 28f) * alpha, cap = StrokeCap.Round)
         )
         // Main vibrant anime crescent blade trail
         drawArc(
             color = c.copy(alpha = alpha * 0.92f),
-            startAngle = deg - 68f,
-            sweepAngle = 136f,
+            startAngle = deg - (sweep * 0.5f),
+            sweepAngle = sweep,
             useCenter = false,
             topLeft = Offset(s.x - rad, s.y - rad),
             size = Size(rad * 2f, rad * 2f),
             style = Stroke(width = 18f * alpha, cap = StrokeCap.Round)
         )
+        // Secondary prism / blood double-edge arc
+        if (s.styleTag == 3 || s.styleTag == 4) {
+            val edgeCol = if (s.styleTag == 4) Color(0xFF00F0FF) else Color(0xFFFFD166)
+            drawArc(
+                color = edgeCol.copy(alpha = alpha * 0.85f),
+                startAngle = deg - (sweep * 0.44f),
+                sweepAngle = sweep * 0.88f,
+                useCenter = false,
+                topLeft = Offset(s.x - rad * 0.82f, s.y - rad * 0.82f),
+                size = Size(rad * 1.64f, rad * 1.64f),
+                style = Stroke(width = 5.5f * alpha, cap = StrokeCap.Round)
+            )
+        }
         // Blazing white-hot edge core
         drawArc(
             color = Color.White.copy(alpha = alpha * 0.95f),
-            startAngle = deg - 58f,
-            sweepAngle = 116f,
+            startAngle = deg - (sweep * 0.42f),
+            sweepAngle = sweep * 0.84f,
             useCenter = false,
             topLeft = Offset(s.x - rad * 0.95f, s.y - rad * 0.95f),
             size = Size(rad * 1.90f, rad * 1.90f),
@@ -2297,12 +2412,24 @@ private fun DrawScope.drawProjectiles(
             if (p.x < viewLeft || p.x > viewRight || p.y < viewTop || p.y > viewBottom) continue
         }
         val c = Color(p.colorHex)
-        val sprite = PixelSpriteAtlas.bulletSprite(p.visualKind)
+        val sprite = PixelSpriteAtlas.bulletSprite(
+            p.visualKind,
+            if (p.fromPlayer) p.colorHex else 0,
+            p.accentColorHex
+        )
         val spinAlways = when (p.visualKind) {
             BulletVisualKind.SHURIKEN_STAR,
             BulletVisualKind.NEON_CHAKRAM,
+            BulletVisualKind.SOLAR_SAW_WHEEL,
+            BulletVisualKind.REAPER_SCYTHE_DISC,
+            BulletVisualKind.CROSS_SLASH_X,
             BulletVisualKind.ARCANE_STAR,
+            BulletVisualKind.RUNE_SIGIL_HEX,
+            BulletVisualKind.CELESTIAL_GLYPH_RING,
+            BulletVisualKind.VOID_SINGULARITY_CORE,
+            BulletVisualKind.SUPREME_SOLAR_FLARE,
             BulletVisualKind.MORTAR_SHELL,
+            BulletVisualKind.METEOR_COMET,
             BulletVisualKind.CRYSTAL_ORB,
             BulletVisualKind.ENEMY_FIRE_BOMB,
             BulletVisualKind.BOSS_VOID_STAR -> true
@@ -2338,7 +2465,22 @@ private fun DrawScope.drawProjectiles(
             val tailX = p.x - p.vx * 0.045f
             val tailY = p.y - p.vy * 0.045f
             drawLine(color = c.copy(alpha = 0.50f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 2.4f, cap = StrokeCap.Round)
+            if (p.visualKind == BulletVisualKind.PRISM_DIAMOND_BEAM || p.visualKind == BulletVisualKind.SUPREME_SOLAR_FLARE || p.visualKind == BulletVisualKind.HARP_NOTE_LANCE) {
+                drawLine(color = Color(p.accentColorHex).copy(alpha = 0.72f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 1.45f, cap = StrokeCap.Round)
+            }
             drawLine(color = Color.White, start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 0.85f, cap = StrokeCap.Round)
+        } else if (!powerSaveMode && p.visualKind == BulletVisualKind.LIGHTNING_SPEAR) {
+            val tailX = p.x - p.vx * 0.042f
+            val tailY = p.y - p.vy * 0.042f
+            val mx = (p.x + tailX) * 0.5f + sin(t * 48f + p.x) * 6f
+            val my = (p.y + tailY) * 0.5f + cos(t * 48f + p.y) * 6f
+            drawLine(color = Color(p.accentColorHex).copy(alpha = 0.85f), start = Offset(tailX, tailY), end = Offset(mx, my), strokeWidth = 3f, cap = StrokeCap.Round)
+            drawLine(color = Color.White.copy(alpha = 0.90f), start = Offset(mx, my), end = Offset(p.x, p.y), strokeWidth = 2.4f, cap = StrokeCap.Round)
+        } else if (!powerSaveMode && (p.visualKind == BulletVisualKind.SUPREME_PRISM_BLADE || p.visualKind == BulletVisualKind.SUPREME_SOLAR_FLARE)) {
+            val tailX = p.x - p.vx * 0.042f
+            val tailY = p.y - p.vy * 0.042f
+            drawLine(color = Color(0xFFFFE066).copy(alpha = 0.55f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 1.9f, cap = StrokeCap.Round)
+            drawLine(color = c.copy(alpha = 0.72f), start = Offset(tailX, tailY), end = Offset(p.x, p.y), strokeWidth = p.radius * 1.05f, cap = StrokeCap.Round)
         } else if (!powerSaveMode && (p.fromPlayer || (abs(p.vx) + abs(p.vy)) > 320f)) {
             val tailX = p.x - p.vx * 0.024f
             val tailY = p.y - p.vy * 0.024f

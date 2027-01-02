@@ -1414,7 +1414,7 @@ class MainViewModel(
                 mode = summary.mode.cloudValue,
                 endlessFloor = summary.floorReached.toLong().coerceIn(1L, 9999L),
                 score = summary.score.coerceIn(0L, 1_000_000_000L),
-                kills = summary.kills.toLong().coerceIn(0L, 10_000_000L)
+                kills = summary.kills.coerceIn(0L, 10_000_000L)
             )
         }
     }

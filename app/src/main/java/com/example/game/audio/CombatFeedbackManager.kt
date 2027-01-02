@@ -46,6 +46,7 @@ interface CombatFeedbackListener {
  *   cutoff when the player stops firing.
  * - Includes rich harmonic UI SFX for forging, upgrading, affix rerolling, mystery boxes, and unlocks.
  */
+@Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
 class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
     private val appContext = context.applicationContext
     private val sampleRate = 22050
@@ -503,7 +504,7 @@ class CombatFeedbackManager(context: Context) : CombatFeedbackListener {
                         }
                     }
 
-                    val activeTrack = track ?: continue
+                    val activeTrack = track
                     val isCurrentlyPlaying = runCatching {
                         activeTrack.playState == AudioTrack.PLAYSTATE_PLAYING
                     }.getOrDefault(false)

@@ -184,6 +184,7 @@ class RoguelikeEngine(
     var relicBossDmgBonus = 0f
     var relicSkillDmgBonus = 0f
     var relicMultishotChance = 0f
+    var nextRelicMultishotBonus = 0
     var relicPierceAllChance = 0f
     var relicCritShieldRegen = 0
     var relicCritManaRegen = 0
@@ -534,6 +535,13 @@ class RoguelikeEngine(
         relicCritBonus += eventCritBonus
         relicFireRateBonus += eventFireRateBonus
         relicEnergyRegenBonus += eventEnergyRegenBonus
+        if (ownedRelics.any { it.effect == RelicEffectType.REVIVE_WARD || it.secondaryEffect == RelicEffectType.REVIVE_WARD }) {
+            relicReviveWardCharges = ownedRelics.sumOf { r ->
+                (if (r.effect == RelicEffectType.REVIVE_WARD) r.value.toInt() else 0) +
+                    (if (r.secondaryEffect == RelicEffectType.REVIVE_WARD) r.secondaryValue.toInt() else 0)
+            }.coerceAtLeast(1)
+        }
+        rerollNextMultishotBonus()
         usedPropKinds.clear()
         usedPropKinds.addAll(s.usedPropKinds)
 
@@ -1531,7 +1539,10 @@ class RoguelikeEngine(
             RelicEffectType.DAMAGE_REDUCTION_UP -> relicDamageReductionBonus = (relicDamageReductionBonus + value).coerceAtMost(0.35f)
             RelicEffectType.BOSS_DMG_UP -> relicBossDmgBonus += value
             RelicEffectType.SKILL_DMG_UP -> relicSkillDmgBonus += value
-            RelicEffectType.MULTISHOT_CHANCE -> relicMultishotChance = (relicMultishotChance + value).coerceAtMost(0.85f)
+            RelicEffectType.MULTISHOT_CHANCE -> {
+                relicMultishotChance = (relicMultishotChance + value).coerceAtMost(2.0f)
+                rerollNextMultishotBonus()
+            }
             RelicEffectType.PIERCE_ALL_CHANCE -> relicPierceAllChance = (relicPierceAllChance + value).coerceAtMost(0.85f)
             RelicEffectType.CRIT_SHIELD_REGEN -> relicCritShieldRegen += value.toInt()
             RelicEffectType.CRIT_MANA_REGEN -> relicCritManaRegen += value.toInt()
@@ -2860,6 +2871,259 @@ class RoguelikeEngine(
         }
     }
 
+    private fun rerollNextMultishotBonus() {
+        val guaranteed = relicMultishotChance.toInt().coerceAtLeast(0)
+        val frac = (relicMultishotChance - guaranteed).coerceIn(0f, 0.999f)
+        nextRelicMultishotBonus = guaranteed + if (frac > 0f && rng.nextFloat() < frac) 1 else 0
+    }
+
+    fun isBoomerangWeapon(tpl: com.example.game.catalog.WeaponTemplate): Boolean =
+        tpl.id == "wpn_neon_chakram" || tpl.name.contains("轮")
+
+    fun computeEffectiveSpreadRad(wpn: WeaponInstance, totalCount: Int): Float {
+        if (totalCount <= 1) return 0f
+        val baseDeg = wpn.template.spreadDeg
+        val extra = (totalCount - wpn.template.projectileCount).coerceAtLeast(0)
+        val deg = when {
+            baseDeg > 0.5f -> (baseDeg + extra * 5f).coerceAtMost(76f)
+            wpn.template.trajectory == WeaponTrajectory.CHARGE_BEAM -> ((totalCount - 1) * 6.5f).coerceIn(6.5f, 30f)
+            else -> ((totalCount - 1) * 8f).coerceIn(8f, 38f)
+        }
+        return Math.toRadians(deg.toDouble()).toFloat()
+    }
+
+    /**
+     * Canonical single source of truth shared by BOTH live floor aim preview rendering
+     * (`drawAimTrajectoryPreview`) and actual weapon firing (`fireActiveWeapon`).
+     */
+    fun computeAimTrajectoryPlan(
+        aimAngle: Float = playerAimAngle,
+        distRatio: Float = if (aimStickDistance > 0.15f) aimStickDistance else 0.72f,
+        chargeAmt: Float = chargeRatio
+    ): AimTrajectoryPlan {
+        val wpn = activeWeapon
+        val tpl = wpn.template
+        val traj = tpl.trajectory
+        val overdrive = isOverdriveSkillActive()
+        val awakeBranch = if (wpn.isSignature) wpn.awakeningBranch else 0
+        val sigHero = tpl.signatureHeroId
+        val luminaFastAwake = sigHero == "lumina" && awakeBranch == 1
+        val novaSplitAwake = sigHero == "nova" && awakeBranch == 1
+        val iceyaTwinAwake = sigHero == "iceya" && awakeBranch == 1
+        val lilithStormAwake = sigHero == "lilith" && awakeBranch == 1
+        val kurohaFanAwake = sigHero == "kuroha" && awakeBranch == 1
+        val seraphFastAwake = sigHero == "seraphina" && awakeBranch == 1
+        val isLuminaPistols = sigHero == "lumina"
+        val isIceyaKatana = sigHero == "iceya"
+        val isLilithScythe = sigHero == "lilith"
+        val isSeraphLance = sigHero == "seraphina"
+        val isNovaStaff = sigHero == "nova"
+        val isKurohaKunai = sigHero == "kuroha"
+        val isBoomerang = isBoomerangWeapon(tpl)
+        val supremePassive = tpl.supremePassive
+
+        val guaranteedRelic = relicMultishotChance.toInt().coerceAtLeast(0)
+        val fracRelic = (relicMultishotChance - guaranteedRelic).coerceIn(0f, 0.999f)
+        val procRelicBonus = if (fracRelic > 0f && nextRelicMultishotBonus > guaranteedRelic) 1 else 0
+        val staticBonus = (if (overdrive || isSkillActiveById("sk_lumina_ammo_overdrive")) 1 else 0) +
+            (if (luminaFastAwake) 1 else 0) +
+            (if (novaSplitAwake) 2 else 0) +
+            (if (kurohaFanAwake) 2 else 0)
+        val guaranteedCount = (wpn.effectiveProjectileCount + guaranteedRelic + staticBonus).coerceAtLeast(1)
+        val actualCount = (guaranteedCount + procRelicBonus).coerceAtLeast(1)
+        val hasChanceGhostShot = fracRelic > 0f && procRelicBonus == 0
+
+        val effectiveRange = tpl.range * (1f + relicBulletSpeedBonus)
+        val effectiveSpreadRad = computeEffectiveSpreadRad(wpn, actualCount)
+        val baseArcRadius = if (tpl.type == WeaponType.SCYTHE) 128f else 106f
+        val meleeArcRadius = baseArcRadius * (1f + relicBulletSpeedBonus * 0.5f) * (if (lilithStormAwake) 1.35f else 1f)
+        val hasRicochet = WeaponAffix.RICOCHET in wpn.affixes
+        val bounceCount = when {
+            traj == WeaponTrajectory.MELEE_CLEAVE || traj == WeaponTrajectory.LOB_THROW || traj == WeaponTrajectory.TERRAIN_SHAPER || traj == WeaponTrajectory.CURVED_WAVE -> 0
+            else -> max(if (isKurohaKunai && kurohaFanAwake) 1 else 0, if (hasRicochet) 1 else 0)
+        }
+        val autoHoming = traj == WeaponTrajectory.HOMING_SEEKER || novaSplitAwake || isNovaStaff || WeaponAffix.HOMING in wpn.affixes
+        val waveAmp = if (isBoomerang) 125f else if (isNovaStaff) 190f else 280f
+        val rayLen = when (traj) {
+            WeaponTrajectory.CHARGE_BEAM -> effectiveRange * (0.85f + chargeAmt.coerceIn(0f, 1f) * 0.35f)
+            else -> effectiveRange
+        }
+
+        val mainRays = ArrayList<AimRaySpec>(actualCount)
+        val secondaryRays = ArrayList<AimRaySpec>()
+        val chanceGhostRays = ArrayList<AimRaySpec>()
+        val lobTargets = ArrayList<AimLobTargetSpec>()
+        val chanceGhostLobTargets = ArrayList<AimLobTargetSpec>()
+
+        fun buildLobTarget(angle: Float, dist: Float, blastR: Float, isTerrain: Boolean, isGhost: Boolean): AimLobTargetSpec {
+            val pad = if (isTerrain) 36f else 24f
+            val tx = (playerX + cos(angle) * dist).coerceIn(wallThickness + pad, worldWidth - wallThickness - pad)
+            val ty = (playerY + sin(angle) * dist).coerceIn(wallThickness + pad, worldHeight - wallThickness - pad)
+            return AimLobTargetSpec(tx, ty, blastR, isTerrain, isGhost)
+        }
+
+        when {
+            isLilithScythe -> {
+                val scytheSpread = computeEffectiveSpreadRad(wpn, actualCount)
+                for (i in 0 until actualCount) {
+                    val off = if (actualCount <= 1) 0f else (i.toFloat() / (actualCount - 1).toFloat() - 0.5f) * scytheSpread
+                    mainRays.add(
+                        AimRaySpec(
+                            angleRad = aimAngle + off,
+                            length = 420f,
+                            waveAmplitude = 105f,
+                            isBoomerang = true
+                        )
+                    )
+                }
+                if (hasChanceGhostShot) {
+                    val gSpread = computeEffectiveSpreadRad(wpn, actualCount + 1)
+                    chanceGhostRays.add(
+                        AimRaySpec(
+                            angleRad = aimAngle + gSpread * 0.5f,
+                            length = 420f,
+                            waveAmplitude = 105f,
+                            isBoomerang = true,
+                            isChanceGhost = true
+                        )
+                    )
+                }
+            }
+            traj == WeaponTrajectory.MELEE_CLEAVE -> {
+                if (isIceyaKatana && iceyaComboStep == 2) {
+                    val iaidoCount = max(2, actualCount)
+                    val iaidoSpread = max(0.28f, computeEffectiveSpreadRad(wpn, iaidoCount))
+                    for (i in 0 until iaidoCount) {
+                        val off = (i.toFloat() / (iaidoCount - 1).toFloat() - 0.5f) * iaidoSpread
+                        mainRays.add(AimRaySpec(aimAngle + off, 520f))
+                    }
+                }
+                if (iceyaTwinAwake) {
+                    for (side in floatArrayOf(-0.18f, 0.18f)) {
+                        secondaryRays.add(AimRaySpec(aimAngle + side, 425f, isBonusSecondary = true))
+                    }
+                }
+                if (supremePassive == SupremeWeaponPassive.DIMENSIONAL_RIFT_SLASH) {
+                    for (side in floatArrayOf(-0.22f, 0.22f)) {
+                        secondaryRays.add(AimRaySpec(aimAngle + side, 585f, isBonusSecondary = true))
+                    }
+                }
+            }
+            traj == WeaponTrajectory.LOB_THROW || traj == WeaponTrajectory.TERRAIN_SHAPER -> {
+                val isTerrain = traj == WeaponTrajectory.TERRAIN_SHAPER
+                val maxTargets = if (isTerrain) 3 else 4
+                val n = actualCount.coerceAtMost(maxTargets)
+                val throwDist = (effectiveRange * distRatio.coerceIn(if (isTerrain) 0.30f else 0.28f, 1.0f))
+                    .coerceIn(if (isTerrain) 120f else 130f, effectiveRange)
+                val blastR = if (isTerrain) 104f else 110f
+                val lobSpread = if (n <= 1) 0f else computeEffectiveSpreadRad(wpn, n).coerceAtLeast((n - 1) * 0.14f)
+                for (i in 0 until n) {
+                    val off = if (n <= 1) 0f else (i.toFloat() / (n - 1).toFloat() - 0.5f) * lobSpread
+                    lobTargets.add(buildLobTarget(aimAngle + off, throwDist, blastR, isTerrain, isGhost = false))
+                }
+                if (hasChanceGhostShot && n < maxTargets) {
+                    val gSpread = computeEffectiveSpreadRad(wpn, n + 1).coerceAtLeast(n * 0.14f)
+                    chanceGhostLobTargets.add(buildLobTarget(aimAngle + gSpread * 0.5f, throwDist, blastR, isTerrain, isGhost = true))
+                }
+            }
+            traj == WeaponTrajectory.CURVED_WAVE -> {
+                for (i in 0 until actualCount) {
+                    val off = if (actualCount <= 1) 0f else (i.toFloat() / (actualCount - 1).toFloat() - 0.5f) * effectiveSpreadRad
+                    mainRays.add(
+                        AimRaySpec(
+                            angleRad = aimAngle + off,
+                            length = if (isBoomerang) 440f else rayLen,
+                            wavePhase = if (i % 2 == 0) 0f else PI.toFloat(),
+                            waveAmplitude = waveAmp,
+                            isBoomerang = isBoomerang,
+                            isHoming = !isBoomerang && autoHoming
+                        )
+                    )
+                }
+                if (hasChanceGhostShot) {
+                    val gSpread = computeEffectiveSpreadRad(wpn, actualCount + 1)
+                    chanceGhostRays.add(
+                        AimRaySpec(
+                            angleRad = aimAngle + gSpread * 0.5f,
+                            length = if (isBoomerang) 440f else rayLen,
+                            wavePhase = if (actualCount % 2 == 0) 0f else PI.toFloat(),
+                            waveAmplitude = waveAmp,
+                            isBoomerang = isBoomerang,
+                            isHoming = !isBoomerang && autoHoming,
+                            isChanceGhost = true
+                        )
+                    )
+                }
+            }
+            else -> {
+                for (i in 0 until actualCount) {
+                    val off = if (actualCount <= 1) 0f else (i.toFloat() / (actualCount - 1).toFloat() - 0.5f) * effectiveSpreadRad
+                    mainRays.add(
+                        AimRaySpec(
+                            angleRad = aimAngle + off,
+                            length = rayLen,
+                            isHoming = autoHoming && !(isKurohaKunai && kurohaFanAwake),
+                            bounces = bounceCount
+                        )
+                    )
+                }
+                if (hasChanceGhostShot) {
+                    val gSpread = computeEffectiveSpreadRad(wpn, actualCount + 1)
+                    chanceGhostRays.add(
+                        AimRaySpec(
+                            angleRad = aimAngle + gSpread * 0.5f,
+                            length = rayLen,
+                            isHoming = autoHoming && !(isKurohaKunai && kurohaFanAwake),
+                            isChanceGhost = true,
+                            bounces = bounceCount
+                        )
+                    )
+                }
+            }
+        }
+
+        // Secondary bonus rays (charged notes, supreme missiles, periodic homing missiles, Lumina finisher)
+        if (traj == WeaponTrajectory.CHARGE_BEAM && isSeraphLance && seraphFastAwake && chargeAmt >= 0.85f) {
+            for (side in floatArrayOf(-0.28f, 0.28f)) {
+                secondaryRays.add(AimRaySpec(aimAngle + side, 520f, isHoming = true, isBonusSecondary = true))
+            }
+        }
+        val luminaFinisherInterval = if (luminaFastAwake) 4 else 6
+        if (isLuminaPistols && (luminaShotCycle + 1) % luminaFinisherInterval == 0) {
+            secondaryRays.add(AimRaySpec(aimAngle, 520f, isHoming = true, isBonusSecondary = true))
+        }
+        if (supremePassive == SupremeWeaponPassive.INFINITE_NOVA_VOLLEY) {
+            for (side in floatArrayOf(-0.32f, 0.32f)) {
+                secondaryRays.add(AimRaySpec(aimAngle + side, 540f, isHoming = true, isBonusSecondary = true))
+            }
+        }
+        if (isLuminaPistols && awakeBranch == 2 && (attackShotsCounter + 1) % 2 == 0) {
+            secondaryRays.add(AimRaySpec(aimAngle, 520f, isHoming = true, isBonusSecondary = true))
+        }
+        if (relicPeriodicHomingTier > 0 && (attackShotsCounter + 1) % 3 == 0) {
+            repeat(relicPeriodicHomingTier.coerceAtMost(3)) { mIdx ->
+                val off = if (mIdx % 2 == 0) 0.45f else -0.45f
+                secondaryRays.add(AimRaySpec(aimAngle + off, 500f, isHoming = true, isBonusSecondary = true))
+            }
+        }
+
+        return AimTrajectoryPlan(
+            trajectory = traj,
+            mainCount = actualCount,
+            guaranteedCount = guaranteedCount,
+            hasChanceGhostShot = hasChanceGhostShot,
+            effectiveRange = effectiveRange,
+            effectiveSpreadRad = effectiveSpreadRad,
+            meleeArcRadius = meleeArcRadius,
+            meleeIs360 = isLilithScythe,
+            mainRays = mainRays,
+            secondaryRays = secondaryRays,
+            chanceGhostRays = chanceGhostRays,
+            lobTargets = lobTargets,
+            chanceGhostLobTargets = chanceGhostLobTargets
+        )
+    }
+
     private fun fireActiveWeapon(
         overrideAngle: Float = playerAimAngle,
         distRatio: Float = 0.72f,
@@ -2898,11 +3162,12 @@ class RoguelikeEngine(
         }
         energy -= cost
 
+        // Snapshot canonical trajectory plan BEFORE incrementing shot counters so preview == fired shot 1:1
+        val plan = computeAimTrajectoryPlan(overrideAngle, distRatio, chargeAmt)
         val awakeBranch = if (wpn.isSignature) wpn.awakeningBranch else 0
         val sigHero = wpn.template.signatureHeroId
         val supremePassive = wpn.template.supremePassive
         val luminaFastAwake = sigHero == "lumina" && awakeBranch == 1
-        val novaSplitAwake = sigHero == "nova" && awakeBranch == 1
         val iceyaTwinAwake = sigHero == "iceya" && awakeBranch == 1
         val iceyaArmorAwake = sigHero == "iceya" && awakeBranch == 2
         val lilithStormAwake = sigHero == "lilith" && awakeBranch == 1
@@ -2934,14 +3199,6 @@ class RoguelikeEngine(
             ).coerceAtLeast(0.5f)
         fireCooldown = (wpn.effectiveFireInterval / rateMult).coerceAtLeast(0.085f)
 
-        val bonusRelicShot = if (relicMultishotChance > 0f && rng.nextFloat() < relicMultishotChance) 1 else 0
-        val count = wpn.effectiveProjectileCount +
-            bonusRelicShot +
-            (if (overdrive || isSkillActiveById("sk_lumina_ammo_overdrive")) 1 else 0) +
-            (if (luminaFastAwake) 1 else 0) +
-            (if (novaSplitAwake) 2 else 0) +
-            (if (kurohaFanAwake) 2 else 0)
-        val spreadRad = Math.toRadians(wpn.template.spreadDeg.toDouble()).toFloat()
         val isSeraphLance = sigHero == "seraphina"
         val isSeraphCharged = isSeraphLance && chargeAmt >= 0.85f
         val chargeDmgScale = when {
@@ -2958,6 +3215,13 @@ class RoguelikeEngine(
         val isMelee = traj == WeaponTrajectory.MELEE_CLEAVE
         val isIceyaKatana = sigHero == "iceya"
         val isLilithScythe = sigHero == "lilith"
+        val slashStyleTag = when {
+            wpn.template.baseRarity == WeaponRarity.SUPREME -> 4
+            isLilithScythe || wpn.template.id == "wpn_blood_greatsword" -> 3
+            wpn.template.bulletVisual == BulletVisualKind.FLAME_CRESCENT -> 2
+            wpn.template.bulletVisual == BulletVisualKind.FROST_PETAL_WAVE -> 1
+            else -> 0
+        }
         var iceyaIaidoTriggered = false
 
         // Tactile recoil & directional camera punch on every attack
@@ -2982,13 +3246,12 @@ class RoguelikeEngine(
         if (isMelee) {
             swingFlip = !swingFlip
             meleeSwingTimer = 0.14f
-            val baseArcRadius = if (wpn.template.type == WeaponType.SCYTHE) 128f else 106f
-            val arcRadius = baseArcRadius * (1f + relicBulletSpeedBonus * 0.5f) * (if (lilithStormAwake) 1.35f else 1f)
+            val arcRadius = plan.meleeArcRadius
             if (isLilithScythe) {
-                slashArcs.add(SlashArc(playerX, playerY, playerAimAngle, arcRadius * 1.15f, 0xFFFF2E63.toInt(), 0.24f, 0.24f))
-                slashArcs.add(SlashArc(playerX, playerY, playerAimAngle + PI.toFloat(), arcRadius * 1.15f, 0xFFFF4D6D.toInt(), 0.24f, 0.24f))
+                slashArcs.add(SlashArc(playerX, playerY, playerAimAngle, arcRadius * 1.15f, 0xFFFF2E63.toInt(), 0.24f, 0.24f, slashStyleTag))
+                slashArcs.add(SlashArc(playerX, playerY, playerAimAngle + PI.toFloat(), arcRadius * 1.15f, 0xFFFF4D6D.toInt(), 0.24f, 0.24f, slashStyleTag))
             } else {
-                slashArcs.add(SlashArc(playerX, playerY, playerAimAngle, arcRadius, wpn.template.colorHex, 0.18f, 0.18f))
+                slashArcs.add(SlashArc(playerX, playerY, playerAimAngle, arcRadius, wpn.template.colorHex, 0.18f, 0.18f, slashStyleTag))
             }
             val parryR = if (isLilithScythe) arcRadius * 1.15f else arcRadius
             val sliced = projectiles.filter { p -> !p.fromPlayer && p.motionKind != ProjectileMotionKind.LOB_ARC && hypot(p.x - playerX, p.y - playerY) < parryR }
@@ -3021,26 +3284,30 @@ class RoguelikeEngine(
                         playerX = lungeX
                         playerY = lungeY
                     }
-                    slashArcs.add(SlashArc(playerX, playerY, playerAimAngle + 0.35f, arcRadius * 1.28f, 0xFF67E8F9.toInt(), 0.28f, 0.28f))
-                    slashArcs.add(SlashArc(playerX, playerY, playerAimAngle - 0.35f, arcRadius * 1.28f, 0xFF00F0FF.toInt(), 0.28f, 0.28f))
+                    slashArcs.add(SlashArc(playerX, playerY, playerAimAngle + 0.35f, arcRadius * 1.28f, 0xFF67E8F9.toInt(), 0.28f, 0.28f, slashStyleTag))
+                    slashArcs.add(SlashArc(playerX, playerY, playerAimAngle - 0.35f, arcRadius * 1.28f, 0xFF00F0FF.toInt(), 0.28f, 0.28f, slashStyleTag))
                     val iaidoDmg = (dmgBase * 1.45f).toInt().coerceAtLeast(12)
-                    for (side in floatArrayOf(-0.14f, 0.14f)) {
-                        val wa = playerAimAngle + side
+                    val iaidoRays = if (plan.mainRays.isNotEmpty()) plan.mainRays else listOf(
+                        AimRaySpec(playerAimAngle - 0.14f, 520f),
+                        AimRaySpec(playerAimAngle + 0.14f, 520f)
+                    )
+                    for (ray in iaidoRays) {
                         projectiles.add(
                             Projectile(
-                                x = playerX + cos(wa) * 22f,
-                                y = playerY + sin(wa) * 22f,
-                                vx = cos(wa) * 860f,
-                                vy = sin(wa) * 860f,
+                                x = playerX + cos(ray.angleRad) * 22f,
+                                y = playerY + sin(ray.angleRad) * 22f,
+                                vx = cos(ray.angleRad) * 860f,
+                                vy = sin(ray.angleRad) * 860f,
                                 radius = 15f,
                                 damage = iaidoDmg,
                                 fromPlayer = true,
-                                colorHex = 0xFF67E8F9.toInt(),
+                                colorHex = wpn.template.colorHex,
                                 life = 0.62f,
                                 piercing = true,
                                 frost = true,
                                 crit = true,
-                                visualKind = BulletVisualKind.SWORD_WAVE
+                                visualKind = wpn.template.bulletVisual,
+                                accentColorHex = wpn.template.visualStyle.accentHex
                             )
                         )
                     }
@@ -3063,7 +3330,8 @@ class RoguelikeEngine(
                             life = 0.56f,
                             piercing = true,
                             frost = true,
-                            visualKind = BulletVisualKind.SWORD_WAVE
+                            visualKind = wpn.template.bulletVisual,
+                            accentColorHex = wpn.template.visualStyle.accentHex
                         )
                     )
                 }
@@ -3094,44 +3362,43 @@ class RoguelikeEngine(
         }
 
         val projSpeed = wpn.template.projectileSpeed * (1f + relicBulletSpeedBonus)
-        val effectiveRange = wpn.template.range * (1f + relicBulletSpeedBonus)
+        val effectiveRange = plan.effectiveRange
         when {
             isLilithScythe -> {
-                projectiles.add(
-                    Projectile(
-                        x = playerX + cos(playerAimAngle) * 24f,
-                        y = playerY + sin(playerAimAngle) * 24f,
-                        vx = cos(playerAimAngle) * 560f,
-                        vy = sin(playerAimAngle) * 560f,
-                        radius = 18f,
-                        damage = dmgBase,
-                        fromPlayer = true,
-                        colorHex = 0xFFFF2E63.toInt(),
-                        life = 1.05f,
-                        maxLife = 1.05f,
-                        piercing = true,
-                        vampiric = true,
-                        executioner = true,
-                        ignite = lilithStormAwake || WeaponAffix.IGNITE in wpn.affixes,
-                        motionKind = ProjectileMotionKind.BOOMERANG,
-                        waveAmplitude = 105f,
-                        visualKind = BulletVisualKind.BOSS_CRIMSON_BLADE,
-                        signatureTag = SignatureSpecialTag.LILITH_BOOMERANG_SCYTHE
+                for (ray in plan.mainRays) {
+                    projectiles.add(
+                        Projectile(
+                            x = playerX + cos(ray.angleRad) * 24f,
+                            y = playerY + sin(ray.angleRad) * 24f,
+                            vx = cos(ray.angleRad) * 560f,
+                            vy = sin(ray.angleRad) * 560f,
+                            radius = 18f,
+                            damage = dmgBase,
+                            fromPlayer = true,
+                            colorHex = wpn.template.colorHex,
+                            life = 1.05f,
+                            maxLife = 1.05f,
+                            piercing = true,
+                            vampiric = true,
+                            executioner = true,
+                            ignite = lilithStormAwake || WeaponAffix.IGNITE in wpn.affixes,
+                            motionKind = ProjectileMotionKind.BOOMERANG,
+                            waveAmplitude = ray.waveAmplitude.coerceAtLeast(105f),
+                            visualKind = wpn.template.bulletVisual,
+                            signatureTag = SignatureSpecialTag.LILITH_BOOMERANG_SCYTHE,
+                            accentColorHex = wpn.template.visualStyle.accentHex
+                        )
                     )
-                )
+                }
             }
             iceyaIaidoTriggered -> Unit
             traj == WeaponTrajectory.LOB_THROW -> {
-                // Parabolic wall-crossing mortar bomb!
-                val throwDist = (effectiveRange * distRatio.coerceIn(0.28f, 1.0f)).coerceIn(130f, effectiveRange)
-                val tx = (playerX + cos(playerAimAngle) * throwDist).coerceIn(wallThickness + 24f, worldWidth - wallThickness - 24f)
-                val ty = (playerY + sin(playerAimAngle) * throwDist).coerceIn(wallThickness + 24f, worldHeight - wallThickness - 24f)
-                val flightTime = (throwDist / projSpeed.coerceAtLeast(360f)).coerceIn(0.32f, 0.78f)
-                repeat(count.coerceAtMost(2)) { idx ->
-                    val jitterX = if (idx == 0) 0f else (rng.nextFloat() - 0.5f) * 60f
-                    val jitterY = if (idx == 0) 0f else (rng.nextFloat() - 0.5f) * 60f
+                for (target in plan.lobTargets) {
+                    val dist = hypot(target.targetX - playerX, target.targetY - playerY)
+                    val flightTime = (dist / projSpeed.coerceAtLeast(360f)).coerceIn(0.32f, 0.78f)
+                    val ang = atan2(target.targetY - playerY, target.targetX - playerX)
                     spawnPlayerProjectile(
-                        angle = playerAimAngle,
+                        angle = ang,
                         damage = dmgBase,
                         speed = projSpeed,
                         life = flightTime,
@@ -3139,61 +3406,56 @@ class RoguelikeEngine(
                         affixes = wpn.affixes,
                         isLaser = false,
                         motionKind = ProjectileMotionKind.LOB_ARC,
-                        targetX = (tx + jitterX).coerceIn(wallThickness + 24f, worldWidth - wallThickness - 24f),
-                        targetY = (ty + jitterY).coerceIn(wallThickness + 24f, worldHeight - wallThickness - 24f),
-                        explosionRadius = 110f
+                        targetX = target.targetX,
+                        targetY = target.targetY,
+                        explosionRadius = target.blastRadius
                     )
                 }
             }
             traj == WeaponTrajectory.TERRAIN_SHAPER -> {
-                // Seismic crystal orb: shatters existing obstacles OR creates a crystal shield wall + boost field!
-                val throwDist = (effectiveRange * distRatio.coerceIn(0.30f, 1.0f)).coerceIn(120f, effectiveRange)
-                val tx = (playerX + cos(playerAimAngle) * throwDist).coerceIn(wallThickness + 36f, worldWidth - wallThickness - 36f)
-                val ty = (playerY + sin(playerAimAngle) * throwDist).coerceIn(wallThickness + 36f, worldHeight - wallThickness - 36f)
-                val flightTime = (throwDist / projSpeed.coerceAtLeast(380f)).coerceIn(0.28f, 0.65f)
-                spawnPlayerProjectile(
-                    angle = playerAimAngle,
-                    damage = dmgBase,
-                    speed = projSpeed,
-                    life = flightTime,
-                    colorHex = wpn.template.colorHex,
-                    affixes = wpn.affixes,
-                    isLaser = false,
-                    motionKind = ProjectileMotionKind.TERRAIN_CRYSTAL,
-                    targetX = tx,
-                    targetY = ty,
-                    explosionRadius = 104f
-                )
+                for (target in plan.lobTargets) {
+                    val dist = hypot(target.targetX - playerX, target.targetY - playerY)
+                    val flightTime = (dist / projSpeed.coerceAtLeast(380f)).coerceIn(0.28f, 0.65f)
+                    val ang = atan2(target.targetY - playerY, target.targetX - playerX)
+                    spawnPlayerProjectile(
+                        angle = ang,
+                        damage = dmgBase,
+                        speed = projSpeed,
+                        life = flightTime,
+                        colorHex = wpn.template.colorHex,
+                        affixes = wpn.affixes,
+                        isLaser = false,
+                        motionKind = ProjectileMotionKind.TERRAIN_CRYSTAL,
+                        targetX = target.targetX,
+                        targetY = target.targetY,
+                        explosionRadius = target.blastRadius
+                    )
+                }
             }
             traj == WeaponTrajectory.CURVED_WAVE -> {
-                val isBoomerang = wpn.template.id == "wpn_neon_chakram" || wpn.template.name.contains("轮")
                 val isNovaStaff = wpn.template.signatureHeroId == "nova"
-                for (i in 0 until count) {
-                    val offset = if (count <= 1) 0f else (i.toFloat() / (count - 1).toFloat() - 0.5f) * spreadRad
-                    val angle = playerAimAngle + offset
-                    val life = if (isBoomerang) 1.25f else (effectiveRange / projSpeed.coerceAtLeast(150f))
+                for (ray in plan.mainRays) {
+                    val life = if (ray.isBoomerang) 1.25f else (effectiveRange / projSpeed.coerceAtLeast(150f))
                     spawnPlayerProjectile(
-                        angle = angle,
+                        angle = ray.angleRad,
                         damage = dmgBase,
                         speed = projSpeed,
                         life = life,
                         colorHex = wpn.template.colorHex,
                         affixes = wpn.affixes,
                         isLaser = false,
-                        motionKind = if (isBoomerang) ProjectileMotionKind.BOOMERANG else ProjectileMotionKind.SINE_WAVE,
-                        wavePhase = if (i % 2 == 0) 0f else PI.toFloat(),
-                        waveAmplitude = if (isBoomerang) 125f else if (isNovaStaff) 190f else 280f,
+                        motionKind = if (ray.isBoomerang) ProjectileMotionKind.BOOMERANG else ProjectileMotionKind.SINE_WAVE,
+                        wavePhase = ray.wavePhase,
+                        waveAmplitude = ray.waveAmplitude,
                         signatureTag = if (isNovaStaff) SignatureSpecialTag.NOVA_STAR_MARK else SignatureSpecialTag.NONE
                     )
                 }
             }
             traj == WeaponTrajectory.CHARGE_BEAM -> {
-                for (i in 0 until count) {
-                    val offset = if (count <= 1) 0f else (i.toFloat() / (count - 1).toFloat() - 0.5f) * spreadRad
-                    val angle = playerAimAngle + offset
+                for (ray in plan.mainRays) {
                     val life = (effectiveRange * (0.85f + chargeAmt * 0.35f)) / projSpeed.coerceAtLeast(200f)
                     spawnPlayerProjectile(
-                        angle = angle,
+                        angle = ray.angleRad,
                         damage = dmgBase,
                         speed = projSpeed * (0.95f + chargeAmt * 0.35f),
                         life = life,
@@ -3225,21 +3487,19 @@ class RoguelikeEngine(
                                 life = 1.15f,
                                 homing = true,
                                 motionKind = ProjectileMotionKind.HOMING,
-                                visualKind = BulletVisualKind.ARCANE_STAR
+                                visualKind = BulletVisualKind.HARP_NOTE_LANCE,
+                                accentColorHex = 0xFF67E8F9.toInt()
                             )
                         )
                     }
                 }
             }
             else -> {
-                val autoHoming = traj == WeaponTrajectory.HOMING_SEEKER
                 val isKurohaKunai = wpn.template.signatureHeroId == "kuroha"
-                for (i in 0 until count) {
-                    val offset = if (count <= 1) 0f else (i.toFloat() / (count - 1).toFloat() - 0.5f) * spreadRad
-                    val angle = playerAimAngle + offset + (rng.nextFloat() - 0.5f) * 0.035f
+                for (ray in plan.mainRays) {
                     val life = effectiveRange / projSpeed.coerceAtLeast(100f)
                     spawnPlayerProjectile(
-                        angle = angle,
+                        angle = ray.angleRad,
                         damage = dmgBase,
                         speed = projSpeed,
                         life = life,
@@ -3247,12 +3507,12 @@ class RoguelikeEngine(
                         affixes = wpn.affixes,
                         isLaser = wpn.template.type == WeaponType.LASER,
                         motionKind = when {
-                            isKurohaKunai && kurohaFanAwake -> ProjectileMotionKind.WALL_BOUNCE
-                            autoHoming -> ProjectileMotionKind.HOMING
+                            ray.bounces > 0 -> ProjectileMotionKind.WALL_BOUNCE
+                            ray.isHoming -> ProjectileMotionKind.HOMING
                             else -> ProjectileMotionKind.LINEAR
                         },
                         signatureTag = if (isKurohaKunai) SignatureSpecialTag.KUROHA_THUNDER_KUNAI else SignatureSpecialTag.NONE,
-                        bouncesRemaining = if (isKurohaKunai && kurohaFanAwake) 1 else 0
+                        bouncesRemaining = ray.bounces
                     )
                 }
             }
@@ -3295,7 +3555,8 @@ class RoguelikeEngine(
                         vx = cos(wa) * 900f, vy = sin(wa) * 900f,
                         radius = 16f, damage = (dmgBase * 0.85f).toInt().coerceAtLeast(16),
                         fromPlayer = true, colorHex = 0xFFFFE066.toInt(), life = 0.65f,
-                        piercing = true, crit = true, visualKind = BulletVisualKind.SWORD_WAVE
+                        piercing = true, crit = true, visualKind = BulletVisualKind.SUPREME_PRISM_BLADE,
+                        accentColorHex = 0xFF67E8F9.toInt()
                     )
                 )
             }
@@ -3310,7 +3571,8 @@ class RoguelikeEngine(
                         radius = 10f, damage = (dmgBase * 0.72f).toInt().coerceAtLeast(14),
                         fromPlayer = true, colorHex = 0xFFFFE066.toInt(), life = 1.15f,
                         homing = true, motionKind = ProjectileMotionKind.HOMING,
-                        visualKind = BulletVisualKind.HOMING_MISSILE
+                        visualKind = BulletVisualKind.ARCANE_STAR,
+                        accentColorHex = 0xFFFF5E8A.toInt()
                     )
                 )
             }
@@ -3365,6 +3627,7 @@ class RoguelikeEngine(
                 )
             }
         }
+        rerollNextMultishotBonus()
     }
 
     private fun spawnMuzzleFlash(angle: Float, colorHex: Int, size: Float) {
@@ -3415,18 +3678,21 @@ class RoguelikeEngine(
         val sy = playerY + sin(angle) * 22f
         val tpl = activeWeapon.template
         val visualKind = when {
-            motionKind == ProjectileMotionKind.LOB_ARC -> BulletVisualKind.MORTAR_SHELL
-            motionKind == ProjectileMotionKind.TERRAIN_CRYSTAL -> BulletVisualKind.CRYSTAL_ORB
-            motionKind == ProjectileMotionKind.BOOMERANG -> BulletVisualKind.NEON_CHAKRAM
-            isLaser -> BulletVisualKind.RAIL_LANCE
-            tpl.id == "wpn_shadow_shuriken" || tpl.signatureHeroId == "kuroha" -> BulletVisualKind.SHURIKEN_STAR
-            tpl.signatureHeroId == "seraphina" -> BulletVisualKind.RAIL_LANCE
-            tpl.id == "wpn_frost_shotgun" || tpl.id == "wpn_starlight_crossbow" || tpl.id == "wpn_mythic_frost_storm" || tpl.name.contains("弓") || tpl.name.contains("弩") -> BulletVisualKind.CRYSTAL_ARROW
-            tpl.id == "wpn_thunder_scepter" || tpl.name.contains("戟") -> BulletVisualKind.LIGHTNING_SPEAR
-            tpl.type == WeaponType.BLADE || tpl.type == WeaponType.SCYTHE -> BulletVisualKind.SWORD_WAVE
-            tpl.type == WeaponType.STAFF -> BulletVisualKind.ARCANE_STAR
-            motionKind == ProjectileMotionKind.HOMING -> BulletVisualKind.HOMING_MISSILE
-            else -> BulletVisualKind.PLASMA_BOLT
+            motionKind == ProjectileMotionKind.LOB_ARC &&
+                tpl.bulletVisual != BulletVisualKind.MORTAR_SHELL &&
+                tpl.bulletVisual != BulletVisualKind.METEOR_COMET &&
+                tpl.bulletVisual != BulletVisualKind.SPIRIT_LANTERN_FLAME &&
+                tpl.bulletVisual != BulletVisualKind.VOID_SINGULARITY_CORE -> BulletVisualKind.MORTAR_SHELL
+            motionKind == ProjectileMotionKind.TERRAIN_CRYSTAL &&
+                tpl.bulletVisual != BulletVisualKind.CRYSTAL_ORB &&
+                tpl.bulletVisual != BulletVisualKind.SHOCKWAVE_FIST_HAMMER -> BulletVisualKind.CRYSTAL_ORB
+            motionKind == ProjectileMotionKind.BOOMERANG &&
+                tpl.bulletVisual != BulletVisualKind.NEON_CHAKRAM &&
+                tpl.bulletVisual != BulletVisualKind.SOLAR_SAW_WHEEL &&
+                tpl.bulletVisual != BulletVisualKind.CELESTIAL_GLYPH_RING &&
+                tpl.bulletVisual != BulletVisualKind.REAPER_SCYTHE_DISC &&
+                tpl.bulletVisual != BulletVisualKind.SUPREME_PRISM_BLADE -> BulletVisualKind.NEON_CHAKRAM
+            else -> tpl.bulletVisual
         }
         val isNovaStaff = tpl.signatureHeroId == "nova"
         val isKurohaKunai = tpl.signatureHeroId == "kuroha"
@@ -3469,7 +3735,8 @@ class RoguelikeEngine(
                 visualKind = visualKind,
                 bouncesRemaining = finalBounces,
                 overcritTier = overcritTier,
-                signatureTag = signatureTag
+                signatureTag = signatureTag,
+                accentColorHex = tpl.visualStyle.accentHex
             )
         )
     }
@@ -5657,7 +5924,7 @@ class RoguelikeEngine(
                     val age = (p.maxLife - p.life).coerceAtLeast(0f)
                     if (age >= 0.28f && !p.stutterTriggered) {
                         if (age < 0.28f + p.stutterDelay) {
-                            val brake = exp((-10.0 * dt).toDouble()).toFloat()
+                            val brake = exp(-10.0 * dt).toFloat()
                             p.vx *= brake
                             p.vy *= brake
                         } else {

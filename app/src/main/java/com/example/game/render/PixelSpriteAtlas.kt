@@ -82,7 +82,7 @@ object PixelSpriteAtlas {
     private val biomeFloorCache = HashMap<String, List<ImageBitmap>>()
     private val biomeObstacleCache = HashMap<String, ImageBitmap>()
     private val equipIconCache = HashMap<Pair<EquipSlot, EquipRarity>, ImageBitmap>()
-    private val weaponSpriteCache = HashMap<String, ImageBitmap>()
+    private val bulletPaletteCache = HashMap<String, ImageBitmap>()
     private val enemyFilterCache = HashMap<EnemyKind, ColorFilter?>()
 
     /** Pure crisp white impact flash for hit-feedback on enemies. */
@@ -176,187 +176,9 @@ object PixelSpriteAtlas {
     fun petSkinSprite(petSkinId: String): ImageBitmap =
         loadDrawable(HeroCatalog.petSkinById(petSkinId).spriteRes)
 
-    fun weaponSprite(template: WeaponTemplate): ImageBitmap {
-        synchronized(weaponSpriteCache) {
-            weaponSpriteCache[template.id]?.let { return it }
-        }
-        val base = loadDrawable(template.spriteRes)
-        val style = template.visualStyle
-        if (style.hueShiftDeg == 0f && style.ornament == WeaponOrnamentKind.NONE) {
-            synchronized(weaponSpriteCache) { weaponSpriteCache[template.id] = base }
-            return base
-        }
-        val generated = runCatching { synthesizeWeaponVariantBitmap(template) }.getOrNull() ?: base
-        synchronized(weaponSpriteCache) { weaponSpriteCache[template.id] = generated }
-        return generated
-    }
-
-    private fun synthesizeWeaponVariantBitmap(template: WeaponTemplate): ImageBitmap? {
-        val res = appResources ?: return null
-        val opts = BitmapFactory.Options().apply {
-            inScaled = false
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val src = BitmapFactory.decodeResource(res, template.spriteRes, opts) ?: return null
-        if (src.width <= 4 || src.height <= 4) return null
-        val outSize = 64
-        val scaled = Bitmap.createScaledBitmap(src, outSize, outSize, false)
-        val pixels = IntArray(outSize * outSize)
-        scaled.getPixels(pixels, 0, outSize, 0, 0, outSize, outSize)
-
-        val style = template.visualStyle
-        val tintR = (style.tintHex ushr 16) and 0xFF
-        val tintG = (style.tintHex ushr 8) and 0xFF
-        val tintB = style.tintHex and 0xFF
-        val accentR = (style.accentHex ushr 16) and 0xFF
-        val accentG = (style.accentHex ushr 8) and 0xFF
-        val accentB = style.accentHex and 0xFF
-        val blendAmt = when (template.baseRarity) {
-            WeaponRarity.COMMON -> 0.22f
-            WeaponRarity.RARE -> 0.28f
-            WeaponRarity.EPIC -> 0.34f
-            WeaponRarity.LEGENDARY -> 0.38f
-            WeaponRarity.MYTHIC -> 0.44f
-            WeaponRarity.SUPREME -> 0.48f
-        }
-        val hsv = FloatArray(3)
-        for (i in pixels.indices) {
-            val c = pixels[i]
-            val a = (c ushr 24) and 0xFF
-            if (a < 24) continue
-            val r = (c ushr 16) and 0xFF
-            val g = (c ushr 8) and 0xFF
-            val b = c and 0xFF
-            val luma = (0.299f * r + 0.587f * g + 0.114f * b) / 255f
-            // Preserve crisp dark pixel outlines untouched
-            if (luma < 0.16f) continue
-            android.graphics.Color.RGBToHSV(r, g, b, hsv)
-            hsv[0] = ((hsv[0] + style.hueShiftDeg) % 360f + 360f) % 360f
-            val shifted = android.graphics.Color.HSVToColor(a, hsv)
-            val sr = (shifted ushr 16) and 0xFF
-            val sg = (shifted ushr 8) and 0xFF
-            val sb = shifted and 0xFF
-            val tr = if (luma > 0.78f) accentR else tintR
-            val tg = if (luma > 0.78f) accentG else tintG
-            val tb = if (luma > 0.78f) accentB else tintB
-            val nr = (sr * (1f - blendAmt) + tr * luma * 1.15f * blendAmt).toInt().coerceIn(0, 255)
-            val ng = (sg * (1f - blendAmt) + tg * luma * 1.15f * blendAmt).toInt().coerceIn(0, 255)
-            val nb = (sb * (1f - blendAmt) + tb * luma * 1.15f * blendAmt).toInt().coerceIn(0, 255)
-            pixels[i] = (a shl 24) or (nr shl 16) or (ng shl 8) or nb
-        }
-
-        val cx = outSize / 2f
-        val cy = outSize / 2f
-        fun setPixelBlend(x: Int, y: Int, color: Int, alphaFrac: Float) {
-            if (x !in 0 until outSize || y !in 0 until outSize) return
-            val idx = y * outSize + x
-            val dst = pixels[idx]
-            val da = ((dst ushr 24) and 0xFF) / 255f
-            val sa = alphaFrac.coerceIn(0f, 1f)
-            val oa = sa + da * (1f - sa)
-            if (oa <= 0.01f) return
-            val sr = (color ushr 16) and 0xFF
-            val sg = (color ushr 8) and 0xFF
-            val sb = color and 0xFF
-            val dr = (dst ushr 16) and 0xFF
-            val dg = (dst ushr 8) and 0xFF
-            val db = dst and 0xFF
-            val nr = ((sr * sa + dr * da * (1f - sa)) / oa).toInt().coerceIn(0, 255)
-            val ng = ((sg * sa + dg * da * (1f - sa)) / oa).toInt().coerceIn(0, 255)
-            val nb = ((sb * sa + db * da * (1f - sa)) / oa).toInt().coerceIn(0, 255)
-            pixels[idx] = ((oa * 255f).toInt().coerceIn(0, 255) shl 24) or (nr shl 16) or (ng shl 8) or nb
-        }
-
-        fun drawSpark(sx: Int, sy: Int, col: Int, arm: Int) {
-            setPixelBlend(sx, sy, 0xFFFFFFFF.toInt(), 0.95f)
-            for (d in 1..arm) {
-                val f = 0.85f - d * 0.22f
-                setPixelBlend(sx + d, sy, col, f)
-                setPixelBlend(sx - d, sy, col, f)
-                setPixelBlend(sx, sy + d, col, f)
-                setPixelBlend(sx, sy - d, col, f)
-            }
-        }
-
-        // Layer ornament pixels BEHIND the weapon outline (only into empty pixels where alpha is low)
-        when (style.ornament) {
-            WeaponOrnamentKind.EDGE_SPARK -> {
-                drawSpark(52, 12, style.accentHex, 2)
-                drawSpark(12, 50, style.tintHex, 1)
-            }
-            WeaponOrnamentKind.RUNE_GLINT -> {
-                drawSpark(52, 12, style.accentHex, 2)
-                drawSpark(12, 12, style.tintHex, 2)
-                drawSpark(50, 50, style.accentHex, 2)
-            }
-            WeaponOrnamentKind.GOLD_CROWN -> {
-                for (y in 0 until outSize) {
-                    for (x in 0 until outSize) {
-                        if (((pixels[y * outSize + x] ushr 24) and 0xFF) < 32) {
-                            val d = kotlin.math.hypot(x - cx, y - cy)
-                            if (d in 22f..28f) setPixelBlend(x, y, 0xFFFFD166.toInt(), 0.20f)
-                        }
-                    }
-                }
-                drawSpark(32, 6, 0xFFFFE066.toInt(), 3)
-                drawSpark(54, 14, 0xFFFFD166.toInt(), 2)
-                drawSpark(10, 50, 0xFFFFD166.toInt(), 2)
-            }
-            WeaponOrnamentKind.MYTHIC_RING -> {
-                for (y in 0 until outSize) {
-                    for (x in 0 until outSize) {
-                        if (((pixels[y * outSize + x] ushr 24) and 0xFF) < 32) {
-                            val d = kotlin.math.hypot(x - cx, y - cy)
-                            if (kotlin.math.abs(d - 25f) <= 1.8f) {
-                                setPixelBlend(x, y, style.tintHex, 0.72f)
-                            } else if (d < 25f) {
-                                setPixelBlend(x, y, style.accentHex, 0.14f)
-                            }
-                        }
-                    }
-                }
-                drawSpark(32, 5, 0xFFFFE066.toInt(), 3)
-                drawSpark(32, 59, style.tintHex, 3)
-                drawSpark(5, 32, style.accentHex, 2)
-                drawSpark(59, 32, style.accentHex, 2)
-            }
-            WeaponOrnamentKind.COSMIC_HALO -> {
-                val prism = intArrayOf(0xFFFFE066.toInt(), 0xFF00F0FF.toInt(), 0xFFE879F9.toInt(), 0xFFFF5E8A.toInt())
-                for (y in 0 until outSize) {
-                    for (x in 0 until outSize) {
-                        if (((pixels[y * outSize + x] ushr 24) and 0xFF) < 32) {
-                            val dx = x - cx
-                            val dy = y - cy
-                            val d = kotlin.math.hypot(dx, dy)
-                            val ang = kotlin.math.atan2(dy, dx)
-                            val pIdx = ((((ang + Math.PI) / (2.0 * Math.PI)) * 4.0).toInt()).coerceIn(0, 3)
-                            val ringCol = prism[pIdx]
-                            when {
-                                kotlin.math.abs(d - 29f) <= 1.6f -> setPixelBlend(x, y, 0xFFFFE066.toInt(), 0.90f)
-                                kotlin.math.abs(d - 23f) <= 1.4f -> setPixelBlend(x, y, ringCol, 0.75f)
-                                kotlin.math.abs(dx) <= 1.2f && d <= 30f -> setPixelBlend(x, y, 0xFFFFFFFF.toInt(), 0.45f)
-                                kotlin.math.abs(dy) <= 1.2f && d <= 30f -> setPixelBlend(x, y, 0xFFFFFFFF.toInt(), 0.45f)
-                                kotlin.math.abs(kotlin.math.abs(dx) - kotlin.math.abs(dy)) <= 1.3f && d <= 26f -> setPixelBlend(x, y, ringCol, 0.38f)
-                                d < 28f -> setPixelBlend(x, y, style.tintHex, 0.22f)
-                            }
-                        }
-                    }
-                }
-                drawSpark(32, 4, 0xFFFFE066.toInt(), 3)
-                drawSpark(32, 60, 0xFF00F0FF.toInt(), 3)
-                drawSpark(4, 32, 0xFFE879F9.toInt(), 3)
-                drawSpark(60, 32, 0xFFFFE066.toInt(), 3)
-                drawSpark(12, 12, 0xFF67E8F9.toInt(), 2)
-                drawSpark(52, 12, 0xFFFFE066.toInt(), 2)
-                drawSpark(12, 52, 0xFFE879F9.toInt(), 2)
-                drawSpark(52, 52, 0xFF67E8F9.toInt(), 2)
-            }
-            WeaponOrnamentKind.NONE -> Unit
-        }
-        val outBmp = Bitmap.createBitmap(outSize, outSize, Bitmap.Config.ARGB_8888)
-        outBmp.setPixels(pixels, 0, outSize, 0, 0, outSize, outSize)
-        return outBmp.asImageBitmap()
-    }
+    /** Loads the weapon's own bespoke transparent pixel-art PNG at native resolution (zero recoloring). */
+    fun weaponSprite(template: WeaponTemplate): ImageBitmap =
+        loadDrawable(template.spriteRes)
 
     fun dropSprite(kind: com.example.game.engine.PickupKind): ImageBitmap {
         val resId = when (kind) {
@@ -934,46 +756,109 @@ object PixelSpriteAtlas {
         return loadDrawable(resId)
     }
 
-    /** Crisp cached pixel-art projectile models for all 19 player, enemy, and Boss bullet archetypes. */
-    fun bulletSprite(kind: BulletVisualKind): ImageBitmap {
-        synchronized(propCache) {
-            return propCache.getOrPut("bullet_${kind.name}") { buildBulletSprite(kind) }
+    /** Crisp cached pixel-art projectile models for all 42 player, enemy, and Boss bullet archetypes with dynamic weapon palettization. */
+    fun bulletSprite(
+        kind: BulletVisualKind,
+        primaryColorHex: Int = 0,
+        accentColorHex: Int = 0xFFFFFFFF.toInt()
+    ): ImageBitmap {
+        val isPlayerShape = kind.ordinal < BulletVisualKind.ENEMY_SLIME_GLOB.ordinal
+        val pKey = if (isPlayerShape && primaryColorHex != 0) (primaryColorHex and 0xFFFFFF) else 0
+        val aKey = if (isPlayerShape && primaryColorHex != 0) (accentColorHex and 0xFFFFFF) else 0
+        val key = if (pKey == 0) "b_${kind.name}" else "b_${kind.name}_${pKey}_${aKey}"
+        synchronized(bulletPaletteCache) {
+            bulletPaletteCache[key]?.let { return it }
+            if (bulletPaletteCache.size > 512) bulletPaletteCache.clear()
+            val built = buildBulletSprite(kind, pKey, aKey)
+            bulletPaletteCache[key] = built
+            return built
         }
     }
 
-    private fun buildBulletSprite(kind: BulletVisualKind): ImageBitmap {
+    private fun mixRgb(a: Int, b: Int, t: Float): Int {
+        val k = t.coerceIn(0f, 1f)
+        val ar = (a ushr 16) and 0xFF
+        val ag = (a ushr 8) and 0xFF
+        val ab = a and 0xFF
+        val br = (b ushr 16) and 0xFF
+        val bg = (b ushr 8) and 0xFF
+        val bb = b and 0xFF
+        val nr = (ar + (br - ar) * k).toInt().coerceIn(0, 255)
+        val ng = (ag + (bg - ag) * k).toInt().coerceIn(0, 255)
+        val nb = (ab + (bb - ab) * k).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+    }
+
+    private fun buildBulletSprite(kind: BulletVisualKind, customPrimaryRgb: Int, customAccentRgb: Int): ImageBitmap {
         val o = 0xFF0A0714.toInt()
         val w = 0xFFFFFFFF.toInt()
+        fun pal(defaultPrimary: Int, defaultAccent: Int = 0xFFE0F9FF.toInt()): Map<Char, Int> {
+            val c = if (customPrimaryRgb != 0) (0xFF shl 24) or customPrimaryRgb else defaultPrimary
+            val a = if (customPrimaryRgb != 0 && customAccentRgb != 0) (0xFF shl 24) or customAccentRgb else defaultAccent
+            val d = mixRgb(c, 0xFF0F172A.toInt(), 0.48f)
+            val l = mixRgb(c, 0xFFFFFFFF.toInt(), 0.56f)
+            return mapOf('o' to o, 'C' to c, 'D' to d, 'L' to l, 'A' to a, 'W' to w)
+        }
         return when (kind) {
             BulletVisualKind.PLASMA_BOLT -> renderGrid(
                 listOf(
                     "....oooooo....",
-                    "..ooCCCCCCoo..",
-                    ".oCCWWWWWWCCo.",
-                    "oCCWWWWWWWWCCo",
-                    "oCCWWWWWWWWCCo",
-                    ".oCCWWWWWWCCo.",
-                    "..ooCCCCCCoo..",
+                    "..ooDDCCDDoo..",
+                    ".oDCCLLLLCCDo.",
+                    "oDCLLWWWWLLCDo",
+                    "oDCLLWWWWLLCDo",
+                    ".oDCCLLLLCCDo.",
+                    "..ooDDCCDDoo..",
                     "....oooooo...."
                 ),
-                mapOf('o' to o, 'C' to 0xFF00F0FF.toInt(), 'W' to w)
+                pal(0xFF00F0FF.toInt())
             )
-            BulletVisualKind.SWORD_WAVE -> renderGrid(
+            BulletVisualKind.REVOLVER_SLUG -> renderGrid(
                 listOf(
-                    ".....oooo.....",
-                    "....oCCWWo....",
-                    "...oCCWWCCo...",
-                    "..oCCWWCCo....",
-                    ".oCCWWCCo.....",
-                    "oCCWWCCo......",
-                    "oCCWWCCo......",
-                    ".oCCWWCCo.....",
-                    "..oCCWWCCo....",
-                    "...oCCWWCCo...",
-                    "....oCCWWo....",
-                    ".....oooo....."
+                    ".ooooooooooooo..",
+                    "oDDCCLLLLCCAAoo.",
+                    "oDCCCWWWWWWAAAWo",
+                    "oDCCCWWWWWWAAAWo",
+                    "oDDCCLLLLCCAAoo.",
+                    ".ooooooooooooo.."
                 ),
-                mapOf('o' to o, 'C' to 0xFF38BDF8.toInt(), 'W' to 0xFFE0F9FF.toInt())
+                pal(0xFFCBD5E1.toInt(), 0xFFFFD166.toInt())
+            )
+            BulletVisualKind.NEEDLE_BURST -> renderGrid(
+                listOf(
+                    ".............ooo...",
+                    "..ooo..ooo..oLLWo..",
+                    ".oDCCooCCLLoCWWWWo.",
+                    "oDDDDCCLLLLWWWWWWWo",
+                    ".oDCCooCCLLoCWWWWo.",
+                    "..ooo..ooo..oLLWo..",
+                    ".............ooo..."
+                ),
+                pal(0xFF38BDF8.toInt(), 0xFFFFE066.toInt())
+            )
+            BulletVisualKind.TWIN_HELIX_DART -> renderGrid(
+                listOf(
+                    "...ooo....ooo..",
+                    "..oACCo..oLLWo.",
+                    ".oAACCCooCCWWWo",
+                    "oDDDDLLLLWWWWWo",
+                    ".oLLCCCoAACCCo.",
+                    "..oLLWo..oACo..",
+                    "...ooo....ooo.."
+                ),
+                pal(0xFFFF4D6D.toInt(), 0xFF67E8F9.toInt())
+            )
+            BulletVisualKind.KUNAI_BLADE -> renderGrid(
+                listOf(
+                    "............ooo...",
+                    ".ooo.......oLLWo..",
+                    "oAoCo..ooooCCWWWo.",
+                    "o.oCCooDDCCCWWWWWo",
+                    "oAoCo..ooooCCWWWo.",
+                    ".ooo.......oLLWo..",
+                    "............ooo..."
+                ),
+                pal(0xFFC084FC.toInt(), 0xFFFFE066.toInt())
             )
             BulletVisualKind.SHURIKEN_STAR -> renderGrid(
                 listOf(
@@ -982,8 +867,8 @@ object PixelSpriteAtlas {
                     "....oCCWWo....",
                     ".oooCCCWWoooo.",
                     "oWWCCCWWCCCWWo",
-                    ".oWWCCWWCCWWo.",
-                    "..ooDDWWDDoo..",
+                    ".oWWCCAWCCWWo.",
+                    "..ooDDAWDDoo..",
                     ".oWWDDWWDDWWo.",
                     "oWWCCCDDCCWWWo",
                     ".ooooWWCCCooo.",
@@ -991,7 +876,118 @@ object PixelSpriteAtlas {
                     ".....oWWo.....",
                     "......oo......"
                 ),
-                mapOf('o' to o, 'W' to 0xFFE0F9FF.toInt(), 'C' to 0xFF22D3EE.toInt(), 'D' to 0xFF0E7490.toInt())
+                pal(0xFF22D3EE.toInt(), 0xFFFFE066.toInt())
+            )
+            BulletVisualKind.SAKURA_FAN_NEEDLE -> renderGrid(
+                listOf(
+                    "....oooo.......",
+                    "..ooALLLoo..oo.",
+                    ".oACCWWWLLooWWo",
+                    "oDDCCWWWWWWWWW.",
+                    ".oACCWWWLLooWWo",
+                    "..ooALLLoo..oo.",
+                    "....oooo......."
+                ),
+                pal(0xFFD946EF.toInt(), 0xFFFFB7D5.toInt())
+            )
+            BulletVisualKind.SWORD_WAVE -> renderGrid(
+                listOf(
+                    ".....oooo.....",
+                    "....oCLWWo....",
+                    "...oCLWWCCo...",
+                    "..oCLWWCCDo...",
+                    ".oCLWWCCDo....",
+                    "oCLWWCCDo.....",
+                    "oCLWWCCDo.....",
+                    ".oCLWWCCDo....",
+                    "..oCLWWCCDo...",
+                    "...oCLWWCCo...",
+                    "....oCLWWo....",
+                    ".....oooo....."
+                ),
+                pal(0xFF38BDF8.toInt())
+            )
+            BulletVisualKind.CROSS_SLASH_X -> renderGrid(
+                listOf(
+                    ".oo........oo.",
+                    "oWWo......oAAo",
+                    ".oLWo....oALo.",
+                    "..oCLo..oACo..",
+                    "...oCWooWAo...",
+                    "....oWWWWo....",
+                    "....oWWWWo....",
+                    "...oAWooWCo...",
+                    "..oCAo..oLCo..",
+                    ".oLAo....oWLo.",
+                    "oAAo......oWWo",
+                    ".oo........oo."
+                ),
+                pal(0xFF67E8F9.toInt(), 0xFFFF7A45.toInt())
+            )
+            BulletVisualKind.FLAME_CRESCENT -> renderGrid(
+                listOf(
+                    "....ooooo.....",
+                    "...oACLLWo....",
+                    "..oDCCLWWWo...",
+                    ".oDDCCLLWWCo..",
+                    "oDDCCALWWCCo..",
+                    "oDCCAAWWCCDo..",
+                    "oDDCCALWWCCo..",
+                    ".oDDCCLLWWCo..",
+                    "..oDCCLWWWo...",
+                    "...oACLLWo....",
+                    "....ooooo....."
+                ),
+                pal(0xFFFF4D6D.toInt(), 0xFFFFD166.toInt())
+            )
+            BulletVisualKind.FROST_PETAL_WAVE -> renderGrid(
+                listOf(
+                    "......ooo.....",
+                    "....ooLWWo....",
+                    "...oCCLLWWo...",
+                    "..oDCLLAWWCo..",
+                    ".oDCCLWWCCDo..",
+                    "oDCCLLWWCCDo..",
+                    "oDCCLLWWCCDo..",
+                    ".oDCCLWWCCDo..",
+                    "..oDCLLAWWCo..",
+                    "...oCCLLWWo...",
+                    "....ooLWWo....",
+                    "......ooo....."
+                ),
+                pal(0xFF67E8F9.toInt(), 0xFFE0F2FE.toInt())
+            )
+            BulletVisualKind.REAPER_SCYTHE_DISC -> renderGrid(
+                listOf(
+                    "...oooooooo...",
+                    "..oCCLLLLWWo..",
+                    ".oDCCo..ooCWo.",
+                    "oDCo..oo..oLWo",
+                    "oDCo.oAAo.oCCo",
+                    "oDCo.oWWo.oCCo",
+                    "oLWo..oo..oCDo",
+                    ".oWCo..ooCDDo.",
+                    "..oWWLLLLCCo..",
+                    "...oooooooo..."
+                ),
+                pal(0xFFFF2E63.toInt(), 0xFFFFE066.toInt())
+            )
+            BulletVisualKind.SUPREME_PRISM_BLADE -> renderGrid(
+                listOf(
+                    "......oooo......",
+                    "....ooAWLLoo....",
+                    "...oAAWWLLCCo...",
+                    "..oCCAWWWWCCDo..",
+                    ".oDCCAWWWWLCCo..",
+                    "oDDCCWWAAWWLLWo.",
+                    "oDDCCWWAAWWLLWo.",
+                    ".oDCCAWWWWLCCo..",
+                    "..oCCAWWWWCCDo..",
+                    "...oAAWWLLCCo...",
+                    "....ooAWLLoo....",
+                    "......oooo......"
+                ),
+                pal(0xFF67E8F9.toInt(), 0xFFFFE066.toInt())
             )
             BulletVisualKind.CRYSTAL_ARROW -> renderGrid(
                 listOf(
@@ -1005,23 +1001,121 @@ object PixelSpriteAtlas {
                     "...........oWWo.",
                     "............oo.."
                 ),
-                mapOf('o' to o, 'C' to 0xFF67E8F9.toInt(), 'W' to w)
+                pal(0xFF67E8F9.toInt(), 0xFFFFE066.toInt())
+            )
+            BulletVisualKind.BROADHEAD_BOLT -> renderGrid(
+                listOf(
+                    "...........ooo..",
+                    ".ooo......oLLWo.",
+                    "oDDooooooCCWWWWo",
+                    "oDDCCLLLLWWWWWWo",
+                    "oDDooooooCCWWWWo",
+                    ".ooo......oLLWo.",
+                    "...........ooo.."
+                ),
+                pal(0xFFE879F9.toInt(), 0xFFFFD166.toInt())
+            )
+            BulletVisualKind.BUCKSHOT_PELLET -> renderGrid(
+                listOf(
+                    "..ooo..ooo..",
+                    ".oLLWo.oCLo.",
+                    "oCCWWo.oWWCo",
+                    ".oCCoo.oDDo.",
+                    "..oo.oo.oo..",
+                    "....oLLWo...",
+                    "....oWWCo...",
+                    ".....ooo...."
+                ),
+                pal(0xFFFB923C.toInt(), 0xFFFEF08A.toInt())
+            )
+            BulletVisualKind.NEON_CHAKRAM -> renderGrid(
+                listOf(
+                    "....oooooo....",
+                    "..ooCCCCCCoo..",
+                    ".oCCWWooWWCCo.",
+                    ".oCWo....oWCo.",
+                    "oCCWo.AA.oWCCo",
+                    "oCCWo.AA.oWCCo",
+                    ".oCWo....oWCo.",
+                    ".oCCWWooWWCCo.",
+                    "..ooCCCCCCoo..",
+                    "....oooooo...."
+                ),
+                pal(0xFF2EE59D.toInt(), 0xFF67E8F9.toInt())
+            )
+            BulletVisualKind.SOLAR_SAW_WHEEL -> renderGrid(
+                listOf(
+                    "...o..oo..o...",
+                    "..oAoALLAoAo..",
+                    ".oACCLWWLCCAo.",
+                    "oALLWo..oWLLAo",
+                    ".oCCo.AA.oCCo.",
+                    ".oCCo.AA.oCCo.",
+                    "oALLWo..oWLLAo",
+                    ".oACCLWWLCCAo.",
+                    "..oAoALLAoAo..",
+                    "...o..oo..o..."
+                ),
+                pal(0xFFFF9F43.toInt(), 0xFFFFE066.toInt())
+            )
+            BulletVisualKind.MORTAR_SHELL -> renderGrid(
+                listOf(
+                    ".....oo.oAo...",
+                    "....oDDooLo...",
+                    "..ooDDDDDo....",
+                    ".oDDCCDDDDoo..",
+                    "oDDCCDDLLDDDo.",
+                    "oDDDDDLWWLDDDo",
+                    "oDDDDDDDDDDDDo",
+                    ".oDDDDDDDDDDo.",
+                    "..ooDDDDDDoo..",
+                    "....oooooo...."
+                ),
+                pal(0xFF64748B.toInt(), 0xFFFFD166.toInt())
+            )
+            BulletVisualKind.METEOR_COMET -> renderGrid(
+                listOf(
+                    "......oooo..oAo.",
+                    "....ooCCLLooAo..",
+                    "..ooDDCCLLCCoo..",
+                    ".oDDCCLLLLWWCCo.",
+                    "oDDCCALWWWWWLLCo",
+                    ".oDDCCLLLLWWCCo.",
+                    "..ooDDCCDDCCoo..",
+                    "....ooDDDDoo..o.",
+                    "......oooo......"
+                ),
+                pal(0xFFF97316.toInt(), 0xFFFEF08A.toInt())
             )
             BulletVisualKind.ARCANE_STAR -> renderGrid(
                 listOf(
                     "......oo......",
-                    ".....oPPo.....",
+                    ".....oCCo.....",
                     ".....oWWo.....",
-                    "....oPWWPo....",
-                    ".oooPPWWPPooo.",
-                    "oPPWWWWWWWWPPo",
-                    ".ooPWWWWWWPoo.",
-                    "...oPPWWPPo...",
-                    "..oPPoWWoPPo..",
-                    "..oPo.oo.oPo..",
+                    "....oCWWCo....",
+                    ".oooCCWWCCooo.",
+                    "oCCWWWWWWWWCCo",
+                    ".ooCWWWWWWCoo.",
+                    "...oCCWWCCo...",
+                    "..oCCoAAoCCo..",
+                    "..oCo.oo.oCo..",
                     "...o......o..."
                 ),
-                mapOf('o' to o, 'P' to 0xFFC084FC.toInt(), 'W' to 0xFFF5D0FE.toInt())
+                pal(0xFFC084FC.toInt(), 0xFFFFE066.toInt())
+            )
+            BulletVisualKind.RUNE_SIGIL_HEX -> renderGrid(
+                listOf(
+                    "...oooooooo...",
+                    "..oAAoCCoAAo..",
+                    ".oACCLWWLCCAo.",
+                    "oACo.oWWo.oCAo",
+                    "oCCo.oWWo.oCCo",
+                    "oACo.oWWo.oCAo",
+                    ".oACCLWWLCCAo.",
+                    "..oAAoCCoAAo..",
+                    "...oooooooo..."
+                ),
+                pal(0xFF2EE59D.toInt(), 0xFFFFE066.toInt())
             )
             BulletVisualKind.LIGHTNING_SPEAR -> renderGrid(
                 listOf(
@@ -1029,42 +1123,98 @@ object PixelSpriteAtlas {
                     "....oo....oooWWo",
                     "..ooCCoo.oCCWWWo",
                     "oCCWWWWCCCCWWWWo",
-                    ".oWWCCCCWWCCWWo.",
+                    ".oWWCCAAWWCCWWo.",
                     "..oo....oo..oo.."
                 ),
-                mapOf('o' to o, 'C' to 0xFF38BDF8.toInt(), 'W' to 0xFFFEF08A.toInt())
+                pal(0xFF38BDF8.toInt(), 0xFFFEF08A.toInt())
             )
-            BulletVisualKind.NEON_CHAKRAM -> renderGrid(
+            BulletVisualKind.SPIRIT_LANTERN_FLAME -> renderGrid(
                 listOf(
-                    "....oooooo....",
-                    "..ooEEEEEEoo..",
-                    ".oEEWWooWWEEo.",
-                    ".oEWoo..ooWEo.",
-                    "oEEWo....oWEEo",
-                    "oEEWo....oWEEo",
-                    "oEEWo....oWEEo",
-                    "oEEWo....oWEEo",
-                    ".oEWoo..ooWEo.",
-                    ".oEEWWooWWEEo.",
-                    "..ooEEEEEEoo..",
-                    "....oooooo...."
-                ),
-                mapOf('o' to o, 'E' to 0xFF2EE59D.toInt(), 'W' to 0xFFECFDF5.toInt())
-            )
-            BulletVisualKind.MORTAR_SHELL -> renderGrid(
-                listOf(
-                    ".....oo.oYo...",
-                    "....oKKooFo...",
-                    "..ooKKKKKo....",
-                    ".oKKLLKKKKo...",
-                    "oKKLLKKFFKKo..",
-                    "oKKKKKFYYFKKo.",
-                    "oKKKKKKKKKKKo.",
-                    ".oKKKKKKKKKo..",
-                    "..ooDDDDDoo...",
+                    ".....ooo......",
+                    "....oLLWo.....",
+                    "...oCCWWCo....",
+                    "..oDCLWWLCo...",
+                    ".oDDCCWWCCDo..",
+                    ".oDDCAWWACDo..",
+                    "..oDCCLLCCDo..",
+                    "...oDDCCDo....",
                     "....ooooo....."
                 ),
-                mapOf('o' to o, 'K' to 0xFF334155.toInt(), 'L' to 0xFF64748B.toInt(), 'D' to 0xFF0F172A.toInt(), 'F' to 0xFFFF6B35.toInt(), 'Y' to 0xFFFEF08A.toInt())
+                pal(0xFFFF7A45.toInt(), 0xFFFEF08A.toInt())
+            )
+            BulletVisualKind.VOID_SINGULARITY_CORE -> renderGrid(
+                listOf(
+                    "...oooooooo...",
+                    "..oAALLLLAAo..",
+                    ".oALCDDDDCLLo.",
+                    "oALCDoWWoDCLCo",
+                    "oCLCDoAAoDCLCo",
+                    "oALCDoWWoDCLCo",
+                    ".oALCDDDDCLLo.",
+                    "..oAALLLLAAo..",
+                    "...oooooooo..."
+                ),
+                pal(0xFFA855F7.toInt(), 0xFF67E8F9.toInt())
+            )
+            BulletVisualKind.CELESTIAL_GLYPH_RING -> renderGrid(
+                listOf(
+                    ".....oooo.....",
+                    "...ooAAAAoo...",
+                    "..oACoWWoCAo..",
+                    ".oACo.LL.oCAo.",
+                    "oAWo.oWWo.oWAo",
+                    "oAWo.oWWo.oWAo",
+                    ".oACo.LL.oCAo.",
+                    "..oACoWWoCAo..",
+                    "...ooAAAAoo...",
+                    ".....oooo....."
+                ),
+                pal(0xFF38BDF8.toInt(), 0xFFFFE066.toInt())
+            )
+            BulletVisualKind.RAIL_LANCE -> renderGrid(
+                listOf(
+                    "..oooooooooooooooo..",
+                    ".oAACCWWWWWWWWCCAAoo",
+                    "oACWWWWWWWWWWWWWWCAo",
+                    "oACWWWWWWWWWWWWWWCAo",
+                    ".oAACCWWWWWWWWCCAAoo",
+                    "..oooooooooooooooo.."
+                ),
+                pal(0xFF00F0FF.toInt(), 0xFFFFD166.toInt())
+            )
+            BulletVisualKind.HARP_NOTE_LANCE -> renderGrid(
+                listOf(
+                    "....oooo.......oo...",
+                    "...oAAAAoo...ooWWo..",
+                    "..oAAooAAoo.oCCWWWo.",
+                    "oCCWWCCLLCCCCWWWWWWo",
+                    "..oAAooAAoo.oCCWWWo.",
+                    "...oAAAAoo...ooWWo..",
+                    "....oooo.......oo..."
+                ),
+                pal(0xFFFFD166.toInt(), 0xFF67E8F9.toInt())
+            )
+            BulletVisualKind.PRISM_DIAMOND_BEAM -> renderGrid(
+                listOf(
+                    "........oooo........",
+                    "......ooLWWLoo......",
+                    ".oooooCCAWWACCooooo.",
+                    "oDDCCCLLWWWWLLCCCDDo",
+                    ".oooooCCAWWACCooooo.",
+                    "......ooLWWLoo......",
+                    "........oooo........"
+                ),
+                pal(0xFF00F0FF.toInt(), 0xFFE879F9.toInt())
+            )
+            BulletVisualKind.SNIPER_AP_NEEDLE -> renderGrid(
+                listOf(
+                    ".oo.............ooo...",
+                    "oAAoooooooLLLLooLLWWo.",
+                    "oWWWWWWWWWCCCCWWWWWWWo",
+                    "oAAoooooooLLLLooLLWWo.",
+                    ".oo.............ooo..."
+                ),
+                pal(0xFFFFB830.toInt(), 0xFF00F0FF.toInt())
             )
             BulletVisualKind.CRYSTAL_ORB -> renderGrid(
                 listOf(
@@ -1078,28 +1228,45 @@ object PixelSpriteAtlas {
                     "..ooCCCCCCoo..",
                     "....oooooo...."
                 ),
-                mapOf('o' to o, 'C' to 0xFF38BDF8.toInt(), 'W' to 0xFFE0F9FF.toInt(), 'B' to 0xFF0284C7.toInt())
+                pal(0xFF38BDF8.toInt()) + mapOf('B' to mixRgb(if (customPrimaryRgb != 0) (0xFF shl 24) or customPrimaryRgb else 0xFF38BDF8.toInt(), 0xFF0F172A.toInt(), 0.50f))
             )
-            BulletVisualKind.RAIL_LANCE -> renderGrid(
+            BulletVisualKind.SHOCKWAVE_FIST_HAMMER -> renderGrid(
                 listOf(
-                    "..oooooooooooooooo..",
-                    ".oGGWWWWWWWWWWWWGGoo",
-                    "oGWWWWWWWWWWWWWWWWGo",
-                    "oGWWWWWWWWWWWWWWWWGo",
-                    ".oGGWWWWWWWWWWWWGGoo",
-                    "..oooooooooooooooo.."
+                    "....oooooooo....",
+                    "..ooCCLLLLCCoo..",
+                    ".oDDCCWWWWCCDDoo",
+                    "oDDCCAWWWWACCDDo",
+                    "oDDCCAWWWWACCDDo",
+                    ".oDDCCWWWWCCDDoo",
+                    "..ooDDCCCCDDoo..",
+                    "....oooooooo...."
                 ),
-                mapOf('o' to o, 'G' to 0xFFFFB830.toInt(), 'W' to w)
+                pal(0xFF94A3B8.toInt(), 0xFFFFB830.toInt())
             )
             BulletVisualKind.HOMING_MISSILE -> renderGrid(
                 listOf(
                     ".oo.....oooo....",
-                    "oFFoo..oSSSSoo..",
-                    "oYYFFooSWRRWWSo.",
-                    "oFFoo..oSSSSoo..",
+                    "oAAoo..oLLCCoo..",
+                    "oWWAAooLWWCCWWo.",
+                    "oAAoo..oLLCCoo..",
                     ".oo.....oooo...."
                 ),
-                mapOf('o' to o, 'F' to 0xFFFF6B35.toInt(), 'Y' to 0xFFFEF08A.toInt(), 'S' to 0xFFE2E8F0.toInt(), 'R' to 0xFFFF2E63.toInt(), 'W' to w)
+                pal(0xFFFF2E63.toInt(), 0xFFFFB830.toInt())
+            )
+            BulletVisualKind.SUPREME_SOLAR_FLARE -> renderGrid(
+                listOf(
+                    "......oooo......",
+                    "....ooAWWAoo....",
+                    "..ooAALWWLAAoo..",
+                    ".oAACCWWWWCCAAo.",
+                    "oAAWWWWWWWWWWAAo",
+                    "oAAWWWWWWWWWWAAo",
+                    ".oAACCWWWWCCAAo.",
+                    "..ooAALWWLAAoo..",
+                    "....ooAWWAoo....",
+                    "......oooo......"
+                ),
+                pal(0xFF00F0FF.toInt(), 0xFFFFE066.toInt())
             )
             BulletVisualKind.ENEMY_SLIME_GLOB -> renderGrid(
                 listOf(

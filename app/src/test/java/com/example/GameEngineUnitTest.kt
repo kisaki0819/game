@@ -3136,6 +3136,106 @@ class GameEngineUnitTest {
         val desState = com.example.data.TalentProgressState(treeNodeLevels = mapOf("tree_des_a2" to 2))
         assertEquals(0.24f, com.example.game.catalog.TalentCatalog.aggregateTalentBonuses(desState).critOverflowConvertBonus, 0.001f)
     }
+
+    @Test
+    fun `v160 unique weapon sprites, bullet visuals and trajectory indicator suite`() {
+        val iceya = HeroCatalog.heroById("iceya")
+        val lilith = HeroCatalog.heroById("lilith")
+        val pet = HeroCatalog.pets.first()
+
+        // 1. All 120 weapons have strictly distinct spriteRes and zero recolor hue shifts
+        assertEquals(120, WeaponCatalog.templates.size)
+        assertEquals(120, WeaponCatalog.templates.map { it.spriteRes }.distinct().size)
+        assertTrue(WeaponCatalog.templates.all { it.visualStyle.hueShiftDeg == 0f })
+
+        // 2. Expanded bullet visuals (34 player + 8 enemy/boss = 42)
+        assertTrue(com.example.game.engine.BulletVisualKind.entries.size >= 40)
+        assertTrue(
+            "Weapon catalog must use at least 24 distinct bulletVisual shapes",
+            WeaponCatalog.templates.map { it.bulletVisual }.distinct().size >= 24
+        )
+
+        // 3. STRAIGHT_RAPID + MULTISHOT affix -> 2 rays with non-zero spread
+        val eng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 16001L)
+        eng.obstacles.clear(); eng.enemies.clear(); eng.wave = eng.totalWaves; eng.energy = eng.maxEnergy
+        eng.weapons[0] = WeaponInstance("t_rev", WeaponCatalog.templateById("wpn_pistol_c1"), WeaponRarity.COMMON, listOf(WeaponAffix.MULTISHOT))
+        eng.activeWeaponIndex = 0
+        val p1 = eng.computeAimTrajectoryPlan(0f, 0.8f, 0.5f)
+        assertEquals(2, p1.mainRays.size)
+        assertTrue("Expected non-zero spread for multishot single-barrel pistol", p1.effectiveSpreadRad > 0.05f)
+        assertTrue(p1.mainRays[0].angleRad != p1.mainRays[1].angleRad)
+
+        // 4. CHARGE_BEAM (spreadDeg == 0) + MULTISHOT -> 2 distinct beams
+        eng.weapons[0] = WeaponInstance("t_beam", WeaponCatalog.templateById("wpn_laser_c2"), WeaponRarity.COMMON, listOf(WeaponAffix.MULTISHOT))
+        val p2 = eng.computeAimTrajectoryPlan(0f, 0.8f, 1.0f)
+        assertEquals(2, p2.mainRays.size)
+        assertTrue(p2.mainRays[0].angleRad != p2.mainRays[1].angleRad)
+
+        // 5. SPREAD_FAN wpn_shotgun_s0 (7 shots) + MULTISHOT (+1) + overdrive (+1) -> 9 rays (no 7-cap)
+        eng.weapons[0] = WeaponInstance("t_bow", WeaponCatalog.templateById("wpn_shotgun_s0"), WeaponRarity.SUPREME, listOf(WeaponAffix.MULTISHOT))
+        eng.equippedSkill1 = com.example.game.catalog.SkillCatalog.byId("sk_bullet_storm")
+        eng.skillActiveTimer = 5f
+        val p3 = eng.computeAimTrajectoryPlan(0f, 0.8f, 0.5f)
+        assertEquals(9, p3.mainRays.size)
+        eng.skillActiveTimer = 0f
+
+        // 6. Relic multishot stacking (>= 1.0) updates mainRays AND actual fired projectile count
+        eng.weapons[0] = WeaponInstance("t_smg", WeaponCatalog.templateById("wpn_pistol_c2"), WeaponRarity.COMMON, emptyList())
+        eng.relicMultishotChance = 1.0f
+        eng.nextRelicMultishotBonus = 1
+        eng.energy = eng.maxEnergy
+        eng.projectiles.clear()
+        val p4 = eng.computeAimTrajectoryPlan(0f, 0.8f, 0.5f)
+        assertEquals(2, p4.mainRays.size)
+        eng.updateManualAimStick(1f, 0f, 0.9f, true, false)
+        eng.step(0.016f)
+        assertEquals(2, eng.projectiles.count { it.fromPlayer })
+
+        // 7. Fractional relic multishot shows either +1 active ray OR ghost ray
+        eng.relicMultishotChance = 0.25f
+        eng.nextRelicMultishotBonus = 0
+        val p5 = eng.computeAimTrajectoryPlan(0f, 0.8f, 0.5f)
+        assertTrue(p5.mainRays.size == 2 || (p5.hasChanceGhostShot && p5.chanceGhostRays.isNotEmpty()))
+
+        // 8. rel_velocity increases effectiveRange
+        val baseRange = p5.effectiveRange
+        eng.relicBulletSpeedBonus = 0.18f
+        assertTrue(eng.computeAimTrajectoryPlan(0f, 0.8f, 0.5f).effectiveRange > baseRange + 50f)
+        eng.relicBulletSpeedBonus = 0f
+        eng.relicMultishotChance = 0f
+        eng.nextRelicMultishotBonus = 0
+
+        // 9. LOB_THROW (count=2) & TERRAIN_SHAPER (count=2) yield 2 distinct lobTargets
+        eng.weapons[0] = WeaponInstance("t_lob", WeaponCatalog.templateById("wpn_shotgun_e2"), WeaponRarity.EPIC, emptyList())
+        val pLob = eng.computeAimTrajectoryPlan(0f, 0.8f, 0.5f)
+        assertEquals(2, pLob.lobTargets.size)
+        assertTrue(pLob.lobTargets[0].targetY != pLob.lobTargets[1].targetY || pLob.lobTargets[0].targetX != pLob.lobTargets[1].targetX)
+
+        eng.weapons[0] = WeaponInstance("t_ter", WeaponCatalog.templateById("wpn_scythe_s1"), WeaponRarity.SUPREME, emptyList())
+        val pTer = eng.computeAimTrajectoryPlan(0f, 0.8f, 0.5f)
+        assertEquals(2, pTer.lobTargets.size)
+
+        // 10. Lilith scythe (count=4) yields 4 boomerang rays
+        val lilEng = RoguelikeEngine(lilith, "lilith_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 16002L)
+        lilEng.obstacles.clear(); lilEng.enemies.clear(); lilEng.wave = lilEng.totalWaves; lilEng.energy = lilEng.maxEnergy
+        lilEng.weapons[0] = WeaponInstance("t_lil", WeaponCatalog.templateById("wpn_scythe_s0"), WeaponRarity.SUPREME, emptyList(), isSignature = true)
+        val pLil = lilEng.computeAimTrajectoryPlan(0f, 0.8f, 0.5f)
+        assertTrue(pLil.meleeIs360)
+        assertEquals(4, pLil.mainRays.size)
+        assertTrue(pLil.mainRays.all { it.isBoomerang })
+
+        // 11. Iceya melee awakening + Supreme blade + RICOCHET affix
+        val iceEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.ENDLESS, MetaBonuses(), seed = 16003L)
+        iceEng.weapons[0] = WeaponInstance("t_ice", WeaponCatalog.templateById("wpn_blade_s0"), WeaponRarity.SUPREME, emptyList(), isSignature = true, awakeningBranch = 1)
+        iceEng.iceyaComboStep = 2
+        val pIce = iceEng.computeAimTrajectoryPlan(0f, 0.8f, 0.5f)
+        assertTrue(pIce.mainRays.size >= 3)
+        assertTrue(pIce.secondaryRays.size >= 4)
+
+        iceEng.weapons[0] = WeaponInstance("t_ric", WeaponCatalog.templateById("wpn_pistol_c1"), WeaponRarity.COMMON, listOf(WeaponAffix.RICOCHET))
+        val pRic = iceEng.computeAimTrajectoryPlan(0f, 0.8f, 0.5f)
+        assertTrue(pRic.mainRays.all { it.bounces >= 1 })
+    }
 }
 
 
