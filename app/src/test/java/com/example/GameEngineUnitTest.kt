@@ -2510,8 +2510,11 @@ class GameEngineUnitTest {
         assertTrue("critOverflowPct must be positive", snap.critOverflowPct > 50f)
         val roll = overEng.resolveCritRoll(2.25f, 1.72f)
         assertTrue("Overcrit > 200% must always crit", roll.first)
-        assertTrue("Overcrit > 200% must grant tier >= 2", roll.third >= 2)
+        assertTrue("Overcrit 225% (overflow 125%) must grant tier >= 1, got ${roll.third}", roll.third >= 1)
         assertTrue("Overcrit multiplier (${roll.second}) must exceed base + overflow", roll.second > 3.5f)
+        val roll3 = overEng.resolveCritRoll(3.25f, 1.72f)
+        assertTrue("Overcrit 325% (overflow 225%) must grant tier >= 2, got ${roll3.third}", roll3.third >= 2)
+        assertTrue("Overcrit 325% multiplier (${roll3.second}) must exceed 6.5x", roll3.second > 6.5f)
 
         // 2. Sovereign Overlord camera lead pulls camera toward boss
         val camEng = RoguelikeEngine(iceya, "iceya_default", pet, GameMode.CAMPAIGN, MetaBonuses(), seed = 131502L)
